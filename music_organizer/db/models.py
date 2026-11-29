@@ -34,8 +34,23 @@ class Track(SQLModel, table=True):
     locked_fields: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     locked: bool = False  # freeze the whole track
     needs_review: bool = False
-    # Where the name came from: "YouTube title", "AnimeThemes", "MyAnimeList", "AniList", ...
+    # Where the name came from: "YouTube title", "AnimeThemes", "MyAnimeList", "AniList", "manual", ...
     name_source: str = ""
+    # Database check: "" (never checked) | matched | doubt (found, but length/variant disagrees)
+    #                 | not_found | unavailable (databases unreachable)
+    db_status: str = ""
+    db_source: str = ""  # Deezer / MusicBrainz / AnimeThemes ...
+    db_id: str = ""
+    db_url: str = ""
+    db_note: str = ""
+    db_cover_url: str = ""
+    db_checked_at: datetime | None = None
+    db_dirty: bool = False  # name changed since the last check
+    # Entries the user said are wrong ("Mark as not found"): never matched again.
+    db_rejected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # Explicit approval by the user. needs_review = not (database match or user_approved).
+    user_approved: bool = False
+    cover_source: str = ""  # database | youtube | manual | none (user chose no cover)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 

@@ -52,6 +52,24 @@
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
     </div>
 
+    <h3>Database</h3>
+    <div class="dbbox">
+      {% if t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
+      {% if not t.db_status %}<p>Not checked yet.</p>
+      {% elif t.db_status == 'matched' %}<p>✓ Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
+        {% if t.db_note %}<span class="muted small">{{ t.db_note }}</span>{% endif %}</p>
+      {% elif t.db_status == 'doubt' %}<p>⚠ Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
+        but it doesn't fit: {{ t.db_note }}</p>
+      {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Check again later.</p>
+      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
+      <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
+        'youtube': 'YouTube thumbnail'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
+      <div class="row">
+        <form method="post" action="/tracks/{{ t.id }}/check"><button>🔎 Check database</button></form>
+        <form method="post" action="/tracks/{{ t.id }}/redetect-cover"><button>↻ Re-detect cover</button></form>
+      </div>
+    </div>
+
     <h3>Playlists</h3>
     <div class="chips">
       {% for p in playlists %}

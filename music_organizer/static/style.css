@@ -127,3 +127,19 @@ h3 { margin-top: 24px; }
 .bulkgrid { display: flex; flex-direction: column; gap: 6px; }
 .bulkline { display: grid; grid-template-columns: 110px minmax(160px, 1fr) 140px; gap: 8px; align-items: center; }
 .bulkline label { font-weight: 600; }
+.step.ok.alt { border-style: dashed; }
+.step.ok.alt::before { content: "✓ "; }
+.dbbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
+.selhead .recheck { margin-left: auto; }
+/* pipeline step menus */
+details.menu { display: inline-block; vertical-align: top; }
+details.menu > summary { list-style: none; cursor: pointer; }
+details.menu > summary::-webkit-details-marker { display: none; }
+details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
+.menu-list { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 3px; padding: 6px; min-width: 190px;
+  white-space: normal; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+.menu-list button, .menu-link { text-align: left; font-size: 12px; padding: 4px 8px; border-radius: 5px; border: 1px solid transparent;
+  background: transparent; color: var(--text); cursor: pointer; display: block; }
+.menu-list button:hover, .menu-link:hover { border-color: var(--accent); text-decoration: none; }
+.menu-note { font-size: 11px; color: var(--muted); padding: 0 8px 4px; max-width: 260px; }
+.menu-upload { margin: 0; }

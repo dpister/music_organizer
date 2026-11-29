@@ -1,6 +1,8 @@
 """Tiny background job runner: one worker thread, progress stored in SQLite."""
 from __future__ import annotations
 
+import threading
+from contextlib import contextmanager
 import traceback
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable
@@ -33,6 +35,54 @@ def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any) -> int:
         job_id = job.id
     _executor.submit(_run, job_id, fn, args)
     return job_id
+
+
+# ---- per-song "work in progress" (rows show "Checking…" and refresh themselves until it's done) ----
+_pending: dict[int, dict[str, int]] = {}  # track_id -> {kind: number of queued jobs}
+_pending_lock = threading.Lock()
+
+
+def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list[int], *args: Any) -> int:
+    """Like submit(), for jobs that work through songs: `fn(ctx, track_ids, *args)` should call
+    track_done(kind, id) after each song. Whatever is left is cleared when the job ends."""
+    ids = list(track_ids)
+    with _pending_lock:
+        for tid in ids:
+            kinds = _pending.setdefault(tid, {})
+            kinds[kind] = kinds.get(kind, 0) + 1
+
+    def wrapped(ctx: JobContext, *a: Any) -> Any:
+        done: set[int] = set()
+        ctx.done = done  # type: ignore[attr-defined]
+        try:
+            return fn(ctx, *a)
+        finally:
+            for tid in ids:
+                if tid not in done:
+                    track_done(kind, tid)
+
+    return submit(kind, label, wrapped, ids, *args)
+
+
+def track_done(kind: str, track_id: int, ctx: JobContext | None = None) -> None:
+    if ctx is not None and hasattr(ctx, "done"):
+        if track_id in ctx.done:
+            return
+        ctx.done.add(track_id)
+    with _pending_lock:
+        kinds = _pending.get(track_id)
+        if not kinds or kind not in kinds:
+            return
+        kinds[kind] -= 1
+        if kinds[kind] <= 0:
+            del kinds[kind]
+        if not kinds:
+            del _pending[track_id]
+
+
+def pending_for(track_id: int) -> set[str]:
+    with _pending_lock:
+        return set(_pending.get(track_id, {}))
 
 
 def _run(job_id: int, fn: Callable[..., Any], args: tuple) -> None:
@@ -71,3 +121,12 @@ def mark_interrupted_jobs() -> None:
             job.status, job.message = "failed", "Interrupted (app restarted)"
             s.add(job)
         s.commit()
+
+
+@contextmanager
+def track_scope(kind: str, track_id: int, ctx: JobContext):
+    """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done."""
+    try:
+        yield
+    finally:
+        track_done(kind, track_id, ctx)

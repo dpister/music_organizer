@@ -22,7 +22,7 @@ def env(tmp_path, monkeypatch):
     lib = tmp_path / "Library"
     monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(data))
     db_session.reset_engine()
-    cfg = Config(library_root=str(lib), anime_lookup=False)  # tests never hit the network
+    cfg = Config(library_root=str(lib), anime_lookup=False, music_db_lookup=False)  # tests never hit the network
     save_config(cfg)
     yield cfg
     db_session.reset_engine()

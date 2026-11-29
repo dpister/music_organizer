@@ -1,5 +1,6 @@
 {% set t = r.t %}
-<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif t.needs_review %}review{% endif %}">
+<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif t.needs_review %}review{% endif %}"
+    {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done #}
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
   {% for field in ['title', 'artist', 'series', 'category'] %}
@@ -16,13 +17,61 @@
     {% if r.dead %}<a class="step bad" href="/tracks/{{ t.id }}" title="The YouTube video is gone: {{ r.src.unavailable_reason }}. Open the song to pick another upload.">Video gone</a>
     {% elif r.src %}<span class="step ok" title="The YouTube video is available">Video</span>
     {% else %}<a class="step todo" href="/tracks/{{ t.id }}" title="No upload linked yet">No video</a>{% endif %}
-    {# 2. Name #}
-    {% if t.needs_review %}<button class="step todo" hx-post="/tracks/{{ t.id }}/checked" hx-target="closest tr" hx-swap="outerHTML" title="Is the name right? Fix it in the cells, then click here to approve.">Review</button>
-    {% else %}<button class="step ok" hx-post="/tracks/{{ t.id }}/checked" hx-target="closest tr" hx-swap="outerHTML" title="Name approved. Click to send back to Review.">Name</button>{% endif %}
+    {% macro act(tid, action, label, tip='') -%}
+      <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" hx-target="closest tr" hx-swap="outerHTML" {% if tip %}title="{{ tip }}"{% endif %}>{{ label }}</button>
+    {%- endmacro %}
+    {% set matched = t.db_status == 'matched' and not t.db_dirty %}
+    {% set db_tip = ('Name changed since the last check' if t.db_dirty and t.db_status
+                     else 'Not checked yet' if not t.db_status
+                     else 'Found in ' ~ t.db_source ~ ('. ' ~ t.db_note if t.db_note else '') if matched
+                     else 'No database entry; approved by you' if t.user_approved
+                     else t.db_note) %}
+    {# 2. Database #}
+    {% if r.db_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
+    {% else %}
+    <details class="menu">
+      {% if t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<summary class="step todo" title="{{ db_tip }}">Check DB ▾</summary>
+      {% elif matched %}<summary class="step ok" title="{{ db_tip }}">Database ▾</summary>
+      {% elif t.user_approved %}<summary class="step ok alt" title="{{ db_tip }}">DB approved ▾</summary>
+      {% elif t.db_status == 'doubt' %}<summary class="step todo" title="{{ db_tip }}">Length? ▾</summary>
+      {% else %}<summary class="step todo" title="{{ db_tip }}">Not in DB ▾</summary>{% endif %}
+      <div class="menu-list">
+        {% if t.db_url %}<a class="menu-link" href="{{ t.db_url }}" target="_blank" rel="noopener">↗ Open {{ t.db_source }} entry</a>{% endif %}
+        {{ act(t.id, 'db-search', '🔎 Search database') }}
+        {{ act(t.id, 'approve', '✓ DB approved (no entry needed)', 'No database has it, but the name is correct') }}
+        {{ act(t.id, 'db-notfound', '✕ Not in DB', 'Removes the found entry (it is never matched again) and sends the song back to review') }}
+      </div>
+    </details>
+    {% endif %}
     {# 3. Cover #}
-    {% if t.cover_path %}<span class="step ok" title="Cover ready">Cover</span>
-    {% else %}<a class="step todo" href="/tracks/{{ t.id }}" title="No cover. Open the song to upload one.">Add cover</a>{% endif %}
-    {# 4. File #}
+    {% if r.cover_queued %}<span class="step wait">Searching…</span>
+    {% else %}
+    <details class="menu">
+      {% if t.cover_path and t.cover_source == 'database' %}<summary class="step ok" title="Official cover from {{ t.db_source or 'a database' }}">Cover ▾</summary>
+      {% elif t.cover_path and t.cover_source == 'manual' %}<summary class="step ok alt" title="Uploaded by you">My cover ▾</summary>
+      {% elif t.cover_path %}<summary class="step ok alt" title="YouTube thumbnail">Thumbnail ▾</summary>
+      {% else %}<summary class="step todo" title="No cover">No cover ▾</summary>{% endif %}
+      <div class="menu-list">
+        {{ act(t.id, 'cover-find', '🔎 Find official cover', 'Uses the database entry; checks the database first if needed') }}
+        {{ act(t.id, 'cover-thumbnail', '▶ Use YouTube thumbnail') }}
+        <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
+          <input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">
+          <label class="menu-link">⬆ Upload my own…<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>
+        </form>
+        {{ act(t.id, 'cover-none', '✕ No cover') }}
+      </div>
+    </details>
+    {% endif %}
+    {# 4. Song approval: the last step before the download #}
+    <details class="menu">
+      {% if t.needs_review %}<summary class="step todo" title="Not approved yet: no database match and you haven't approved it">Review ▾</summary>
+      {% else %}<summary class="step ok" title="{{ 'Approved by a database match' if matched else 'Approved by you' }}">Song approved ▾</summary>{% endif %}
+      <div class="menu-list">
+        {{ act(t.id, 'approve', '✓ Approve song', 'The name is correct') }}
+        {{ act(t.id, 'unapprove', '↩ Send back to review') }}
+      </div>
+    </details>
+    {# 5. File #}
     {% if r.has_file %}<span class="step ok" title="{{ r.file.path }}">File</span>
     {% elif r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
     {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">File</span>

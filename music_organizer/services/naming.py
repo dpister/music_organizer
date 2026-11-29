@@ -64,7 +64,7 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     changed = [f for f in NAME_FIELDS
                if d.values.get(f) and set_field(session, track, f, d.values[f], origin="re-detect")]
     if changed:
-        track.needs_review = True
+        track.needs_review, track.user_approved = True, False  # approval was for the old name
         track.name_source = d.source
         session.add(track)
     return changed

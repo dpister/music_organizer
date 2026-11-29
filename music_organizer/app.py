@@ -30,6 +30,9 @@ from music_organizer.services.library import (
     move_in_playlist, playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist,
     rename_playlist, sync_track_file,
 )
+from music_organizer.services.matching import (
+    approve, check_track, mark_not_found, redetect_cover, remove_cover, unapprove, use_thumbnail,
+)
 from music_organizer.services.naming import redetect_track
 from music_organizer.sources.download import download_track
 from music_organizer.sources.ytdlp import base_opts, ffmpeg_available
@@ -92,15 +95,68 @@ def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
         msg += f" Newly unavailable since last import: {', '.join(r.newly_dead[:10])}"
     if r.notes:
         msg += " Note: " + "; ".join(sorted(r.notes))
+    if r.new_track_ids and cfg().music_db_lookup:
+        jobs.submit_tracks("check", f"Check {len(r.new_track_ids)} new songs against databases", job_check_db,
+                    r.new_track_ids)
+        msg += " Checking the new songs against music databases next."
     request_export()
     return msg
+
+
+def job_check_db(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    c = cfg()
+    if not c.music_db_lookup:
+        return "Database check is turned off in Settings."
+    counts: dict[str, int] = {}
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("check", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}".strip(" -"))
+            status = check_track(s, track, c)
+            counts[status] = counts.get(status, 0) + 1
+            if status != "matched" and track.cover_source == "database":
+                redetect_cover(s, track)  # the database cover belonged to the old match
+            sync_track_file(s, track, c)
+            s.commit()
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    return (f"Checked {len(track_ids)}: {counts.get('matched', 0)} found in a database, "
+            f"{counts.get('doubt', 0)} found but length/variant doesn't fit (see note), "
+            f"{counts.get('not_found', 0)} not found, {counts.get('unavailable', 0)} databases unreachable.")
+
+
+def job_redetect_covers(ctx: jobs.JobContext, track_ids: list[int], force: bool = False) -> str:
+    c = cfg()
+    counts: dict[str, int] = {}
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("covers", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            if c.music_db_lookup and (track.db_dirty or not track.db_status):
+                check_track(s, track, c)  # name changed since the last check: find the right cover
+            result = redetect_cover(s, track, force=force)
+            counts[result] = counts.get(result, 0) + 1
+            sync_track_file(s, track, c)
+            s.commit()
+    ctx.progress(len(track_ids), len(track_ids), "")
+    return (f"{counts.get('database', 0)} official covers, {counts.get('youtube', 0)} YouTube thumbnails, "
+            f"{counts.get('kept', 0)} kept (uploaded by you), {counts.get('none', 0)} without cover.")
+
+
+def changed_track_ids(session: Session) -> list[int]:
+    """Songs whose name changed since their last database check, or that were never checked."""
+    return list(session.exec(select(Track.id).where(or_(Track.db_dirty == True, Track.db_status == ""))))  # noqa: E712
 
 
 def job_redetect(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     c = cfg()
     changed = 0
     for i, tid in enumerate(track_ids, start=1):
-        with _session() as s:
+        with _session() as s, jobs.track_scope("redetect", tid, ctx):
             track = s.get(Track, tid)
             ctx.progress(i - 1, len(track_ids), track.title)
             if redetect_track(s, track, c):
@@ -117,7 +173,7 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     c = cfg()
     ok, failed = 0, []
     for i, tid in enumerate(track_ids, start=1):
-        with _session() as s:
+        with _session() as s, jobs.track_scope("download", tid, ctx):
             track = s.get(Track, tid)
             ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}")
             try:
@@ -142,7 +198,10 @@ def track_view(session: Session, c: Config, track: Track) -> dict:
     # Downloaded: the real file name. Not yet: the name it *will* get (same template).
     filename = (Path(f.path).name if has_file
                 else render_relative_path(track, c, c.audio_format).name)
+    pending = jobs.pending_for(track.id)
     return {
+        "pending": bool(pending), "db_queued": "check" in pending, "cover_queued": "covers" in pending,
+        "queued": "download" in pending,
         "t": track, "src": src, "file": f, "has_file": has_file, "filename": filename,
         "dead": src is not None and not src.alive, "playlists": playlist_names_for(session, track.id),
     }
@@ -161,6 +220,8 @@ STATUS_TABS = {
     "review": ("Review", lambda r: r["t"].needs_review),
     "missing": ("Not downloaded", lambda r: not r["has_file"] and not r["dead"]),
     "dead": ("Video gone", lambda r: r["dead"]),
+    "nodb": ("Not in database", lambda r: not r["t"].user_approved
+             and (r["t"].db_status != "matched" or r["t"].db_dirty)),
     "nocover": ("Cover missing", lambda r: not r["t"].cover_path),
 }
 
@@ -185,6 +246,7 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
                   tabs=tabs, back=request.url.query, labels=labels_found(session, c),
+                  changed_count=len(changed_track_ids(session)),
                   ffmpeg_ok=ffmpeg_available(c))
 
 
@@ -202,22 +264,57 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
     }
 
 
-@app.post("/tracks/{track_id}/checked", response_class=HTMLResponse)
-def row_checked(request: Request, track_id: int, session: SessionDep):
-    """Pipeline 'Name' step: accept the name as correct."""
+ROW_ACTIONS = ("approve", "unapprove", "db-search", "db-notfound", "cover-find", "cover-thumbnail", "cover-none")
+
+
+@app.post("/tracks/{track_id}/act/{action}", response_class=HTMLResponse)
+def row_action(request: Request, track_id: int, action: str, session: SessionDep):
+    """The pipeline step menus (Song / Database / Cover) post here; returns the updated row."""
     track = session.get(Track, track_id) or _404()
-    track.needs_review = not track.needs_review
+    if action not in ROW_ACTIONS:
+        _404()
+    extra: dict = {}
+    if action == "approve":
+        approve(track)
+    elif action == "unapprove":
+        unapprove(track)
+    elif action == "db-search":
+        jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
+    elif action == "db-notfound":
+        mark_not_found(session, track)
+    elif action == "cover-find":
+        jobs.submit_tracks("covers", f"Cover for {track.title}", job_redetect_covers, [track_id], True)
+    elif action == "cover-thumbnail":
+        use_thumbnail(session, track)
+    elif action == "cover-none":
+        remove_cover(session, track)
     session.add(track)
     session.commit()
-    return render(request, "_track_row.html", r=track_view(session, cfg(), track))
+    if action in ("db-notfound", "cover-thumbnail", "cover-none"):
+        after_track_change(session, track)  # re-embed the cover in the file
+    return render(request, "_track_row.html", r={**track_view(session, cfg(), track), **extra})
 
 
 @app.post("/tracks/{track_id}/download-row", response_class=HTMLResponse)
 def row_download(request: Request, track_id: int, session: SessionDep):
     """Pipeline 'File' step: queue a download, show it as queued."""
     track = session.get(Track, track_id) or _404()
-    jobs.submit("download", f"Download {track.title}", job_download, [track_id])
-    return render(request, "_track_row.html", r={**track_view(session, cfg(), track), "queued": True})
+    jobs.submit_tracks("download", f"Download {track.title}", job_download, [track_id])
+    return render(request, "_track_row.html", r=track_view(session, cfg(), track))
+
+
+@app.post("/tracks/{track_id}/check")
+def detail_check(track_id: int, session: SessionDep):
+    track = session.get(Track, track_id) or _404()
+    jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
+    return _back(track_id)
+
+
+@app.post("/tracks/{track_id}/redetect-cover")
+def detail_cover(track_id: int, session: SessionDep):
+    track = session.get(Track, track_id) or _404()
+    jobs.submit_tracks("covers", f"Cover for {track.title}", job_redetect_covers, [track_id], True)
+    return _back(track_id)
 
 
 @app.get("/tracks/{track_id}/row", response_class=HTMLResponse)
@@ -257,18 +354,30 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     values = dict(title=value_title, artist=value_artist, series=value_series, category=value_category,
                   variant=value_variant, year=value_year)
     back_url = "/" + (f"?{back}" if back else "")
+    if action == "recheck-changed":  # works without a selection
+        changed = changed_track_ids(session)
+        if changed:
+            jobs.submit_tracks("check", f"Recheck {len(changed)} changed songs", job_check_db, changed)
+        return RedirectResponse(back_url, status_code=303)
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
     if not tracks:
         return RedirectResponse(back_url, status_code=303)
+    if action == "check":
+        jobs.submit_tracks("check", f"Check {len(tracks)} songs against databases", job_check_db, [t.id for t in tracks])
+        return RedirectResponse(back_url, status_code=303)
+    if action == "covers":
+        jobs.submit_tracks("covers", f"Re-detect covers of {len(tracks)} songs", job_redetect_covers,
+                    [t.id for t in tracks])
+        return RedirectResponse(back_url, status_code=303)
     if action == "download":
-        jobs.submit("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
+        jobs.submit_tracks("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
     if action == "redetect":
-        jobs.submit("redetect", f"Re-detect names of {len(tracks)} songs", job_redetect, [t.id for t in tracks])
+        jobs.submit_tracks("redetect", f"Re-detect names of {len(tracks)} songs", job_redetect, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
     if action in ("approve", "checked"):
         for t in tracks:
-            t.needs_review = False
+            approve(t)
             session.add(t)
         session.commit()
         return RedirectResponse(back_url, status_code=303)
@@ -338,7 +447,7 @@ def toggle_lock(track_id: int, session: SessionDep, field: Annotated[str, Form()
 @app.post("/tracks/{track_id}/reviewed")
 def mark_reviewed(track_id: int, session: SessionDep, value: Annotated[bool, Form()] = True):
     track = session.get(Track, track_id) or _404()
-    track.needs_review = not value
+    approve(track) if value else unapprove(track)
     session.add(track)
     session.commit()
     return _back(track_id)
@@ -357,7 +466,7 @@ def undo(track_id: int, change_id: int, session: SessionDep):
 @app.post("/tracks/{track_id}/download")
 def download(track_id: int, session: SessionDep):
     track = session.get(Track, track_id) or _404()
-    jobs.submit("download", f"Download {track.title}", job_download, [track_id])
+    jobs.submit_tracks("download", f"Download {track.title}", job_download, [track_id])
     return _back(track_id)
 
 
@@ -421,15 +530,18 @@ def track_playlists(track_id: int, session: SessionDep, playlist_id: Annotated[i
 
 
 @app.post("/tracks/{track_id}/cover")
-async def upload_cover(track_id: int, session: SessionDep, image: UploadFile):
+async def upload_cover(track_id: int, session: SessionDep, image: UploadFile, back: Annotated[str, Form()] = ""):
     track = session.get(Track, track_id) or _404()
     try:
         jpeg = normalize_cover(await image.read())
     except Exception:  # noqa: BLE001
         return _back(track_id, "That file isn't an image I can read")
     track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
+    track.cover_source = "manual"
     session.add(track)
     after_track_change(session, track)
+    if back:  # uploaded from the library row menu
+        return RedirectResponse("/" + (f"?{back}" if back != "-" else ""), status_code=303)
     return _back(track_id)
 
 
@@ -521,7 +633,7 @@ def playlist_download(playlist_id: int, session: SessionDep):
     ids = [t.id for _e, t in playlist_tracks(session, playlist_id)
            if not file_exists(c, audio_file_for(session, t.id))]
     if ids:
-        jobs.submit("download", f"Download {len(ids)} missing from {pl.name}", job_download, ids)
+        jobs.submit_tracks("download", f"Download {len(ids)} missing from {pl.name}", job_download, ids)
     return RedirectResponse(f"/playlists/{playlist_id}", status_code=303)
 
 
@@ -564,7 +676,7 @@ async def save_settings(request: Request):
     current = asdict(cfg())
     line_lists = {"noise_words", "title_replacements"}  # one entry per line (textareas)
     for f in fields(Config):
-        if f.name == "anime_lookup":
+        if f.name in ("anime_lookup", "music_db_lookup"):
             current[f.name] = form.get(f.name) == "on"
         elif f.name in form:
             val = str(form[f.name]).strip()

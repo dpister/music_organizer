@@ -25,6 +25,8 @@
     <textarea name="noise_words" rows="4">{{ c.noise_words|join('\n') }}</textarea></label>
   <label>Replacements <span class="muted small">(one per line: <code>find =&gt; replace</code>, e.g. <code>AoT =&gt; Attack on Titan</code>)</span>
     <textarea name="title_replacements" rows="4">{{ c.title_replacements|join('\n') }}</textarea></label>
+  <label class="check"><input type="checkbox" name="music_db_lookup" {% if c.music_db_lookup %}checked{% endif %}>
+    Check songs against music databases (Deezer, MusicBrainz). Only songs found there, with a fitting length, are approved automatically and get the official cover</label>
   <label class="check"><input type="checkbox" name="anime_lookup" {% if c.anime_lookup %}checked{% endif %}>
     Look up anime openings/endings online (AnimeThemes, MyAnimeList, AniList) to fill in song title, artist and the official anime name</label>
   <label>Anime names in

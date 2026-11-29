@@ -20,7 +20,8 @@ def test_pages_render_and_inline_edit(env, session):
         r = client.post("/playlists", data={"name": "Anime"}, follow_redirects=False)
         assert r.status_code == 303
         # Pipeline buttons + selection-bar buttons
-        assert "Review" in client.post(f"/tracks/{t.id}/checked").text  # toggles: was approved
+        assert "Review ▾" in client.post(f"/tracks/{t.id}/act/unapprove").text
+        assert "Song approved ▾" in client.post(f"/tracks/{t.id}/act/approve").text
         r = client.get("/?status=review&q=Lemon")
         assert r.status_code == 200 and '<datalist id="labels-artist"><option value="Kenshi Yonezu">' in r.text
         assert "Cover missing" in r.text and 'href="/?status=review"' not in client.get("/settings").text
@@ -51,4 +52,52 @@ def test_migration_adds_new_columns_to_old_database(tmp_path, monkeypatch):
     with db_session.get_engine().connect() as conn:
         row = conn.exec_driver_sql("SELECT title, name_source, needs_review FROM track").one()
     db_session.reset_engine()
-    assert tuple(row) == ("Old song", "", 0)
+    assert tuple(row) == ("Old song", "", 1)  # unconfirmed old songs go back to Review
+
+
+def test_step_menus_order_and_options(env, session):
+    t = Track(title="Song", needs_review=True, db_status="not_found", cover_source="none")
+    session.add(t)
+    session.commit()
+    from music_organizer.app import app as the_app
+    with TestClient(the_app) as client:
+        html = client.get("/").text
+        row = html[html.index(f'id="track-{t.id}"'):]
+        order = [row.index(x) for x in ("Not in DB ▾", "No cover ▾", "Review ▾", "Download</button>")]
+        assert order == sorted(order)  # Database -> Cover -> Review -> Download
+        for option in ("Search database", "DB approved (no entry needed)", "✕ Not in DB",
+                       "Find official cover", "Use YouTube thumbnail", "Upload my own", "✕ No cover"):
+            assert option in row
+        assert "menu-note" not in row
+        assert "Not in database <span class=\"count\">1</span>" in html
+        client.post(f"/tracks/{t.id}/act/approve")
+        assert "Not in database <span class=\"count\">0</span>" in client.get("/").text
+
+
+def test_rows_refresh_themselves_while_work_is_pending(env, session):
+    import threading
+
+    from music_organizer import app as app_module
+    t = Track(title="Song", needs_review=True)
+    session.add(t)
+    session.commit()
+    gate = threading.Event()
+
+    def slow_check(ctx, ids):
+        gate.wait(5)
+        for tid in ids:
+            with app_module.jobs.track_scope("check", tid, ctx):
+                pass
+        return "done"
+
+    with TestClient(app_module.app) as client:
+        app_module.jobs.submit_tracks("check", "slow", slow_check, [t.id])
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Checking…" in row and 'hx-trigger="every 1500ms"' in row  # polls while pending
+        gate.set()
+        for _ in range(50):
+            row = client.get(f"/tracks/{t.id}/row").text
+            if "Checking…" not in row:
+                break
+            threading.Event().wait(0.1)
+        assert "Checking…" not in row and "hx-trigger" not in row.split(">")[0]  # done: stops polling

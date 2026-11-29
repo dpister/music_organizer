@@ -33,10 +33,12 @@
   {% if status == 'review' %}
   <strong>Review:</strong> compare the detected name with the original YouTube title (grey, under each title).
   Fix wrong cells by clicking them, or select several songs and use <em>Bulk editing</em>. Then select the correct songs and click
-  <strong>Approve</strong>. Added new rules in Settings? Select songs and click <strong>Re-detect names</strong>.
+  <strong>Approve</strong>. Songs found in a music database are approved automatically. After fixing names, click
+  <strong>Recheck changed songs</strong> to look them up again.
   {% else %}
-  Each song goes through <span class="step ok">Video</span> → <span class="step ok">Name</span> →
-  <span class="step ok">Cover</span> → <span class="step ok">File</span>. Orange steps still need you; click them.
+  Each song goes through <span class="step ok">Video</span> → <span class="step ok">Database</span> →
+  <span class="step ok">Cover</span> → <span class="step ok">Song approved</span> → <span class="step ok">File</span>.
+  Orange steps still need you. Click a step for its options.
   Click any cell to edit it. Edited fields get a 🔒 so they're never changed automatically.
   {% endif %}
 </p>
@@ -46,6 +48,8 @@
   <div class="selhead">
     <strong id="selinfo">Select songs with the checkboxes to use these buttons</strong>
     <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
+    <button name="action" value="recheck-changed" class="recheck" {% if not changed_count %}disabled{% endif %}
+            title="Check every song whose name changed since its last database check (or that was never checked): database + cover, all at once. No selection needed.">↻ Recheck changed songs ({{ changed_count }})</button>
   </div>
   <div class="boxes">
     <fieldset class="box" disabled>
@@ -53,7 +57,11 @@
       <div class="row">
         <button name="action" value="download" class="primary" title="Download the selected songs">⬇ Download</button>
         <button name="action" value="approve" title="The names are correct: remove from Review">✓ Approve</button>
+        <button name="action" value="check" title="Search the music databases with the current names (your edits included). A match approves the name and brings the official cover.">🔎 Check database</button>
+      </div>
+      <div class="row">
         <button name="action" value="redetect" title="Detect names again from the YouTube title (uses your rules in Settings + anime lookup). Locked fields are kept.">↻ Re-detect names</button>
+        <button name="action" value="covers" title="Official cover from the database if the song is matched, otherwise the YouTube thumbnail. Covers you uploaded are kept.">↻ Re-detect covers</button>
       </div>
       <div class="row">
         {% if playlists %}
@@ -118,5 +126,20 @@
     if (e.key === 'Enter') { e.preventDefault(); bar.querySelector(`button[value="${box.dataset.apply}"]`).click(); }
   }));
   updateBar();
+  // Step menus float on top of the table (fixed position, so the scrollable table can't clip them).
+  const closeMenus = (except) => document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; });
+  document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('menu') || !d.open) return;
+    closeMenus(d);
+    const s = d.querySelector('summary').getBoundingClientRect(), m = d.querySelector('.menu-list');
+    m.style.left = '0px'; m.style.top = '0px';
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(s.left, innerWidth - w - 8)) + 'px';
+    m.style.top = (s.bottom + 4 + h > innerHeight ? Math.max(8, s.top - h - 4) : s.bottom + 4) + 'px';
+  }, true);
+  addEventListener('scroll', () => closeMenus(), true);
+  addEventListener('resize', () => closeMenus());
 </script>
 {% endblock %}

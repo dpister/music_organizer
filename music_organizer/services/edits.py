@@ -7,6 +7,10 @@ from music_organizer.db.models import EDITABLE_FIELDS, ChangeLog, Track, utcnow
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
 
 
+# Fields that decide which database entry a song matches.
+IDENTITY_FIELDS = ("title", "artist", "variant", "series")
+
+
 class EditError(ValueError):
     pass
 
@@ -42,6 +46,10 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
         return False
     setattr(track, field, value)
     track.updated_at = utcnow()
+    if field in IDENTITY_FIELDS and origin != "database":
+        track.db_dirty = True  # name changed since the last database check: "Recheck changed songs" picks it up
+        if origin == "manual" and field in ("title", "artist"):
+            track.name_source = "manual"
     session.add(track)
     session.add(ChangeLog(track_id=track.id, field=field, old_value=old, new_value=value, origin=origin))
     return True

@@ -9,23 +9,13 @@ from __future__ import annotations
 
 import json
 import re
-import time
 import urllib.parse
-import urllib.request
 from dataclasses import dataclass
 from functools import lru_cache
 
 from rapidfuzz import fuzz
 
-UA = "MusicOrganizer/0.1 (personal music library tool)"
-TIMEOUT = 8
-DOWN_PAUSE = 300  # after a provider fails, skip it for 5 minutes instead of waiting on every song
-_last_call: dict[str, float] = {}
-_down_until: dict[str, float] = {}
-
-
-class ProviderDown(RuntimeError):
-    pass
+from music_organizer.metadata.http import get_json as _get_json
 
 
 @dataclass
@@ -40,37 +30,6 @@ class ThemeInfo:
 
 class LookupUnavailable(RuntimeError):
     """All providers failed (network / outage) - different from 'not found'."""
-
-
-def _get_json(url: str, provider: str, min_interval: float, data: bytes | None = None) -> dict:
-    if _down_until.get(provider, 0) > time.monotonic():
-        raise ProviderDown(provider)
-    try:
-        return _fetch(url, provider, min_interval, data)
-    except Exception:
-        _down_until[provider] = time.monotonic() + DOWN_PAUSE
-        raise
-
-
-def _fetch(url: str, provider: str, min_interval: float, data: bytes | None) -> dict:
-    wait = _last_call.get(provider, 0) + min_interval - time.monotonic()
-    if wait > 0:
-        time.sleep(wait)
-    headers = {"User-Agent": UA, "Accept": "application/json"}
-    if data is not None:
-        headers["Content-Type"] = "application/json"
-    for attempt in range(3):
-        _last_call[provider] = time.monotonic()
-        req = urllib.request.Request(url, data=data, headers=headers)
-        try:
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
-                return json.loads(resp.read().decode("utf-8"))
-        except urllib.error.HTTPError as e:
-            if e.code == 429 and attempt < 2:
-                time.sleep(2 * (attempt + 1))
-                continue
-            raise
-    raise RuntimeError("unreachable")
 
 
 def _name_score(query: str, names: list[str]) -> float:

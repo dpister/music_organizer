@@ -18,6 +18,9 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 - **Track** = the song (stable). **Source** = an upload of it (can die). **AudioFile** = the file on disk (path relative to library root).
 - Video metadata is snapshotted at import, so deleted videos don't lose the song.
 - **Variant** (nightcore, slowed, …) is part of a song's identity; replacements must match it.
+- A name is only trusted when a database (Deezer/MusicBrainz, `metadata/musicdb.py`) agrees on title, artist, variant
+  **and length** (length ratio catches undetected nightcore/slowed), or when the user approves it. Matches bring the
+  official cover. Name edits set `db_dirty` → "Recheck changed songs" (`services/matching.py`).
 - All metadata edits go through `services/edits.set_field`: manual edits lock the field; automatic origins skip locked fields; every change is logged (undo).
 - Each song is stored once. Playlists are published as `.m3u8`, a `PLAYLISTS`/Grouping tag, and optional hardlink folders (`export/playlists.py`).
 - File names/folders come from templates in config (`metadata/tagger.py`); `sync_track_file` renames + retags after changes.

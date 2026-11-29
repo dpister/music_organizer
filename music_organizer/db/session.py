@@ -30,13 +30,20 @@ def get_engine() -> Engine:
             cur.close()
 
         SQLModel.metadata.create_all(_engine)
-        _add_missing_columns(_engine)
+        added = _add_missing_columns(_engine)
+        if ("track", "user_approved") in added:
+            # Old versions auto-approved names that merely matched a text pattern. From now on only a
+            # database match or the user approves a song: send everything else back to Review once.
+            with _engine.begin() as conn:
+                conn.exec_driver_sql("UPDATE track SET needs_review = CASE WHEN db_status = 'matched' "
+                                     "AND db_dirty = 0 THEN 0 ELSE 1 END")
     return _engine
 
 
-def _add_missing_columns(engine: Engine) -> None:
+def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:
     """Tiny auto-migration: new model fields become new columns in an existing database."""
     insp = inspect(engine)
+    added: set[tuple[str, str]] = set()
     with engine.begin() as conn:
         for table in SQLModel.metadata.sorted_tables:
             existing = {c["name"] for c in insp.get_columns(table.name)}
@@ -52,6 +59,8 @@ def _add_missing_columns(engine: Engine) -> None:
                 elif isinstance(default, str):
                     ddl += " DEFAULT '" + default.replace("'", "''") + "'"
                 conn.exec_driver_sql(ddl)
+                added.add((table.name, col.name))
+    return added
 
 
 def reset_engine() -> None:

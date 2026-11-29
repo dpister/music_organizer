@@ -34,6 +34,7 @@ class Config:
     # Name-cleanup rules you can extend (Settings page):
     noise_words: list[str] = field(default_factory=list)  # removed from YouTube titles
     title_replacements: list[str] = field(default_factory=list)  # lines like "AoT => Attack on Titan"
+    music_db_lookup: bool = True  # check songs against Deezer / MusicBrainz (+ use their covers)
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     anime_name_language: str = "english"  # "english" (Attack on Titan) or "romaji" (Shingeki no Kyojin)
     # Netscape-format cookies.txt exported from your browser (used for playlists + downloads).

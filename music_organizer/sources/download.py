@@ -70,6 +70,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
         img = fetch_image([*youtube_thumbnail_urls(src.external_id), info.get("thumbnail") or ""])
         if img:
             track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+            track.cover_source = "youtube"
             session.add(track)
 
     # Place it at its templated path, then let sync_track_file tag (and de-collide) it.

@@ -27,6 +27,7 @@ class ImportReport:
     unavailable: list[str] = field(default_factory=list)
     newly_dead: list[str] = field(default_factory=list)
     notes: set[str] = field(default_factory=set)
+    new_track_ids: list[int] = field(default_factory=list)
 
 
 def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
@@ -80,7 +81,7 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
                 d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg)
                 # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
                 track = Track(**d.values, name_source=d.source,
-                              needs_review=not d.confident or d.source != "YouTube title")
+                              needs_review=True)  # only a database match (or you) approves a name
                 report.notes.update(d.notes)
             session.add(track)
             session.flush()
@@ -95,10 +96,12 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
                 if img:
                     try:
                         track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+                        track.cover_source = "youtube"
                     except Exception:
                         pass
             session.add(track)
             report.new_tracks += 1
+            report.new_track_ids.append(track.id)
             if dead:
                 report.unavailable.append(vid)
         else:
