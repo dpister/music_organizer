@@ -1,12 +1,13 @@
 {% set t = r.t %}
-<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif t.needs_review %}review{% endif %}"
+<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}"
     {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done #}
-  <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"></td>
+  <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"
+             data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
-  {% for field in ['title', 'artist', 'series', 'category'] %}
+  {% for field in ['title', 'artist', 'series', 'theme', 'category'] %}
   <td class="editable" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
     {{ t[field] or '—' }}{% if t.is_locked(field) %} <span class="lock" title="Locked: imports won't change this">🔒</span>{% endif %}
-    {% if field == 'title' and t.needs_review and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
+    {% if field == 'title' and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
   </td>
   {% endfor %}
   <td class="editable" hx-get="/tracks/{{ t.id }}/edit/variant" hx-swap="outerHTML" title="Click to edit">
@@ -62,22 +63,26 @@
       </div>
     </details>
     {% endif %}
-    {# 4. Song approval: the last step before the download #}
-    <details class="menu">
-      {% if t.needs_review %}<summary class="step todo" title="Not approved yet: no database match and you haven't approved it">Review ▾</summary>
-      {% else %}<summary class="step ok" title="{{ 'Approved by a database match' if matched else 'Approved by you' }}">Song approved ▾</summary>{% endif %}
-      <div class="menu-list">
-        {{ act(t.id, 'approve', '✓ Approve song', 'The name is correct') }}
-        {{ act(t.id, 'unapprove', '↩ Send back to review') }}
-      </div>
-    </details>
-    {# 5. File #}
+    {# 4. File #}
     {% if r.has_file %}<span class="step ok" title="{{ r.file.path }}">File</span>
     {% elif r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
     {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">File</span>
     {% else %}<button class="step todo" hx-post="/tracks/{{ t.id }}/download-row" hx-target="closest tr" hx-swap="outerHTML" title="Download this song now">Download</button>{% endif %}
   </td>
   <td class="fname {% if not r.has_file %}planned{% endif %}" title="{{ r.file.path if r.has_file else 'Not downloaded yet; this is the name it will get' }}">{{ r.filename }}</td>
-  <td class="pls">{{ r.playlists|join(', ') }}</td>
+  <td class="pls">
+    {{ r.playlists|join(', ') }}
+    {% if playlists %}
+    <details class="menu plmenu" data-row="{{ t.id }}">
+      <summary class="plus" title="Add to / remove from playlists">+</summary>
+      <div class="menu-list">
+        {% for p in playlists %}
+        <label class="menu-check"><input type="checkbox" name="member" value="true" {% if p.name in r.playlists %}checked{% endif %}
+          hx-post="/tracks/{{ t.id }}/playlist/{{ p.id }}" hx-trigger="change" hx-swap="none"> {{ p.name }}</label>
+        {% endfor %}
+      </div>
+    </details>
+    {% endif %}
+  </td>
   <td><a href="/tracks/{{ t.id }}">Details</a></td>
 </tr>

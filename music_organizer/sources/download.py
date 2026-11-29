@@ -10,6 +10,7 @@ from sqlmodel import Session
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import AudioFile, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
+from music_organizer.metadata import http
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
@@ -46,6 +47,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     opts = base_opts(cfg, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"), postprocessors=[post])
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
+            http.acquire("youtube")
             info = ydl.extract_info(src.url, download=True)
     except yt_dlp.utils.DownloadError as e:
         msg = str(e)

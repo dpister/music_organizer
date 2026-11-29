@@ -16,11 +16,13 @@ from sqlalchemy import or_
 from sqlmodel import Session, select
 
 from music_organizer.config import AUDIO_FORMATS, Config, get_data_dir, load_config, save_config
-from music_organizer.db.models import EDITABLE_FIELDS, Job, Playlist, PlaylistEntry, Source, Track
+from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
 from music_organizer.importers.youtube_playlist import import_playlist, snapshot_source
 from music_organizer.metadata.covers import normalize_cover, save_cover
+from music_organizer.metadata import http
+from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
 from music_organizer.services import jobs
@@ -33,7 +35,8 @@ from music_organizer.services.library import (
 from music_organizer.services.matching import (
     approve, check_track, mark_not_found, redetect_cover, remove_cover, unapprove, use_thumbnail,
 )
-from music_organizer.services.naming import redetect_track
+from music_organizer.services import aliases as alias_service
+from music_organizer.services.naming import apply_playlist_category, redetect_track
 from music_organizer.sources.download import download_track
 from music_organizer.sources.ytdlp import base_opts, ffmpeg_available
 
@@ -45,7 +48,12 @@ SessionDep = Annotated[Session, Depends(get_session)]
 async def lifespan(_app: FastAPI):
     get_engine()
     jobs.mark_interrupted_jobs()
+    with Session(get_engine()) as s:
+        todo = artist_cleanup_needed(s)
+    if todo:
+        jobs.submit_tracks("cleanup", f"Clean up artist names of {len(todo)} songs", job_artist_cleanup, todo)
     yield
+    http.save_usage()  # API call counts survive restarts
 
 
 app = FastAPI(title="Music Organizer", lifespan=lifespan)
@@ -74,7 +82,7 @@ def job_export(ctx: jobs.JobContext) -> str:
     with _session() as s:
         r = export_all(s, cfg())
     return (f"{r.playlists_written} playlists, {r.entries_written} entries, {r.missing_files} not downloaded yet, "
-            f"{r.tags_updated} files retagged. Folder view: {r.folder_view}")
+            f"{r.tags_updated} files retagged.")
 
 
 def request_export() -> None:
@@ -114,6 +122,7 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}".strip(" -"))
+            redetect_track(s, track, c)  # current parser rules first (only fields the parser itself produced)
             status = check_track(s, track, c)
             counts[status] = counts.get(status, 0) + 1
             if status != "matched" and track.cover_source == "database":
@@ -145,6 +154,20 @@ def job_redetect_covers(ctx: jobs.JobContext, track_ids: list[int], force: bool 
     ctx.progress(len(track_ids), len(track_ids), "")
     return (f"{counts.get('database', 0)} official covers, {counts.get('youtube', 0)} YouTube thumbnails, "
             f"{counts.get('kept', 0)} kept (uploaded by you), {counts.get('none', 0)} without cover.")
+
+
+def job_rename_all(ctx: jobs.JobContext) -> str:
+    """After the folder/file name settings changed: move every downloaded file to its new name."""
+    c = cfg()
+    with _session() as s:
+        ids = [f.track_id for f in s.exec(select(AudioFile))]
+    for i, tid in enumerate(ids, start=1):
+        with _session() as s:
+            ctx.progress(i - 1, len(ids), "")
+            sync_track_file(s, s.get(Track, tid), c)
+            s.commit()
+    request_export()
+    return f"Renamed {len(ids)} files to the new naming."
 
 
 def changed_track_ids(session: Session) -> list[int]:
@@ -199,12 +222,34 @@ def track_view(session: Session, c: Config, track: Track) -> dict:
     filename = (Path(f.path).name if has_file
                 else render_relative_path(track, c, c.audio_format).name)
     pending = jobs.pending_for(track.id)
+    dead = src is not None and not src.alive
+    # Not in a database (and not approved by you) / no cover (and you didn't choose "no cover").
+    no_db = not track.user_approved and (track.db_status != "matched" or track.db_dirty)
+    no_cover = not track.cover_path and track.cover_source != "none"
     return {
+        "no_db": no_db, "no_cover": no_cover, "needs_fixing": dead or src is None or no_db or no_cover,
         "pending": bool(pending), "db_queued": "check" in pending, "cover_queued": "covers" in pending,
         "queued": "download" in pending,
         "t": track, "src": src, "file": f, "has_file": has_file, "filename": filename,
         "dead": src is not None and not src.alive, "playlists": playlist_names_for(session, track.id),
     }
+
+
+def render_row(request: Request, session: Session, track: Track, **extra) -> HTMLResponse:
+    playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
+    return render(request, "_track_row.html", r={**track_view(session, cfg(), track), **extra}, playlists=playlists)
+
+
+SORT_KEYS = {
+    "title": lambda r: r["t"].title.lower(),
+    "artist": lambda r: r["t"].artist.lower(),
+    "series": lambda r: r["t"].series.lower(),
+    "category": lambda r: r["t"].category.lower(),
+    "variant": lambda r: r["t"].variant,
+    "theme": lambda r: r["t"].theme.lower(),
+    "file": lambda r: r["filename"].lower(),
+    "playlists": lambda r: ", ".join(r["playlists"]).lower(),
+}
 
 
 def after_track_change(session: Session, track: Track) -> None:
@@ -217,20 +262,20 @@ def after_track_change(session: Session, track: Track) -> None:
 
 STATUS_TABS = {
     "": ("All songs", lambda r: True),
-    "review": ("Review", lambda r: r["t"].needs_review),
+    "fix": ("Needs fixing", lambda r: r["needs_fixing"]),
     "missing": ("Not downloaded", lambda r: not r["has_file"] and not r["dead"]),
-    "dead": ("Video gone", lambda r: r["dead"]),
-    "nodb": ("Not in database", lambda r: not r["t"].user_approved
-             and (r["t"].db_status != "matched" or r["t"].db_dirty)),
-    "nocover": ("Cover missing", lambda r: not r["t"].cover_path),
+    "dead": ("Video gone", lambda r: r["dead"] or not r["src"]),
+    "nodb": ("Not in database", lambda r: r["no_db"]),
+    "nocover": ("Cover missing", lambda r: r["no_cover"]),
 }
 
 
 @app.get("/", response_class=HTMLResponse)
-def library(request: Request, session: SessionDep, q: str = "", playlist: int | None = None, status: str = ""):
+def library(request: Request, session: SessionDep, q: str = "", playlist: int | None = None, status: str = "",
+            sort: str = "", dir: str = "asc"):
     c = cfg()
-    if status == "check":  # old link
-        status = "review"
+    if status in ("check", "review"):  # old links
+        status = "fix"
     stmt = select(Track)
     if q:
         like = f"%{q}%"
@@ -243,9 +288,13 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
     all_rows = [track_view(session, c, t) for t in session.exec(stmt.limit(3000))]
     tabs = [(key, label, sum(1 for r in all_rows if pred(r))) for key, (label, pred) in STATUS_TABS.items()]
     rows = [r for r in all_rows if STATUS_TABS.get(status, STATUS_TABS[""])[1](r)]
+    if sort in SORT_KEYS:  # click a column header: ascending, click again: descending
+        rows.sort(key=lambda r: (SORT_KEYS[sort](r) == "", SORT_KEYS[sort](r)), reverse=dir == "desc")
+        if dir == "desc":  # keep empty values at the bottom either way
+            rows.sort(key=lambda r: SORT_KEYS[sort](r) == "")
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
-                  tabs=tabs, back=request.url.query, labels=labels_found(session, c),
+                  tabs=tabs, back=request.url.query, labels=labels_found(session, c), sort=sort, dir=dir,
                   changed_count=len(changed_track_ids(session)),
                   ffmpeg_ok=ffmpeg_available(c))
 
@@ -261,6 +310,7 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
         "category": [[v, v] for v in sorted({*c.categories, *distinct(Track.category)}, key=str.lower)],
         "variant": [[v, VARIANT_LABELS[v]] for v in VARIANTS],
         "year": [[v, v] for v in distinct(Track.year)],
+        "theme": [[v, v] for v in sorted({"OP", "ED", "OST", "Insert Song", *distinct(Track.theme)}, key=str.lower)],
     }
 
 
@@ -292,7 +342,7 @@ def row_action(request: Request, track_id: int, action: str, session: SessionDep
     session.commit()
     if action in ("db-notfound", "cover-thumbnail", "cover-none"):
         after_track_change(session, track)  # re-embed the cover in the file
-    return render(request, "_track_row.html", r={**track_view(session, cfg(), track), **extra})
+    return render_row(request, session, track, **extra)
 
 
 @app.post("/tracks/{track_id}/download-row", response_class=HTMLResponse)
@@ -300,7 +350,35 @@ def row_download(request: Request, track_id: int, session: SessionDep):
     """Pipeline 'File' step: queue a download, show it as queued."""
     track = session.get(Track, track_id) or _404()
     jobs.submit_tracks("download", f"Download {track.title}", job_download, [track_id])
-    return render(request, "_track_row.html", r=track_view(session, cfg(), track))
+    return render_row(request, session, track)
+
+
+@app.get("/recheck-button", response_class=HTMLResponse)
+def recheck_button(request: Request, session: SessionDep):
+    return render(request, "_recheck_button.html", changed_count=len(changed_track_ids(session)))
+
+
+@app.post("/tracks/{track_id}/playlist/{playlist_id}")
+def toggle_playlist(track_id: int, playlist_id: int, session: SessionDep, member: Annotated[bool, Form()] = False):
+    """Tick box in the row's playlist menu."""
+    session.get(Track, track_id) or _404()
+    session.get(Playlist, playlist_id) or _404()
+    (add_to_playlist if member else remove_from_playlist)(session, playlist_id, track_id)
+    session.commit()
+    request_export()
+    return Response(status_code=204)
+
+
+@app.post("/tracks/bulk-playlist")
+def bulk_playlist(session: SessionDep, playlist_id: Annotated[int, Form()], ids: Annotated[list[int], Form()] = [],
+                  member: Annotated[bool, Form()] = False):
+    """Tick box in the Actions playlist menu: add / remove all selected songs."""
+    session.get(Playlist, playlist_id) or _404()
+    for tid in ids:
+        (add_to_playlist if member else remove_from_playlist)(session, playlist_id, tid)
+    session.commit()
+    request_export()
+    return Response(status_code=204)
 
 
 @app.post("/tracks/{track_id}/check")
@@ -320,7 +398,7 @@ def detail_cover(track_id: int, session: SessionDep):
 @app.get("/tracks/{track_id}/row", response_class=HTMLResponse)
 def track_row(request: Request, track_id: int, session: SessionDep):
     track = session.get(Track, track_id) or _404()
-    return render(request, "_track_row.html", r=track_view(session, cfg(), track))
+    return render_row(request, session, track)
 
 
 @app.get("/tracks/{track_id}/edit/{field}", response_class=HTMLResponse)
@@ -332,14 +410,15 @@ def edit_cell(request: Request, track_id: int, field: str, session: SessionDep):
 
 
 @app.post("/tracks/{track_id}/field/{field}", response_class=HTMLResponse)
-def save_cell(request: Request, track_id: int, field: str, session: SessionDep, value: Annotated[str, Form()] = ""):
+def save_cell(request: Request, track_id: int, field: str, session: SessionDep, value: Annotated[str, Form()] = "",
+              lock: Annotated[bool, Form()] = False):
     track = session.get(Track, track_id) or _404()
     try:
-        set_field(session, track, field, value, origin="manual")
+        set_field(session, track, field, value, origin="manual", lock=lock)
     except EditError as e:
         return render(request, "_edit_cell.html", t=track, field=field, value=value, error=str(e))
     after_track_change(session, track)
-    return render(request, "_track_row.html", r=track_view(session, cfg(), track))
+    return render_row(request, session, track)
 
 
 @app.post("/tracks/bulk")
@@ -347,12 +426,13 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
               playlist_id: Annotated[int | None, Form()] = None, back: Annotated[str, Form()] = "",
               value_title: Annotated[str, Form()] = "", value_artist: Annotated[str, Form()] = "",
               value_series: Annotated[str, Form()] = "", value_category: Annotated[str, Form()] = "",
-              value_variant: Annotated[str, Form()] = "", value_year: Annotated[str, Form()] = ""):
+              value_variant: Annotated[str, Form()] = "", value_year: Annotated[str, Form()] = "",
+              value_theme: Annotated[str, Form()] = ""):
     """Every button in the selection bar posts here with its own `action`:
     download | approve | redetect | add-playlist | remove-playlist:<id> | set:<field> (uses value_<field>)
     """
     values = dict(title=value_title, artist=value_artist, series=value_series, category=value_category,
-                  variant=value_variant, year=value_year)
+                  variant=value_variant, year=value_year, theme=value_theme)
     back_url = "/" + (f"?{back}" if back else "")
     if action == "recheck-changed":  # works without a selection
         changed = changed_track_ids(session)
@@ -375,6 +455,15 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     if action == "redetect":
         jobs.submit_tracks("redetect", f"Re-detect names of {len(tracks)} songs", job_redetect, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
+    if action == "reset":  # bulk "Not in DB"
+        for t in tracks:
+            mark_not_found(session, t)
+        session.commit()
+        for t in tracks:
+            sync_track_file(session, t, cfg())
+        session.commit()
+        request_export()
+        return RedirectResponse(back_url, status_code=303)
     if action in ("approve", "checked"):
         for t in tracks:
             approve(t)
@@ -388,12 +477,12 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     elif kind == "remove-playlist" and arg.isdigit():
         for t in tracks:
             remove_from_playlist(session, int(arg), t.id)
-    elif kind == "set":
+    elif kind in ("set", "setlock"):
         if arg not in EDITABLE_FIELDS:
             return RedirectResponse(back_url, status_code=303)
         try:
             for t in tracks:
-                set_field(session, t, arg, values[arg], origin="manual")
+                set_field(session, t, arg, values[arg], origin="manual", lock=kind == "setlock")
         except EditError:
             session.rollback()
             return RedirectResponse(back_url, status_code=303)
@@ -413,7 +502,11 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
     sources = list(session.exec(select(Source).where(Source.track_id == track_id).order_by(Source.id)))
     member_ids = {e.playlist_id for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == track_id))}
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
-    return render(request, "track.html", r=track_view(session, cfg(), track), sources=sources,
+    aka = {"Artist": [alias_service.names(session, "artist", a)[1:] for a in split_artists(track.artist)],
+           "Title": [alias_service.names(session, "title", track.title)[1:]],
+           "Series": [alias_service.names(session, "series", track.series)[1:]] if track.series else []}
+    aka = {k: sorted({n for group in v for n in group}) for k, v in aka.items()}
+    return render(request, "track.html", r=track_view(session, cfg(), track), sources=sources, aka=aka,
                   changes=history(session, track_id), playlists=playlists, member_ids=member_ids, error=error)
 
 
@@ -421,13 +514,14 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
 def save_fields(request: Request, track_id: int, session: SessionDep,
                 title: Annotated[str, Form()], artist: Annotated[str, Form()] = "",
                 series: Annotated[str, Form()] = "", category: Annotated[str, Form()] = "",
-                variant: Annotated[str, Form()] = "original", year: Annotated[str, Form()] = ""):
+                variant: Annotated[str, Form()] = "original", year: Annotated[str, Form()] = "",
+                lock: Annotated[bool, Form()] = False):
     track = session.get(Track, track_id) or _404()
     try:
         for name, val in dict(title=title, artist=artist, series=series, category=category,
                               variant=variant, year=year).items():
             if val.strip() != getattr(track, name):
-                set_field(session, track, name, val, origin="manual")
+                set_field(session, track, name, val, origin="manual", lock=lock)
     except EditError as e:
         session.rollback()
         return _back(track_id, str(e))
@@ -475,6 +569,7 @@ def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
     track = session.get(Track, track_id) or _404()
     try:
         with yt_dlp.YoutubeDL(base_opts(cfg(), skip_download=True, noplaylist=True)) as ydl:
+            http.acquire("youtube")
             info = ydl.extract_info(url.strip(), download=False)
     except Exception as e:  # noqa: BLE001
         return _back(track_id, f"Couldn't read that URL: {str(e)[:200]}")
@@ -570,7 +665,10 @@ def audio(track_id: int, session: SessionDep):
 def playlists_page(request: Request, session: SessionDep, error: str = ""):
     pls = list(session.exec(select(Playlist).order_by(Playlist.name)))
     counts = {p.id: len(playlist_tracks(session, p.id)) for p in pls}
-    return render(request, "playlists.html", playlists=pls, counts=counts, error=error)
+    c = cfg()
+    missing = {p.id: sum(1 for _e, t in playlist_tracks(session, p.id)
+                         if not file_exists(c, audio_file_for(session, t.id))) for p in pls}
+    return render(request, "playlists.html", playlists=pls, counts=counts, missing=missing, error=error)
 
 
 @app.post("/playlists")
@@ -590,6 +688,26 @@ def playlist_page(request: Request, playlist_id: int, session: SessionDep, error
     c = cfg()
     rows = [track_view(session, c, t) for _e, t in playlist_tracks(session, playlist_id)]
     return render(request, "playlist.html", pl=pl, rows=rows, error=error)
+
+
+@app.post("/playlists/{playlist_id}/category", response_class=HTMLResponse)
+def playlist_category(playlist_id: int, session: SessionDep, category: Annotated[str, Form()] = ""):
+    """Saved while typing: the playlist's default category is set on every song in it whose category is only a
+    guess (not detected from a real signal, not chosen by you). Returns a small status text."""
+    pl = session.get(Playlist, playlist_id) or _404()
+    pl.default_category = category.strip()
+    session.add(pl)
+    changed = apply_playlist_category(session, pl)
+    session.commit()
+    for t in changed:
+        sync_track_file(session, t, cfg())
+    session.commit()
+    if changed:
+        request_export()
+    if not pl.default_category:
+        return HTMLResponse('<span class="muted small">Saved: no default category</span>')
+    return HTMLResponse(f'<span class="muted small">Saved ✓ · {len(changed)} song{"" if len(changed) == 1 else "s"} '
+                        f'updated</span>')
 
 
 @app.post("/playlists/{playlist_id}/rename")
@@ -627,14 +745,14 @@ def playlist_track_action(playlist_id: int, track_id: int, action: str, session:
 
 
 @app.post("/playlists/{playlist_id}/download")
-def playlist_download(playlist_id: int, session: SessionDep):
+def playlist_download(playlist_id: int, session: SessionDep, back: Annotated[str, Form()] = ""):
     pl = session.get(Playlist, playlist_id) or _404()
     c = cfg()
     ids = [t.id for _e, t in playlist_tracks(session, playlist_id)
            if not file_exists(c, audio_file_for(session, t.id))]
     if ids:
         jobs.submit_tracks("download", f"Download {len(ids)} missing from {pl.name}", job_download, ids)
-    return RedirectResponse(f"/playlists/{playlist_id}", status_code=303)
+    return RedirectResponse("/playlists" if back == "list" else f"/playlists/{playlist_id}", status_code=303)
 
 
 # ---------------- import / export / jobs ----------------
@@ -645,14 +763,15 @@ def import_page(request: Request):
 
 
 @app.post("/import")
-def start_import(url: Annotated[str, Form()], name: Annotated[str, Form()] = ""):
+def start_import(url: Annotated[str, Form()], name: Annotated[str, Form()] = "", back: Annotated[str, Form()] = ""):
     jobs.submit("import", f"Import {name or url}", job_import, url.strip(), name.strip())
-    return RedirectResponse("/import", status_code=303)
+    # "Re-sync from YouTube" buttons come back to their page (only local paths)
+    return RedirectResponse(back if back.startswith("/playlists") else "/import", status_code=303)
 
 
 @app.post("/export")
 def start_export():
-    jobs.submit("export", "Export playlists", job_export)
+    jobs.submit("export", "Refresh playlists", job_export)
     return RedirectResponse("/playlists", status_code=303)
 
 
@@ -661,13 +780,85 @@ def jobs_panel(request: Request, session: SessionDep):
     return render(request, "_jobs.html", jobs=jobs.recent_jobs(session))
 
 
+# ---------------- alternative names ----------------
+
+@app.get("/names", response_class=HTMLResponse)
+def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = ""):
+    stmt = select(Alias).where(Alias.kind == kind)
+    if q:
+        stmt = stmt.where(or_(Alias.canonical.ilike(f"%{q}%"), Alias.name.ilike(f"%{q}%")))
+    groups: dict[str, list[Alias]] = {}
+    for a in session.exec(stmt.order_by(Alias.canonical, Alias.name).limit(5000)):
+        groups.setdefault(a.canonical, []).append(a)
+    return render(request, "names.html", kind=kind, q=q, groups=groups, kinds=alias_service.KINDS)
+
+
+@app.post("/names")
+def names_add(session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()],
+              name: Annotated[str, Form()]):
+    if kind in alias_service.KINDS and canonical.strip() and name.strip():
+        existing = alias_service.canonical(session, kind, name)
+        if existing and existing != canonical.strip():  # moving a name to another canonical
+            for a in session.exec(select(Alias).where(Alias.kind == kind,
+                                                      Alias.name_key == alias_service.key(name))):
+                session.delete(a)
+            session.flush()
+        alias_service.add(session, kind, canonical.strip(), [name.strip()], "manual")
+        session.commit()
+    return RedirectResponse(f"/names?kind={kind}", status_code=303)
+
+
+@app.post("/names/{alias_id}/delete")
+def names_delete(alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
+    alias_service.remove(session, alias_id)
+    session.commit()
+    return RedirectResponse(f"/names?kind={kind}", status_code=303)
+
+
+# ---------------- artist cleanup ----------------
+
+def artist_cleanup_needed(session: Session) -> list[int]:
+    """Songs whose artist/title aren't in the clean format yet (comma list, no feat. in the title...)."""
+    todo = []
+    for t in session.exec(select(Track)):
+        artist, title = finalize(t.artist, t.title, t.variant)
+        if artist != t.artist or (title != t.title and not t.is_locked("title")) or t.variant not in VARIANTS:
+            todo.append(t.id)
+    return todo
+
+
+def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    c = cfg()
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("cleanup", tid, ctx):
+            t = s.get(Track, tid)
+            if t is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), t.title)
+            if t.variant not in VARIANTS:  # e.g. the old "tv_size", which is no longer a variant
+                t.variant = "original"
+                t.db_dirty = True
+            artist, title = finalize(t.artist, t.title, t.variant)
+            if title != t.title and not t.is_locked("title"):
+                set_field(s, t, "title", title, origin="cleanup")
+            if artist != t.artist:  # format-only change: applied even to hand-edited artists
+                was_locked = t.is_locked("artist")
+                set_field(s, t, "artist", artist, origin="manual" if was_locked else "cleanup")
+            sync_track_file(s, t, c)
+            s.commit()
+    request_export()
+    return f"Cleaned up {len(track_ids)} artist fields (comma lists, featured artists and remixers added)."
+
+
 # ---------------- settings ----------------
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, saved: bool = False, error: str = ""):
     c = cfg()
+    from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, saved=saved, error=error,
-                  ffmpeg_ok=ffmpeg_available(c))
+                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location),
+                  usage=http.usage_report())
 
 
 @app.post("/settings")
@@ -676,7 +867,7 @@ async def save_settings(request: Request):
     current = asdict(cfg())
     line_lists = {"noise_words", "title_replacements"}  # one entry per line (textareas)
     for f in fields(Config):
-        if f.name in ("anime_lookup", "music_db_lookup"):
+        if f.name in ("anime_lookup", "music_db_lookup", "use_descriptions"):
             current[f.name] = form.get(f.name) == "on"
         elif f.name in form:
             val = str(form[f.name]).strip()
@@ -686,11 +877,18 @@ async def save_settings(request: Request):
                 current[f.name] = [x.strip() for x in val.splitlines() if x.strip()]
             else:
                 current[f.name] = val
+    current["filename_templates"] = {
+        cat: str(form.get(f"filename_template__{cat}", "")).strip()
+        for cat in current.get("categories", []) if str(form.get(f"filename_template__{cat}", "")).strip()}
     new = Config(**current)
     errors = new.validate()
     if errors:
         return RedirectResponse(f"/settings?error={quote("; ".join(errors))}", status_code=303)
+    old = cfg()
     save_config(new)
+    if (old.folder_template, old.filename_template, old.filename_templates) != \
+            (new.folder_template, new.filename_template, new.filename_templates):
+        jobs.submit("rename", "Rename files to the new naming", job_rename_all)
     return RedirectResponse("/settings?saved=1", status_code=303)
 
 

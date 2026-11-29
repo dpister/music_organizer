@@ -47,6 +47,8 @@ def entry_is_dead(entry: dict[str, Any]) -> tuple[bool, str]:
     title = (entry.get("title") or "").strip().lower()
     if title in DEAD_TITLES:
         return True, title.strip("[]")
+    if not title:  # e.g. the uploader's account was terminated: YouTube lists the video with no information
+        return True, "unavailable (no information from YouTube)"
     availability = entry.get("availability")
     if availability in ("private", "needs_auth", "subscriber_only", "premium_only"):
         return True, availability
@@ -67,3 +69,13 @@ def best_audio(info: dict[str, Any]) -> tuple[float | None, str]:
 
 def watch_url(video_id: str) -> str:
     return f"https://www.youtube.com/watch?v={video_id}"
+
+
+def fetch_video_info(url: str, cfg: Config) -> dict:
+    """Full metadata of one video (description etc.), counted against the YouTube budget."""
+    import yt_dlp  # noqa: PLC0415
+
+    from music_organizer.metadata import http  # noqa: PLC0415
+    http.acquire("youtube")
+    with yt_dlp.YoutubeDL(base_opts(cfg, skip_download=True, noplaylist=True)) as ydl:
+        return ydl.extract_info(url, download=False) or {}

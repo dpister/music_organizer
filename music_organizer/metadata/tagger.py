@@ -11,6 +11,7 @@ from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 
 from music_organizer.config import Config
+from music_organizer.metadata.artists import join_artists, remixers_from_title, split_artists
 from music_organizer.metadata.title_parser import VARIANT_LABELS, variant_suffix
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
@@ -39,22 +40,52 @@ class _SafeDict(dict):
 
 def template_fields(track) -> dict[str, str]:
     artist = track.artist.strip() or "Unknown Artist"
+    # Remixes: "Porter Robinson - Shelter (Zedd Remix)" - the remixer is in the title, not twice in the name
+    remixers = {r.lower() for r in remixers_from_title(track.title)} if track.variant == "remix" else set()
+    main = join_artists([a for a in split_artists(track.artist) if a.lower() not in remixers]) or artist
     return {
         "title": track.title.strip() or "Untitled",
         "artist": artist,
+        "main_artist": main,
+        "theme": (getattr(track, "theme", "") or "").strip(),
         "series": track.series.strip(),
         "group": track.series.strip() or artist,
         "category": track.category.strip() or "Music",
         "variant": VARIANT_LABELS.get(track.variant, track.variant),
-        "variant_suffix": variant_suffix(track.variant),
+        "variant_suffix": variant_suffix(track.variant, track.title),
         "year": track.year.strip(),
     }
 
 
+_FALLBACK = re.compile(r"\{([a-z_]+(?:\|[a-z_]+)+)\}")
+
+
+def render_template(template: str, values: dict[str, str]) -> str:
+    """'{series|artist} - {title} ({series} {theme})': {a|b} = first non-empty field; empty brackets, dangling
+    dashes and double spaces left by empty fields are tidied away."""
+    text = _FALLBACK.sub(lambda m: next((values.get(k, "") for k in m.group(1).split("|") if values.get(k)), ""),
+                         template)
+    text = text.format_map(_SafeDict(values))
+    prev = None
+    while prev != text:
+        prev = text
+        text = re.sub(r"\(\s*\)|\[\s*\]", "", text)
+        text = re.sub(r"\(\s+|\s+\)", lambda m: m.group(0).strip(), text)
+        text = re.sub(r"\s{2,}", " ", text)
+        text = re.sub(r"^\s*[-–—]\s*|\s*[-–—]\s*$", "", text)
+    return text.strip()
+
+
+def filename_template_for(cfg: Config, category: str) -> str:
+    return (cfg.filename_templates or {}).get(category, "").strip() or cfg.filename_template
+
+
 def render_relative_path(track, cfg: Config, ext: str) -> PurePosixPath:
-    values = _SafeDict(template_fields(track))
-    folders = [sanitize_component(part.format_map(values)) for part in cfg.folder_template.split("/") if part.strip()]
-    stem = sanitize_component(cfg.filename_template.format_map(values), fallback=f"Track {track.id}")
+    values = template_fields(track)
+    folders = [sanitize_component(render_template(part, values))
+               for part in (cfg.folder_template or "").split("/") if part.strip()]
+    stem = sanitize_component(render_template(filename_template_for(cfg, track.category), values),
+                              fallback=f"Track {track.id}")
     return PurePosixPath(*folders, f"{stem}.{ext.lstrip('.')}")
 
 

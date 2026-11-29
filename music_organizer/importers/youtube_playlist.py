@@ -9,6 +9,7 @@ from sqlmodel import Session, select
 
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Playlist, Source, Track, utcnow
+from music_organizer.metadata import http
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.services.library import add_to_playlist, create_playlist
 from music_organizer.services.naming import detect
@@ -33,6 +34,7 @@ class ImportReport:
 def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
     with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat="in_playlist", skip_download=True,
                                     ignoreerrors=True)) as ydl:
+        http.acquire("youtube")
         info = ydl.extract_info(url, download=False)
     if not info:
         raise ValueError("Could not read that playlist (is it private? set cookies_from_browser in Settings)")
@@ -78,9 +80,10 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
             if dead:
                 track = Track(title=f"Unavailable video ({vid})", needs_review=True, name_source="")
             else:
-                d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg)
+                d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
+                           session, playlist.default_category)
                 # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
-                track = Track(**d.values, name_source=d.source,
+                track = Track(**d.values, name_source=d.source, category_source=d.category_source,
                               needs_review=True)  # only a database match (or you) approves a name
                 report.notes.update(d.notes)
             session.add(track)

@@ -108,3 +108,15 @@ def test_live_in_song_name_is_not_a_live_variant():
 def test_confidence():
     assert parse_title("Imagine Dragons - Believer").confident
     assert not parse_title("Nightcore - Monster").confident
+
+
+@pytest.mark.parametrize("line, title, artist, num, aliases", [
+    ('#1: "Pre-Parade" (プレパレード) by Taiga Aisaka, Minori Kushieda, and Ami Kawashima (Rie Kugimiya, Yui Horie, and Eri Kitamura) (eps 2-16)',
+     "Pre-Parade", "Rie Kugimiya, Yui Horie, Eri Kitamura", 1, ["プレパレード"]),
+    ('"Let Me Be With You" by ROUND TABLE feat. Nino', "Let Me Be With You", "ROUND TABLE feat. Nino", None, []),
+    ('#2: "silky heart" by Yui Horie (eps 17-24)', "silky heart", "Yui Horie", 2, []),
+])
+def test_ann_and_mal_theme_lines(line, title, artist, num, aliases):
+    from music_organizer.metadata.anime import parse_jikan_theme
+    t = parse_jikan_theme(line, "OP", "x")
+    assert (t.song_title, t.artist, t.number, t.title_aliases) == (title, artist, num, aliases)

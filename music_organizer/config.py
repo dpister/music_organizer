@@ -23,20 +23,27 @@ class Config:
     # mp3 = V0 transcode (max compatibility); m4a/opus = keep YouTube's original audio.
     audio_format: str = "mp3"
     # Folder parts separated by "/". Fields: {category} {group} {artist} {series} {variant} {year}
+    # Folder levels separated by "/". Empty = every file directly in the library folder.
     folder_template: str = "{category}/{group}"
-    filename_template: str = "{artist} - {title}{variant_suffix}"
+    # Default file name. Remixes: "{main_artist}" leaves the remixer out (the title says "(Zedd Remix)").
+    filename_template: str = "{main_artist} - {title}{variant_suffix}"
+    # Per-category file names (empty = use the default above), e.g. Game: "{series|artist} - {title}",
+    # Anime: "{main_artist} - {title} ({series} {theme})". Empty brackets/dashes are tidied away.
+    filename_templates: dict[str, str] = field(default_factory=lambda: {"Game": "{series|main_artist} - {title}{variant_suffix}"})
     # Where .m3u8 files go, relative to library_root ("" = library root, most compatible).
     playlist_dir: str = ""
-    # Optional: folder (OUTSIDE the library, same drive) filled with hardlinked playlist folders
-    # for players that only understand folders. Empty = disabled.
-    folder_view_root: str = ""
     categories: list[str] = field(default_factory=lambda: ["Anime", "Game", "Music"])
     # Name-cleanup rules you can extend (Settings page):
     noise_words: list[str] = field(default_factory=list)  # removed from YouTube titles
     title_replacements: list[str] = field(default_factory=list)  # lines like "AoT => Attack on Titan"
     music_db_lookup: bool = True  # check songs against Deezer / MusicBrainz (+ use their covers)
+    use_descriptions: bool = True  # read "Song: / Artist:" hints from video descriptions
+    # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
+    acoustid_api_key: str = ""
+    fpcalc_location: str = ""  # folder or file; empty = on PATH
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
-    anime_name_language: str = "english"  # "english" (Attack on Titan) or "romaji" (Shingeki no Kyojin)
+    # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
+    anime_name_language: str = "romaji"
     # Netscape-format cookies.txt exported from your browser (used for playlists + downloads).
     cookies_file: str = ""
     # Alternative: "firefox" or "chrome" to read cookies straight from the browser.
@@ -48,10 +55,6 @@ class Config:
     def library_path(self) -> Path:
         return Path(self.library_root)
 
-    @property
-    def folder_view_path(self) -> Path | None:
-        return Path(self.folder_view_root) if self.folder_view_root.strip() else None
-
     def validate(self) -> list[str]:
         errors = []
         if self.audio_format not in AUDIO_FORMATS:
@@ -60,14 +63,6 @@ class Config:
             errors.append("library_root is required")
         if self.cookies_file.strip() and not Path(self.cookies_file.strip()).is_file():
             errors.append(f"cookies_file not found: {self.cookies_file}")
-        fv = self.folder_view_path
-        if fv is not None:
-            lib = self.library_path.resolve()
-            fvr = fv.resolve()
-            if fvr == lib or lib in fvr.parents:
-                errors.append("folder_view_root must be outside the library (otherwise players see duplicates)")
-            if fvr.drive.lower() != lib.drive.lower():
-                errors.append("folder_view_root must be on the same drive as the library (hardlinks)")
         return errors
 
 

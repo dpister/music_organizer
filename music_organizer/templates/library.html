@@ -5,8 +5,14 @@
   <code>winget install Gyan.FFmpeg</code> (then restart this app) or set its folder in <a href="/settings">Settings</a>.</div>
 {% endif %}
 
-{% macro link(status_=status, playlist_=playlist) -%}
-/?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}{% endif %}
+{% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
+/?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
+{%- endmacro %}
+{% macro th(key, label) -%}
+{# 1st click: ascending, 2nd: descending, 3rd: back to the normal order #}
+{% set next = link(sort_='', dir_='') if sort == key and dir == 'desc'
+              else link(sort_=key, dir_='desc' if sort == key else 'asc') %}
+<th class="sortable {% if sort == key %}sorted{% endif %}"><a href="{{ next }}">{{ label }}{% if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
 {%- endmacro %}
 
 <div class="tabs">
@@ -14,10 +20,13 @@
   <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count">{{ count }}</span></a>
   {% endfor %}
   <form class="search" method="get" action="/">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search title, artist, series…">
+    <span class="search-icon" aria-hidden="true">🔍</span>
+    <input type="search" name="q" value="{{ q }}" placeholder="Search title, artist, series…" autocomplete="off" aria-label="Search"
+           hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#track-rows" hx-select="#track-rows"
+           hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
+    {% if sort %}<input type="hidden" name="sort" value="{{ sort }}"><input type="hidden" name="dir" value="{{ dir }}">{% endif %}
     {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
     {% if playlist %}<input type="hidden" name="playlist" value="{{ playlist }}">{% endif %}
-    <button>Search</button>
   </form>
 </div>
 
@@ -30,16 +39,15 @@
 {% endif %}
 
 <p class="help">
-  {% if status == 'review' %}
-  <strong>Review:</strong> compare the detected name with the original YouTube title (grey, under each title).
-  Fix wrong cells by clicking them, or select several songs and use <em>Bulk editing</em>. Then select the correct songs and click
-  <strong>Approve</strong>. Songs found in a music database are approved automatically. After fixing names, click
-  <strong>Recheck changed songs</strong> to look them up again.
+  {% if status == 'fix' %}
+  <strong>Needs fixing:</strong> songs whose video is gone, that have no cover, or that no database knows (and you
+  haven't approved). Fix wrong names by clicking the cells, then click <strong>Recheck changed songs</strong>; the original
+  YouTube title is shown in grey under each title.
   {% else %}
   Each song goes through <span class="step ok">Video</span> → <span class="step ok">Database</span> →
-  <span class="step ok">Cover</span> → <span class="step ok">Song approved</span> → <span class="step ok">File</span>.
+  <span class="step ok">Cover</span> → <span class="step ok">File</span>.
   Orange steps still need you. Click a step for its options.
-  Click any cell to edit it. Edited fields get a 🔒 so they're never changed automatically.
+  Click any cell to edit it. Fields saved with a 🔒 are never changed automatically.
   {% endif %}
 </p>
 
@@ -48,27 +56,29 @@
   <div class="selhead">
     <strong id="selinfo">Select songs with the checkboxes to use these buttons</strong>
     <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
-    <button name="action" value="recheck-changed" class="recheck" {% if not changed_count %}disabled{% endif %}
-            title="Check every song whose name changed since its last database check (or that was never checked): database + cover, all at once. No selection needed.">↻ Recheck changed songs ({{ changed_count }})</button>
+    {% include "_recheck_button.html" %}
   </div>
   <div class="boxes">
     <fieldset class="box" disabled>
       <legend>Actions</legend>
       <div class="row">
         <button name="action" value="download" class="primary" title="Download the selected songs">⬇ Download</button>
-        <button name="action" value="approve" title="The names are correct: remove from Review">✓ Approve</button>
+        <button name="action" value="approve" title="No database has these songs, but the names are correct">✓ DB approve</button>
         <button name="action" value="check" title="Search the music databases with the current names (your edits included). A match approves the name and brings the official cover.">🔎 Check database</button>
       </div>
       <div class="row">
-        <button name="action" value="redetect" title="Detect names again from the YouTube title (uses your rules in Settings + anime lookup). Locked fields are kept.">↻ Re-detect names</button>
-        <button name="action" value="covers" title="Official cover from the database if the song is matched, otherwise the YouTube thumbnail. Covers you uploaded are kept.">↻ Re-detect covers</button>
+        <button name="action" value="reset" title="Same as 'Not in DB' on each song: forgets the found database entry (it is never matched again), removes its cover (back to the YouTube thumbnail) and sends the song back to Needs fixing">✕ Reset database entry</button>
       </div>
       <div class="row">
         {% if playlists %}
-        <select name="playlist_id" aria-label="Playlist">
-          {% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
-        </select>
-        <button name="action" value="add-playlist">+ Add to playlist</button>
+        <details class="menu bulkpl">
+          <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">+ Add to playlist ▾</summary>
+          <div class="menu-list">
+            {% for p in playlists %}
+            <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"> {{ p.name }}</label>
+            {% endfor %}
+          </div>
+        </details>
         {% endif %}
         {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}">− Remove from this playlist</button>{% endif %}
       </div>
@@ -76,14 +86,17 @@
     <fieldset class="box" disabled>
       <legend>Bulk editing</legend>
       <div class="bulkgrid">
-        {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game'),
+        {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game'), ('theme', 'Info'),
                             ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
         <div class="bulkline">
           <label for="bulk-{{ f }}">{{ label }}</label>
           <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off"
                  placeholder="pick a label or type…" data-apply="set:{{ f }}">
           <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
-          <button name="action" value="set:{{ f }}">Apply {{ label|lower }}</button>
+          <span class="row nowrap">
+            <button name="action" value="set:{{ f }}" title="Save as a guess: the database may still correct it">Apply</button>
+            <button name="action" value="setlock:{{ f }}" title="Save and lock: never changed automatically">🔒</button>
+          </span>
         </div>
         {% endfor %}
       </div>
@@ -96,15 +109,16 @@
 <table class="tracks">
   <thead><tr>
     <th><input type="checkbox" id="selall" title="Select all"></th>
-    <th></th><th>Title</th><th>Artist</th><th>Series / Game</th><th>Category</th><th>Variant</th>
-    <th>Progress</th><th>File name</th><th>Playlists</th><th></th>
+    <th></th>{{ th('title', 'Title') }}{{ th('artist', 'Artist') }}{{ th('series', 'Series / Game') }}
+    {{ th('theme', 'Info') }}{{ th('category', 'Category') }}{{ th('variant', 'Variant') }}
+    <th>Progress</th>{{ th('file', 'File name') }}{{ th('playlists', 'Playlists') }}<th></th>
   </tr></thead>
-  <tbody>
+  <tbody id="track-rows">
     {% for r in rows %}{% include "_track_row.html" %}{% endfor %}
+    {% if not rows %}<tr><td colspan="12" class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here.{% endif %}</td></tr>{% endif %}
   </tbody>
 </table>
 </div>
-{% if not rows %}<p class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here. 🎉{% endif %}</p>{% endif %}
 
 <script>
   const bar = document.getElementById('bulk');
@@ -140,6 +154,37 @@
     m.style.top = (s.bottom + 4 + h > innerHeight ? Math.max(8, s.top - h - 4) : s.bottom + 4) + 'px';
   }, true);
   addEventListener('scroll', () => closeMenus(), true);
+
+  // Playlist tick boxes: remember that something changed, refresh when the menu closes.
+  document.addEventListener('change', e => {
+    const menu = e.target.closest('details.plmenu, details.bulkpl');
+    if (menu) menu.dataset.dirty = '1';
+    const pl = e.target.dataset.pl;
+    if (pl) {  // bulk: add/remove every selected song
+      const body = new URLSearchParams({playlist_id: pl, member: e.target.checked ? 'true' : 'false'});
+      sels().filter(c => c.checked).forEach(c => body.append('ids', c.value));
+      fetch('/tracks/bulk-playlist', {method: 'POST', body});
+    }
+  });
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement)) return;
+    if (d.classList.contains('bulkpl') && d.open) {  // ticked = all selected songs are in it, dash = some
+      const chosen = sels().filter(c => c.checked).map(c => (c.dataset.pls || '').split(',').filter(Boolean));
+      d.querySelectorAll('input[data-pl]').forEach(box => {
+        const n = chosen.filter(list => list.includes(box.dataset.pl)).length;
+        box.checked = chosen.length > 0 && n === chosen.length;
+        box.indeterminate = n > 0 && n < chosen.length;
+      });
+    }
+    if (!d.open && d.dataset.dirty) {
+      delete d.dataset.dirty;
+      if (d.classList.contains('bulkpl')) { setTimeout(() => location.reload(), 150); return; }
+      const tr = d.closest('tr');
+      if (tr && d.dataset.row) htmx.ajax('GET', `/tracks/${d.dataset.row}/row`, {target: tr, swap: 'outerHTML'});
+    }
+  }, true);
+  document.body.addEventListener('htmx:afterSwap', e => { if (e.target.id === 'track-rows' || e.detail.target.id === 'track-rows') updateBar(); });
   addEventListener('resize', () => closeMenus());
 </script>
 {% endblock %}

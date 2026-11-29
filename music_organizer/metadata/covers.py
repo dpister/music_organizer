@@ -7,6 +7,8 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, ImageStat
 
+from music_organizer.metadata.http import LimitReached, get_bytes
+
 COVER_SIZE = 1000
 _DARK = 18  # mean brightness below this = black bar
 _FLAT = 10  # and nearly no variation
@@ -51,12 +53,12 @@ def fetch_image(urls: list[str], timeout: float = 15) -> bytes | None:
     for url in urls:
         if not url:
             continue
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=timeout) as resp:
-                data = resp.read()
+        try:  # counted + rate limited like every other online call; a missing size isn't an outage
+            data = get_bytes(url, "images", accept="image/*", breaker=False)
             if len(data) > 2000:  # YouTube serves a tiny placeholder for missing sizes
                 return data
+        except LimitReached:
+            return None
         except Exception:
             continue
     return None

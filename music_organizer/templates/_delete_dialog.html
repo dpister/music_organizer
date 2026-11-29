@@ -1,0 +1,21 @@
+{# One confirmation window for deleting playlists. Buttons: <button type="button" data-delete="/playlists/ID/delete" data-name="NAME"> #}
+<dialog id="delete-dialog" class="dialog">
+  <form method="post" id="delete-form">
+    <h3>Delete playlist?</h3>
+    <p>Are you sure you want to delete <strong id="delete-name"></strong>?</p>
+    <p class="muted small">The songs stay in your library; only the playlist is removed.</p>
+    <div class="row end">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="danger-solid">Delete playlist</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  document.addEventListener('click', e => {
+    const btn = e.target.closest('[data-delete]');
+    if (!btn) return;
+    document.getElementById('delete-form').action = btn.dataset.delete;
+    document.getElementById('delete-name').textContent = btn.dataset.name;
+    document.getElementById('delete-dialog').showModal();
+  });
+</script>

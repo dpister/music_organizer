@@ -1,18 +1,49 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Playlists</h2>
+<div class="pagehead">
+  <h2>Playlists</h2>
+  <form method="post" action="/export">
+    <button title="Rewrite all .m3u8 playlist files and the playlist tags in the songs now (normally automatic)">↻ Refresh playlists</button>
+  </form>
+</div>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 <p class="muted">Each song is stored once in the library. Playlists are saved as <code>.m3u8</code> files in
-  <code>{{ cfg.library_root }}{% if cfg.playlist_dir %}\{{ cfg.playlist_dir }}{% endif %}</code>, written into each file's
-  Grouping/PLAYLISTS tag{% if cfg.folder_view_root %}, and mirrored as hardlink folders in <code>{{ cfg.folder_view_root }}</code>{% endif %}.</p>
-<table class="plain">
+  <code>{{ cfg.library_root }}{% if cfg.playlist_dir %}\{{ cfg.playlist_dir }}{% endif %}</code> and written into each
+  song's Grouping/PLAYLISTS tag.</p>
+
+<div class="plcards">
   {% for p in playlists %}
-  <tr><td><a href="/playlists/{{ p.id }}">{{ p.name }}</a></td><td class="muted">{{ counts[p.id] }} tracks</td>
-    <td class="muted small">{% if p.origin_url %}from <a href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube</a>{% endif %}</td></tr>
-  {% else %}<tr><td class="muted">No playlists yet.</td></tr>{% endfor %}
-</table>
-<div class="row">
-  <form method="post" action="/playlists" class="row"><input name="name" placeholder="New playlist name" required><button>Create</button></form>
-  <form method="post" action="/export"><button>Export now</button></form>
+  <div class="plcard">
+    <div class="plcard-head">
+      <a class="plname" href="/playlists/{{ p.id }}">{{ p.name }}</a>
+      <span class="muted">{{ counts[p.id] }} songs{% if missing[p.id] %} · {{ missing[p.id] }} not downloaded{% endif %}</span>
+      {% if p.origin_url %}<a class="muted small" href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube playlist ↗</a>{% endif %}
+    </div>
+    <div class="plcard-actions">
+      <label class="inline">Default category
+        <input name="category" value="{{ p.default_category }}" list="pl-cats" placeholder="e.g. Music" size="12"
+               hx-post="/playlists/{{ p.id }}/category" hx-trigger="input changed delay:600ms"
+               hx-target="next .saved" hx-swap="innerHTML"></label>
+      <span class="saved"></span>
+      <span class="spacer"></span>
+      <form method="post" action="/playlists/{{ p.id }}/download"><input type="hidden" name="back" value="list">
+        <button class="primary" {% if not missing[p.id] %}disabled{% endif %}>⬇ Download missing</button></form>
+      {% if p.origin_url %}
+      <form method="post" action="/import"><input type="hidden" name="url" value="{{ p.origin_url }}">
+        <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="back" value="/playlists">
+        <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
+      {% endif %}
+      <button type="button" class="danger" data-delete="/playlists/{{ p.id }}/delete" data-name="{{ p.name }}">Delete</button>
+    </div>
+  </div>
+  {% else %}<p class="muted">No playlists yet.</p>{% endfor %}
 </div>
+
+<form method="post" action="/playlists" class="row newpl">
+  <input name="name" placeholder="New playlist name" required><button>Create playlist</button>
+</form>
+<p class="muted small">The default category is saved as you type and set on every song in the playlist whose category is
+  only a guess. Categories you chose yourself, or that were clearly detected, stay.</p>
+<datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+{% include "_delete_dialog.html" %}
 {% endblock %}

@@ -3,29 +3,45 @@
 {% block content %}
 <p><a href="/playlists">← Playlists</a></p>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
-<div class="row">
-  <form method="post" action="/playlists/{{ pl.id }}/rename" class="row">
-    <input name="name" value="{{ pl.name }}" class="h2input"><button>Rename</button>
-  </form>
-  <form method="post" action="/playlists/{{ pl.id }}/download"><button class="primary">Download missing</button></form>
-  {% if pl.origin_url %}
-  <form method="post" action="/import"><input type="hidden" name="url" value="{{ pl.origin_url }}"><input type="hidden" name="name" value="{{ pl.name }}">
-    <button title="Fetch new songs from the YouTube playlist and detect deleted videos">Re-sync from YouTube</button></form>
-  {% endif %}
-  <form method="post" action="/playlists/{{ pl.id }}/delete" onsubmit="return this.querySelector('input').checked">
-    <label class="muted small"><input type="checkbox"> confirm</label><button class="danger">Delete playlist</button>
-  </form>
+
+<div class="plcard single">
+  <div class="plcard-head">
+    <form method="post" action="/playlists/{{ pl.id }}/rename" class="row">
+      <input name="name" value="{{ pl.name }}" class="h2input" aria-label="Playlist name"><button>Rename</button>
+    </form>
+    <span class="muted">{{ rows|length }} songs</span>
+    {% if pl.origin_url %}<a class="muted small" href="{{ pl.origin_url }}" target="_blank" rel="noopener">YouTube playlist ↗</a>{% endif %}
+  </div>
+  <div class="plcard-actions">
+    <label class="inline">Default category
+      <input name="category" value="{{ pl.default_category }}" list="pl-cats" placeholder="e.g. Music" size="12"
+             hx-post="/playlists/{{ pl.id }}/category" hx-trigger="input changed delay:600ms"
+             hx-target="next .saved" hx-swap="innerHTML"></label>
+    <span class="saved"></span>
+    <span class="spacer"></span>
+    <form method="post" action="/playlists/{{ pl.id }}/download"><button class="primary">⬇ Download missing</button></form>
+    {% if pl.origin_url %}
+    <form method="post" action="/import"><input type="hidden" name="url" value="{{ pl.origin_url }}">
+      <input type="hidden" name="name" value="{{ pl.name }}"><input type="hidden" name="back" value="/playlists/{{ pl.id }}">
+      <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
+    {% endif %}
+    <button type="button" class="danger" data-delete="/playlists/{{ pl.id }}/delete" data-name="{{ pl.name }}">Delete playlist</button>
+  </div>
+  <p class="muted small">The default category is saved as you type and set on every song whose category is only a guess.
+    Deleting a playlist never deletes songs.</p>
 </div>
-<p class="muted small">Deleting a playlist never deletes songs. Add songs from a track's Details page or with "Add to playlist" in the Library.</p>
-<table class="tracks">
+<datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+
+<table class="tracks pltracks">
   {% for r in rows %}{% set t = r.t %}
-  <tr class="{% if r.dead %}dead{% elif t.needs_review %}review{% endif %}">
+  <tr class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}">
     <td class="muted">{{ loop.index }}</td>
     <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}" alt="" loading="lazy">{% endif %}</td>
-    <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a></td><td>{{ t.artist }}</td>
+    <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a></td>
+    <td>{{ t.artist }}</td>
     <td><span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span></td>
-    <td>{% if r.dead %}<span class="pill bad">source gone</span>{% endif %}{% if r.has_file %}<span class="pill good">file</span>{% else %}<span class="pill">no file</span>{% endif %}</td>
-    <td class="row">
+    <td class="nowrap">{% if r.dead %}<span class="pill bad">video gone</span>{% endif %}{% if r.has_file %}<span class="pill good">file</span>{% else %}<span class="pill">no file</span>{% endif %}</td>
+    <td class="rowbtns">
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/up"><button title="Move up">↑</button></form>
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/down"><button title="Move down">↓</button></form>
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist">✕</button></form>
@@ -33,4 +49,5 @@
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}
 </table>
+{% include "_delete_dialog.html" %}
 {% endblock %}

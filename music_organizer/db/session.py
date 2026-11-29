@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Iterator
 
 from sqlalchemy import event, inspect
@@ -10,9 +11,18 @@ from music_organizer.config import get_data_dir
 from music_organizer.db import models  # noqa: F401  (register tables)
 
 _engine: Engine | None = None
+_engine_lock = threading.RLock()
 
 
 def get_engine() -> Engine:
+    global _engine
+    if _engine is not None:
+        return _engine
+    with _engine_lock:  # web requests and the background worker may both get here first
+        return _create_engine()
+
+
+def _create_engine() -> Engine:
     global _engine
     if _engine is None:
         data = get_data_dir()
@@ -66,9 +76,10 @@ def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:
 def reset_engine() -> None:
     """Drop the cached engine (tests switch data dirs)."""
     global _engine
-    if _engine is not None:
-        _engine.dispose()
-    _engine = None
+    with _engine_lock:
+        if _engine is not None:
+            _engine.dispose()
+        _engine = None
 
 
 def get_session() -> Iterator[Session]:

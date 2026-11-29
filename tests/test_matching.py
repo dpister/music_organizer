@@ -46,9 +46,10 @@ def test_remix_does_not_match_the_original():
     assert r.status == "not_found" and "only has the original" in r.note
 
 
-def test_tv_size_entries():
+def test_tv_size_upload_matches_the_tv_version_entry_by_length():
+    # TV size isn't a variant: the length decides which entry fits.
     entries = [cand("Gurenge"), cand("Gurenge -TV version-", duration=89)]
-    assert best_match("Gurenge", "LiSA", "tv_size", 90, entries).candidate.title == "Gurenge -TV version-"
+    assert best_match("Gurenge", "LiSA", "original", 90, entries).candidate.title == "Gurenge -TV version-"
     r = best_match("Gurenge", "LiSA", "original", 237, entries)
     assert r.status == "matched" and r.candidate.title == "Gurenge"
 
@@ -187,3 +188,134 @@ def test_migration_sends_old_auto_approvals_back_to_review(tmp_path, monkeypatch
         rows = conn.exec_driver_sql("SELECT id, needs_review, user_approved FROM track ORDER BY id").all()
     db_session.reset_engine()
     assert [tuple(r) for r in rows] == [(1, 1, 0), (2, 0, 0)]
+
+
+def test_free_text_fallback_fixes_swapped_title_and_artist(env, session, monkeypatch):
+    t = Track(title="Mika Nakashima x Hyde", artist="KISS OF DEATH", needs_review=True)  # parsed the wrong way
+    session.add(t)
+    session.flush()
+    src = Source(track_id=t.id, external_id="k", url="u", title="KISS OF DEATH - Mika Nakashima x Hyde (MV)",
+                 duration=243)
+    session.add(src)
+    session.flush()
+    t.preferred_source_id = src.id
+    session.commit()
+    queries = []
+
+    def deezer(title, artist):
+        queries.append((title, artist))
+        return [cand("KISS OF DEATH (Produced by HYDE)", "Mika Nakashima", duration=241,
+                     artists=["Mika Nakashima", "HYDE"])] if not artist else []
+    monkeypatch.setattr(musicdb, "PROVIDERS", [deezer])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    assert check_track(session, t, env) == "matched"
+    assert ("KISS OF DEATH Mika Nakashima x Hyde", "") in queries
+    assert (t.title, t.artist) == ("KISS OF DEATH", "Mika Nakashima, HYDE")
+
+
+def test_free_text_needs_title_and_artist_in_the_youtube_title():
+    from music_organizer.metadata.musicdb import match_in_text
+    entry = [cand("Paradise", "Rude-α", duration=200)]
+    assert match_in_text("Rude-α - Paradise 【MV】", "original", 201, entry).status == "matched"
+    assert match_in_text("Paradise - Some Other Band", "original", 201, entry).status == "not_found"
+    assert match_in_text("Rude-α - Paradise", "original", None, entry).status == "not_found"  # length required
+
+
+def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from music_organizer import app as app_module
+    monkeypatch.setattr(matching, "redetect_cover", lambda s, t, force=False: "youtube")
+    track.db_status, track.db_id, track.db_source, track.needs_review = "matched", "deezer:1", "Deezer", False
+    session.commit()
+    with TestClient(app_module.app) as client:
+        html = client.get("/").text
+        assert "Re-detect names" not in html and "Reset database entry" in html
+        client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
+    session.expire_all()
+    t = session.get(Track, track.id)
+    assert (t.db_status, t.db_id, t.needs_review) == ("not_found", "", True) and "deezer:1" in t.db_rejected
+
+
+def test_guess_title_is_replaced_even_if_spelled_differently(env, session, track, fake_db):
+    from music_organizer.services.edits import set_field
+    results, _ = fake_db
+    set_field(session, track, "title", "Gurenge!!", lock=False)  # a guess
+    results["deezer"] = [cand("Gurenge (TV Size)", duration=237)]
+    check_track(session, track, env)
+    assert track.title == "Gurenge"  # database title, version info removed
+
+
+def test_locked_title_is_kept(env, session, track, fake_db):
+    from music_organizer.services.edits import set_field
+    set_field(session, track, "title", "Gurenge!!", lock=True)
+    check_track(session, track, env)
+    assert track.title == "Gurenge!!"
+
+
+def test_description_hints_find_the_song(env, session, track, monkeypatch):
+    env.use_descriptions = True
+    track.title, track.artist = "some messy upload", ""
+    src = session.get(Source, track.preferred_source_id)
+    src.title = "my favourite song!!!"
+    src.description = "Song: Gurenge\nArtist: LiSA\nsubscribe"
+    session.commit()
+    monkeypatch.setattr(musicdb, "PROVIDERS",
+                        [lambda t, a: [cand("Gurenge", "LiSA")] if (t, a) == ("Gurenge", "LiSA") else []])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    assert check_track(session, track, env) == "matched"
+    assert (track.title, track.artist, track.db_note) == ("Gurenge", "LiSA", "found via the video description")
+
+
+def test_fingerprint_match_and_variant_guard(env, session, track, monkeypatch):
+    from music_organizer.db.models import AudioFile
+    from music_organizer.metadata import fingerprint
+    env.acoustid_api_key = "key"
+    session.add(AudioFile(track_id=track.id, path="x.mp3", fingerprint="237:AQAA"))
+    session.commit()
+    monkeypatch.setattr(matching, "file_exists", lambda cfg, f: True)
+    monkeypatch.setattr(fingerprint, "fpcalc_path", lambda configured="": "fpcalc")
+    monkeypatch.setattr(fingerprint, "lookup", lambda key, d, fp: [(0.97, cand("Gurenge", "LiSA", duration=236))])
+    monkeypatch.setattr(musicdb, "PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    assert check_track(session, track, env) == "matched" and "AcoustID" in track.db_note
+    track.variant = "nightcore"  # the audio is the original recording, but the song says nightcore
+    assert check_track(session, track, env) == "doubt" and "variant" in track.db_note
+
+
+def test_fingerprint_errors_are_shown_not_swallowed(env, session, track, fake_db, monkeypatch):
+    from music_organizer.db.models import AudioFile
+    from music_organizer.metadata import fingerprint
+    results, _ = fake_db
+    results["deezer"] = []
+    env.acoustid_api_key = "bad"
+    session.add(AudioFile(track_id=track.id, path="x.mp3", fingerprint="237:AQAA"))
+    session.commit()
+    monkeypatch.setattr(matching, "file_exists", lambda cfg, f: True)
+    monkeypatch.setattr(fingerprint, "fpcalc_path", lambda configured="": "fpcalc")
+
+    def bad_key(*a):
+        raise RuntimeError("AcoustID: invalid API key")
+    monkeypatch.setattr(fingerprint, "lookup", bad_key)
+    check_track(session, track, env)
+    assert "invalid API key" in track.db_note
+
+
+def test_parser_refresh_only_touches_parser_owned_fields(env, session):
+    from music_organizer.services.edits import set_field
+    from music_organizer.services.naming import parser_owned_fields, redetect_track
+    t = Track(title="old parse", artist="", series="")
+    session.add(t)
+    session.flush()
+    s = Source(track_id=t.id, external_id="z", url="u", title="Ao no Exorcist Original Sound track 03 U & Cloud")
+    session.add(s)
+    session.flush()
+    t.preferred_source_id = s.id
+    set_field(session, t, "artist", "Hiroyuki Sawano", lock=False)  # your guess
+    session.commit()
+    assert "artist" not in parser_owned_fields(session, t.id)
+    redetect_track(session, t, env)
+    assert (t.title, t.series, t.artist) == ("U & Cloud", "Ao no Exorcist", "Hiroyuki Sawano")

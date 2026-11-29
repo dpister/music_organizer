@@ -10,7 +10,8 @@
     {% else %}
       <input name="value" value="{{ value }}" autofocus onfocus="this.select()">
     {% endif %}
-    <button title="Save (Enter)">✓</button>
+    <button name="lock" value="false" title="Save as a guess (Enter): the database may still correct it">✓</button>
+    <button name="lock" value="true" title="Save and lock: never changed automatically">🔒</button>
     <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">✕</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
   </form>

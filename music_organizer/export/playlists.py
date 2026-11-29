@@ -2,12 +2,10 @@
 
 1. .m3u8 files with relative paths (PC players + Android: Musicolet, Poweramp, ...)
 2. PLAYLISTS / Grouping tag inside every file (rebuild playlists from tags if needed)
-3. optional hardlink folders (PC only) for players that only understand folders
 """
 from __future__ import annotations
 
 import os
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -21,7 +19,6 @@ from music_organizer.services.library import (
 )
 
 M3U_MARKER = "#MUSIC-ORGANIZER"
-FOLDER_VIEW_MARKER = ".music-organizer-folder-view"
 
 
 @dataclass
@@ -31,7 +28,6 @@ class ExportReport:
     missing_files: int = 0
     tags_updated: int = 0
     stale_removed: list[str] = field(default_factory=list)
-    folder_view: str = "disabled"
 
 
 def export_all(session: Session, cfg: Config) -> ExportReport:
@@ -79,37 +75,5 @@ def export_all(session: Session, cfg: Config) -> ExportReport:
             sync_track_file(session, session.get(Track, f.track_id), cfg)
             report.tags_updated += 1
 
-    # 3. hardlink folder view
-    if cfg.folder_view_path is not None:
-        report.folder_view = rebuild_folder_view(session, cfg, playlists)
     session.commit()
     return report
-
-
-def rebuild_folder_view(session: Session, cfg: Config, playlists: list[Playlist]) -> str:
-    errors = cfg.validate()
-    if errors:
-        return "skipped: " + "; ".join(errors)
-    root = cfg.folder_view_path
-    lib = cfg.library_path
-    marker = root / FOLDER_VIEW_MARKER
-    if root.exists() and any(root.iterdir()) and not marker.exists():
-        return f"skipped: {root} is not empty and wasn't created by Music Organizer"
-    root.mkdir(parents=True, exist_ok=True)
-    for child in root.iterdir():  # wipe previous view (hardlinks only; library files are untouched)
-        if child.is_dir():
-            shutil.rmtree(child)
-    marker.write_text("Managed by Music Organizer. Folders here are rebuilt from playlists; "
-                      "files are hardlinks to the library.\n", encoding="utf-8")
-    links = 0
-    for pl in playlists:
-        folder = root / sanitize_component(pl.name)
-        folder.mkdir(exist_ok=True)
-        for pos, (_entry, track) in enumerate(playlist_tracks(session, pl.id), start=1):
-            f = audio_file_for(session, track.id)
-            if f is None or not (lib / f.path).exists():
-                continue
-            target = folder / sanitize_component(f"{pos:03d} - {Path(f.path).name}")
-            os.link(lib / f.path, target)
-            links += 1
-    return f"{links} hardlinks in {len(playlists)} folders"

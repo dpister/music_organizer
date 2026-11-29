@@ -151,8 +151,7 @@ def test_import_never_overwrites_manual_edits(env, session):
 
 # ---------- playlists export ----------
 
-def test_export_m3u_tags_and_hardlink_view(env, session, tmp_path):
-    env.folder_view_root = str(tmp_path / "Folder View")
+def test_export_m3u_and_tags(env, session, tmp_path):
     a = add_track_with_file(session, env, title="Gurenge", artist="LiSA", series="Demon Slayer", category="Anime")
     b = add_track_with_file(session, env, title="Lemon", artist="Kenshi Yonezu")
     anime = create_playlist(session, "Anime")
@@ -172,12 +171,6 @@ def test_export_m3u_tags_and_hardlink_view(env, session, tmp_path):
     tags = ID3(env.library_path / "Anime/Demon Slayer/LiSA - Gurenge.mp3")
     assert tags["TXXX:PLAYLISTS"].text == ["Anime; Mix: Best?"]
 
-    # Hardlinks: one copy on disk, playlist order preserved in file names.
-    view = tmp_path / "Folder View" / "Mix_ Best_"
-    names = sorted(p.name for p in view.iterdir())
-    assert names == ["001 - Kenshi Yonezu - Lemon.mp3", "002 - LiSA - Gurenge.mp3"]
-    assert os.stat(view / names[1]).st_nlink >= 2
-
     # Removing a playlist removes its m3u8 (only files we created).
     (env.library_path / "my own.m3u8").write_text("#EXTM3U\nsomething.mp3\n", encoding="utf-8")
     delete_playlist(session, mix)
@@ -185,23 +178,6 @@ def test_export_m3u_tags_and_hardlink_view(env, session, tmp_path):
     report = export_all(session, env)
     assert report.stale_removed == ["Mix_ Best_.m3u8"]
     assert (env.library_path / "my own.m3u8").exists()
-
-
-def test_folder_view_refuses_foreign_folder(env, session, tmp_path):
-    foreign = tmp_path / "Mine"
-    foreign.mkdir()
-    (foreign / "important.txt").write_text("x")
-    env.folder_view_root = str(foreign)
-    create_playlist(session, "P")
-    session.commit()
-    report = export_all(session, env)
-    assert report.folder_view.startswith("skipped")
-    assert (foreign / "important.txt").exists()
-
-
-def test_folder_view_inside_library_rejected(env):
-    env.folder_view_root = str(env.library_path / "Views")
-    assert any("outside the library" in e for e in env.validate())
 
 
 # ---------- covers ----------
@@ -215,3 +191,43 @@ def test_cover_trims_letterbox_and_squares():
     assert out.size == (COVER_SIZE, COVER_SIZE)
     r, g, b = out.getpixel((500, 5))  # top edge should be picture, not black bar
     assert r > 150
+
+
+def test_entry_without_title_is_imported_as_unavailable(env, session):
+    pl = create_playlist(session, "P")
+    session.commit()
+    r = import_entries(session, env, [{"id": "EuJ6UR_pD5s", "title": None, "thumbnails": []}], pl, fetch_covers=False)
+    t = session.exec(select(Track)).one()
+    assert r.unavailable == ["EuJ6UR_pD5s"] and t.title == "Unavailable video (EuJ6UR_pD5s)"
+
+
+@pytest.mark.parametrize("fields, category, template, expected", [
+    (dict(title="Shelter (Zedd Remix)", artist="Porter Robinson, Zedd", variant="remix"), "Music", "",
+     "Porter Robinson - Shelter (Zedd Remix)"),
+    (dict(title="Shelter", artist="Porter Robinson", variant="remix"), "Music", "", "Porter Robinson - Shelter (Remix)"),
+    (dict(title="Gurenge", artist="LiSA", variant="nightcore"), "Music", "", "LiSA - Gurenge (Nightcore)"),
+    (dict(title="Resurrections", artist="Lena Raine", series="Celeste"), "Game", "", "Celeste - Resurrections"),
+    (dict(title="Resurrections", artist="Lena Raine", series=""), "Game", "", "Lena Raine - Resurrections"),
+    (dict(title="Gurenge", artist="LiSA", series="Kimetsu no Yaiba", theme="OP1"), "Anime",
+     "{main_artist} - {title} ({series} {theme})", "LiSA - Gurenge (Kimetsu no Yaiba OP1)"),
+    (dict(title="Lemon", artist="Kenshi Yonezu", series="", theme=""), "Anime",
+     "{main_artist} - {title} ({series} {theme})", "Kenshi Yonezu - Lemon"),
+])
+def test_file_name_templates(env, fields, category, template, expected):
+    if template:
+        env.filename_templates = {**env.filename_templates, category: template}
+    t = Track(id=1, category=category, **fields)
+    assert render_relative_path(t, env, "mp3").stem == expected
+
+
+def test_empty_folder_template_puts_files_in_the_library_folder(env):
+    env.folder_template = ""
+    t = Track(id=1, title="Lemon", artist="Kenshi Yonezu")
+    assert render_relative_path(t, env, "mp3").as_posix() == "Kenshi Yonezu - Lemon.mp3"
+
+
+def test_parser_fills_info_field():
+    from music_organizer.metadata.title_parser import parse_title
+    assert parse_title("Naruto Shippuden Opening 16 | Silhouette").theme == "OP16"
+    assert parse_title("Megalovania (Undertale OST)").theme == "OST"
+    assert parse_title("LiSA - Gurenge").theme == ""

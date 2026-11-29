@@ -4,6 +4,7 @@ from __future__ import annotations
 from sqlmodel import Session, select
 
 from music_organizer.db.models import EDITABLE_FIELDS, ChangeLog, Track, utcnow
+from music_organizer.metadata.artists import normalize_artist_field
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
 
 
@@ -24,13 +25,17 @@ def _normalize(field: str, value: str) -> str:
         value = by_name[value.lower()]
     if field == "title" and not value:
         raise EditError("Title can't be empty")
+    if field == "artist":
+        value = normalize_artist_field(value)  # always "A, B, C": no feat./ft./x
     return value
 
 
-def set_field(session: Session, track: Track, field: str, value: str, origin: str = "manual") -> bool:
+def set_field(session: Session, track: Track, field: str, value: str, origin: str = "manual",
+              lock: bool = True) -> bool:
     """Change one field. Returns True if changed.
 
-    Manual edits lock the field; automatic edits (origin != manual/undo) skip locked fields.
+    Manual edits lock the field (lock=True) or are saved as a *guess* (lock=False: unlocked, so a database
+    match may still correct it, e.g. "Lisa" -> "LiSA"). Automatic edits (origin != manual/undo) skip locked fields.
     """
     if field not in EDITABLE_FIELDS:
         raise EditError(f"Field '{field}' is not editable")
@@ -39,14 +44,18 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     if automatic and track.is_locked(field):
         return False
     old = getattr(track, field)
-    if origin == "manual" and field not in (track.locked_fields or []):
-        track.locked_fields = [*(track.locked_fields or []), field]
+    if origin == "manual":
+        current = [f for f in (track.locked_fields or []) if f != field]
+        track.locked_fields = [*current, field] if lock else current
+        if field == "category":
+            track.category_source = "manual"  # your choice: playlist defaults never replace it
     if old == value:
         session.add(track)
         return False
     setattr(track, field, value)
     track.updated_at = utcnow()
-    if field in IDENTITY_FIELDS and origin != "database":
+    # Format-only cleanups and our own database fills don't count as "changed since the last check".
+    if field in IDENTITY_FIELDS and origin not in ("database", "cleanup"):
         track.db_dirty = True  # name changed since the last database check: "Recheck changed songs" picks it up
         if origin == "manual" and field in ("title", "artist"):
             track.name_source = "manual"

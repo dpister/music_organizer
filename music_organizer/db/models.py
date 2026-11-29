@@ -17,7 +17,7 @@ def utcnow() -> datetime:
 
 
 # Fields the user can edit and lock.
-EDITABLE_FIELDS = ("title", "artist", "series", "category", "variant", "year")
+EDITABLE_FIELDS = ("title", "artist", "series", "theme", "category", "variant", "year")
 
 
 class Track(SQLModel, table=True):
@@ -27,6 +27,11 @@ class Track(SQLModel, table=True):
     series: str = ""  # anime / game / album the song belongs to
     category: str = "Music"
     variant: str = "original"
+    # What the song is for its series: "OP1", "ED2", "OST", "Insert Song"... (shown as "Info")
+    theme: str = ""
+    # Where the category came from: detected (real signal: OP/ED marker, anime database) | guess | playlist
+    # (a playlist's default) | manual. Playlist defaults only ever replace "" / guess / playlist.
+    category_source: str = ""
     year: str = ""
     cover_path: str | None = None  # relative to data dir
     preferred_source_id: int | None = None
@@ -101,6 +106,8 @@ class Playlist(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     name: str = Field(index=True, unique=True)
     origin_url: str = ""  # YouTube playlist it was imported from, if any
+    # Category for songs whose own category is only a guess (most playlists are one kind of music).
+    default_category: str = ""
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -134,3 +141,17 @@ class Job(SQLModel, table=True):
     message: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+
+
+class Alias(SQLModel, table=True):
+    """Alternative names: romaji / English / native script, old artist names, typos...
+    `name` -> `canonical` (the name used in the library). kind: artist | title | series."""
+    __table_args__ = (UniqueConstraint("kind", "name_key"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str = Field(index=True)
+    canonical: str = Field(index=True)
+    name: str
+    name_key: str  # normalized name for lookups
+    source: str = ""  # AniList, MusicBrainz, iTunes, manual, ...
+    created_at: datetime = Field(default_factory=utcnow)

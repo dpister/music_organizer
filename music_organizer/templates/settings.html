@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
 <h2>Settings</h2>
-{% if saved %}<div class="banner good">Saved. Click "Export now" on the Playlists page to apply naming changes to existing files.</div>{% endif %}
+{% if saved %}<div class="banner good">Saved. If you changed the folder or file names, existing files are renamed in the background.</div>{% endif %}
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 <form method="post" action="/settings" class="stack narrow">
   <label>Library folder <span class="muted small">(one copy of every song; sync this folder to your phone)</span>
@@ -9,13 +9,21 @@
   <label>Audio format
     <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
     <span class="muted small">mp3 = V0, plays everywhere. m4a/opus = YouTube's original audio, no re-encoding (Musicolet, Poweramp, MusicBee and foobar all play them).</span></label>
-  <label>Folder template <input name="folder_template" value="{{ c.folder_template }}">
-    <span class="muted small">Fields: {category} {group} (series, or artist if none) {artist} {series} {year}</span></label>
-  <label>Filename template <input name="filename_template" value="{{ c.filename_template }}">
-    <span class="muted small">Fields: {artist} {title} {variant_suffix} (e.g. " (Nightcore)") {series} {year}</span></label>
+  <label>Folder template <input name="folder_template" value="{{ c.folder_template }}" placeholder="(empty = all files directly in the library folder)">
+    <span class="muted small">Which folders songs go into. Each part between "/" is one folder level:
+      <code>{category}/{group}</code> → <code>Anime/Demon Slayer/…</code>. Leave empty to put every file directly in the library folder.</span></label>
+  <label>File name <input name="filename_template" value="{{ c.filename_template }}">
+    <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
+      {category} {year} {variant_suffix} (" (Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
+      Empty brackets and dashes are removed, e.g. <code>{main_artist} - {title} ({series} {theme})</code>.</span></label>
+  <div class="stack">
+    <strong>File name per category <span class="muted small">(empty = the one above)</span></strong>
+    {% for cat in c.categories %}
+    <label class="inline">{{ cat }} <input name="filename_template__{{ cat }}" value="{{ c.filename_templates.get(cat, '') }}" size="50"
+      placeholder="{{ c.filename_template }}"></label>
+    {% endfor %}
+  </div>
   <label>Playlist subfolder <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)"></label>
-  <label>Folder view for folder-only players <span class="muted small">(optional; must be OUTSIDE the library and on the same drive)</span>
-    <input name="folder_view_root" value="{{ c.folder_view_root }}" placeholder="e.g. C:\Users\you\Music\Playlist Folders"></label>
   <label>Categories <input name="categories" value="{{ c.categories|join(', ') }}"></label>
 
   <h3>Name detection rules</h3>
@@ -31,9 +39,23 @@
     Look up anime openings/endings online (AnimeThemes, MyAnimeList, AniList) to fill in song title, artist and the official anime name</label>
   <label>Anime names in
     <select name="anime_name_language">
+      <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Romaji (Shingeki no Kyojin)</option>
       <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
-      <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Japanese / romaji (Shingeki no Kyojin)</option>
+      <option value="native" {% if c.anime_name_language == 'native' %}selected{% endif %}>Original Japanese (進撃の巨人)</option>
     </select></label>
+  <label class="check"><input type="checkbox" name="use_descriptions" {% if c.use_descriptions %}checked{% endif %}>
+    When the title alone doesn't find a song, read hints like "Song: … / Artist: …" from the video description
+    (fetched once per song from YouTube)</label>
+
+  <h3>Audio fingerprinting</h3>
+  <p class="muted small">Identifies <em>downloaded</em> songs by their sound (AcoustID / MusicBrainz). The most reliable
+    match there is, and safe for variants: a nightcore or slowed version sounds different, so it never matches the original.</p>
+  <label>AcoustID API key <span class="muted small">(free: <a href="https://acoustid.org/new-application" target="_blank" rel="noopener">acoustid.org/new-application</a>)</span>
+    <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off"></label>
+  <label>fpcalc (Chromaprint) <span class="muted small">{% if fpcalc %}(found ✓ {{ fpcalc }}){% else %}(NOT found: download it from
+    <a href="https://acoustid.org/chromaprint" target="_blank" rel="noopener">acoustid.org/chromaprint</a> and enter its folder){% endif %}</span>
+    <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH)"></label>
+
   <h3>Downloads</h3>
   <label>Cookies file <span class="muted small">(cookies.txt from your browser; used for importing and downloading. Takes priority over the option below)</span>
     <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt"></label>
@@ -43,4 +65,17 @@
     <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)"></label>
   <button class="primary">Save</button>
 </form>
+<h3>Online services: usage and limits</h3>
+<p class="muted small">Every call is counted and kept within each service's limits (per second / minute / day). When a
+  daily budget is used up, that service is skipped until tomorrow. A service that fails is paused for 5 minutes.</p>
+<div class="tablewrap"><table class="plain usage">
+  <thead><tr><th>Service</th><th>Today</th><th>Daily budget</th><th>Last minute</th><th>Per minute</th><th>All time</th><th>Limit based on</th></tr></thead>
+  {% for u in usage %}
+  <tr class="{% if u.per_day and u.today >= u.per_day %}dead{% endif %}">
+    <td>{{ u.provider }}{% if u.paused %} <span class="pill bad">paused</span>{% endif %}</td>
+    <td>{{ u.today }}</td><td>{{ u.per_day or '—' }}</td><td>{{ u.last_minute }}</td><td>{{ u.per_minute or '—' }}</td>
+    <td>{{ u.total }}</td><td class="muted small">{{ u.source }}</td>
+  </tr>
+  {% endfor %}
+</table></div>
 {% endblock %}

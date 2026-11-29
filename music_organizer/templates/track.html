@@ -34,8 +34,8 @@
         </span>
       </label>
       <div class="row">
-        <button class="primary">Save</button>
-        <span class="muted small">Anything you change is locked so automation never overwrites it.</span>
+        <button class="primary" name="lock" value="false" title="Changed fields stay unlocked: a database match may still correct them">Save as guess</button>
+        <button name="lock" value="true" title="Changed fields are locked: never changed automatically">🔒 Save &amp; lock</button>
       </div>
     </form>
     {% for field in EDITABLE_FIELDS %}
@@ -47,11 +47,15 @@
     <div class="row actions">
       <form method="post" action="/tracks/{{ t.id }}/lock"><input type="hidden" name="locked" value="{{ 'false' if t.locked else 'true' }}">
         <button>{{ 'Unfreeze track' if t.locked else 'Freeze whole track' }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'true' if t.needs_review else 'false' }}">
-        <button>{{ '✓ Approve name' if t.needs_review else 'Send back to Review' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'false' if t.user_approved else 'true' }}">
+        <button title="No database has this song, but the name is correct">{{ 'Withdraw DB approval' if t.user_approved else '✓ DB approve' }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
     </div>
 
+    {% if aka.values()|select|list %}
+    <p class="muted small aka">{% for k, v in aka.items() if v %}<strong>{{ k }}</strong> also known as: {{ v|join(', ') }}<br>{% endfor %}
+      <a href="/names">Edit alternative names</a></p>
+    {% endif %}
     <h3>Database</h3>
     <div class="dbbox">
       {% if t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}

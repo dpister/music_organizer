@@ -12,18 +12,19 @@ from dataclasses import dataclass, field
 
 VARIANTS = (
     "original", "nightcore", "sped_up", "slowed", "slowed_reverb", "remix", "cover",
-    "extended", "live", "8d", "instrumental", "acoustic", "tv_size",
+    "extended", "live", "8d", "instrumental", "acoustic",
 )
 VARIANT_LABELS = {
     "original": "Original", "nightcore": "Nightcore", "sped_up": "Sped Up", "slowed": "Slowed",
     "slowed_reverb": "Slowed + Reverb", "remix": "Remix", "cover": "Cover", "extended": "Extended",
     "live": "Live", "8d": "8D Audio", "instrumental": "Instrumental", "acoustic": "Acoustic",
-    "tv_size": "TV Size",
 }
 # Variants whose marker is removed from the title and re-added as a uniform suffix,
 # e.g. "Lemon (slowed+reverb)" -> title "Lemon", file "… - Lemon (Slowed + Reverb)".
 # Remix/cover/live/acoustic keep their own wording (it names the remixer / coverer).
-SUFFIX_VARIANTS = {"nightcore", "sped_up", "slowed", "slowed_reverb", "8d", "tv_size", "extended", "instrumental"}
+SUFFIX_VARIANTS = {"nightcore", "sped_up", "slowed", "slowed_reverb", "8d", "extended", "instrumental"}
+# "TV size" is NOT a variant: it describes how the video was cut, not a different version of the song. It is removed
+# from titles like other noise, and the length check matches the upload to a database's "TV version" entry.
 
 # Order matters: first match wins (a nightcore of a remix is matched as nightcore).
 _VARIANT_PATTERNS: list[tuple[str, str]] = [
@@ -36,8 +37,7 @@ _VARIANT_PATTERNS: list[tuple[str, str]] = [
     ("cover", r"\bcover(?:ed)?\b|歌ってみた|弾いてみた"),
     ("live", r"[(\[【]\s*live\b[^)\]】]*[)\]】]|\blive\s+(?:at|in|from|ver\.?|version)\b"),
     ("acoustic", r"[(\[【][^)\]】]*\bacoustic\b[^)\]】]*[)\]】]|\bacoustic\s+(?:ver\.?|version)\b"),
-    ("instrumental", r"\binstrumental\b|\boff[\s-]*vocal\b|\bkaraoke\b"),
-    ("tv_size", r"\btv\s*(?:size|ver\.?|version)\b|tvサイズ"),
+    ("instrumental", r"\binstrumental\b|\boff[\s-]*vocal\b|\bkaraoke\b|\bno\s+vocals?\b"),
     ("extended", r"\bextended(?:\s*(?:mix|version|ver\.?))?\b"),
 ]
 _VARIANT_RES = [(v, re.compile(p, re.IGNORECASE)) for v, p in _VARIANT_PATTERNS]
@@ -53,6 +53,7 @@ _NOISE = re.compile(
       | eng(?:lish)?\s*subs? | (?:eng|english|romaji|kanji|jp)(?:\s*/\s*(?:eng|english|romaji|kanji|jp))*\s*(?:lyrics|subs?)?
       | subbed | sub | free\s+download | download | out\s+now | no\s+copyright | copyright\s+free | ncs(?:\s+release)?
       | español | espanol | legendado | subtitulado | vostfr | pt-br
+      | tv\s*(?:size|ver\.?|version) | tvサイズ
       | 字幕 | 高音質 | 歌詞 | 公式
     )\b""",
     re.IGNORECASE | re.VERBOSE,
@@ -70,15 +71,21 @@ _ANIME_SPLIT = re.compile(rf"^(?P<series>.*?)\s*[-:|]?\s*\b{_KIND}\b(?:\s*(?:ful
 _ANIME_INLINE = re.compile(rf"^(?P<series>.+?)[\s-]+{_KIND}\b(?P<rest>.*)$", re.IGNORECASE)
 # "OP Shinmai Maou no Testament Full" (marker first)
 _ANIME_PREFIX = re.compile(rf"^{_KIND}\b\s+(?P<series>.+)$", re.IGNORECASE)
-_OST_MARK = re.compile(r"\b(?:o\.?s\.?t\.?|original\s+soundtrack|soundtrack|bgm|game\s+music)\b", re.IGNORECASE)
-# "Kara no Kyoukai OST 1 M13" / "Tengen Toppa Gurren Lagann OST Sorairo Days"
-_OST_INLINE = re.compile(r"^(?P<series>.+?)\s+(?:o\.?s\.?t\.?|original\s+soundtrack|soundtrack)\s*\d*\s+(?P<rest>.+)$",
+_OST_MARK = re.compile(r"\b(?:o\.?s\.?t\.?|(?:original\s+)?sound\s*track|bgm|game\s+music)\b", re.IGNORECASE)
+# "Kara no Kyoukai OST 1 M13" / "Tengen Toppa Gurren Lagann OST Sorairo Days" / "Ao no Exorcist Original Sound track 03 U & Cloud"
+_OST_INLINE = re.compile(r"^(?P<series>.+?)\s+(?:o\.?s\.?t\.?|(?:original\s+)?sound\s*track)\s*\d*\s+(?P<rest>.+)$",
                          re.IGNORECASE)
+
+
+def _strip_track_number(title: str) -> str:
+    """'2: 02. The First Layer' / '03 U & Cloud' / '07 - Resurrections' -> the song name."""
+    return re.sub(r"^(?:\d{1,3}\s*[-.:)]?\s+|\d{1,3}\s*[-.:)]\s*)+", "", title).strip()
 _DASH_SPLIT = re.compile(r"\s+[-–—~|｜]\s+|\s*[｜|✧◆♦※]\s*")
 _JP_QUOTE = re.compile(r"[「『]([^」』]*)[」』]")
 # Junk at the very end of a title: "Kyouran Hey Kids! Full Song + DOWNLOAD"
 _TRAIL_NOISE = re.compile(
-    r"(?:\s*[+|/-]?\s*\b(?:full(?:\s*(?:version|ver\.?|song|size))?|download|lyrics?|eng\s*subs?|sub|hd|hq|amv|mv|\d{3,4}p)\b\.?)+\s*$",
+    r"(?:\s*[+|/-]?\s*\b(?:full(?:\s*(?:version|ver\.?|song|size))?|tv\s*(?:size|ver|version)|download|lyrics?"
+    r"|eng\s*subs?|sub|hd|hq|amv|mv|\d{3,4}p)\b\.?)+\s*$",
     re.IGNORECASE)
 _SLASH_SPLIT = re.compile(r"\s+/\s+")
 _BY = re.compile(r"\s+(?:by|from)\s+(?P<artist>[^()\[\]]+)$", re.IGNORECASE)
@@ -122,6 +129,14 @@ class ParsedTitle:
     confident: bool = False
     theme_kind: str = ""  # "OP" / "ED" for anime themes (used for database lookup)
     theme_number: int | None = None
+    is_ost: bool = False  # from a soundtrack ("Made in Abyss OST")
+
+    @property
+    def theme(self) -> str:
+        """Info field: 'OP1', 'ED', 'OST' ..."""
+        if self.theme_kind:
+            return f"{self.theme_kind}{self.theme_number or ''}"
+        return "OST" if self.is_ost else ""
     title_found: bool = True  # False = the title is only a placeholder like "Chobits OP"
 
 
@@ -132,8 +147,13 @@ def detect_variant(text: str) -> str:
     return "original"
 
 
-def variant_suffix(variant: str) -> str:
-    return f" ({VARIANT_LABELS[variant]})" if variant in SUFFIX_VARIANTS else ""
+def variant_suffix(variant: str, title: str = "") -> str:
+    if variant in SUFFIX_VARIANTS:
+        return f" ({VARIANT_LABELS[variant]})"
+    # Remix/cover/live/acoustic normally say so in the title ("(Zedd Remix)"); if not, add it.
+    if variant in VARIANT_LABELS and variant != "original" and variant.replace("_", " ") not in title.lower():
+        return f" ({VARIANT_LABELS[variant]})"
+    return ""
 
 
 def _tidy(s: str) -> str:
@@ -184,6 +204,7 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
     series = ""
     artist = ""
     kind, number = "", None
+    is_ost = False
     title_found = True
 
     def _set_theme(m: re.Match) -> None:
@@ -196,11 +217,11 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
 
     # 1. Bracket groups: drop noise / suffix-variant markers, pull series out of "(X OST)" / "(X Opening 2)".
     def _bracket(m: re.Match) -> str:
-        nonlocal series, category
+        nonlocal series, category, is_ost
         content = next(g for g in m.groups() if g is not None).strip()
         if _OST_MARK.search(content) and not series:
             series = _tidy(_OST_MARK.sub("", content))
-            category = "Game"
+            category, is_ost = "Game", True
             return " "
         if _ANIME_MARK.search(content) and not series:
             am = _ANIME_SPLIT.match(_tidy(_NOISE.sub(" ", content)))  # "[Watamote OP Full Version]"
@@ -247,7 +268,7 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                 _set_theme(am)
             elif _OST_MARK.search(before):
                 series = series or _tidy(_OST_MARK.split(before)[0])
-                category = "Game"
+                category, is_ost = "Game", True
             elif not artist:
                 artist = before
     else:
@@ -271,8 +292,13 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                 left, right = parts[0], " - ".join(parts[1:])
                 if _OST_MARK.search(left):
                     series = series or _tidy(_OST_MARK.split(left)[0])
-                    category = "Game"
-                    title = re.sub(r"^\d+\s*[-.:]?\s*", "", right) or right
+                    category, is_ost = "Game", True
+                    title = _strip_track_number(right) or right
+                elif len(parts) == 2 and _OST_MARK.search(right) and _tidy(_OST_MARK.split(right)[0]):
+                    # "Hanezeve Caradhina | Made in Abyss OST": the series comes second
+                    series = series or _tidy(_OST_MARK.split(right)[0])
+                    category, is_ost = "Game", True
+                    title = _strip_track_number(left) or left
                 else:
                     artist, title = left, right
             else:
@@ -288,8 +314,8 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                     title_found = False
                 elif not series and not im and om and _series(om.group("series")):
                     series = _series(om.group("series"))
-                    category = "Game"
-                    title = om.group("rest")
+                    category, is_ost = "Game", True
+                    title = _strip_track_number(om.group("rest")) or om.group("rest")
                 elif im and not series and im.group("series").strip():
                     series = _series(im.group("series"))
                     _set_theme(im)
@@ -318,4 +344,5 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
     title = _tidy(_TRAIL_NOISE.sub("", title)) or _tidy(title) or _tidy(raw)
     confident =bool(title_found and title and (artist or series))
     return ParsedTitle(title=title, artist=artist, series=series, variant=variant, category=category,
-                       confident=confident, theme_kind=kind, theme_number=number, title_found=title_found)
+                       confident=confident, theme_kind=kind, theme_number=number, title_found=title_found,
+                       is_ost=is_ost)

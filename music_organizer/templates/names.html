@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}Names · Music Organizer{% endblock %}
+{% block content %}
+<h2>Alternative names</h2>
+<p class="muted">Other spellings of the same artist, song or anime: romaji / English / Japanese, old artist names, typos.
+  Any of them is turned into the <strong>library name</strong> (left) when songs are detected, and all of them are used
+  when searching the databases. Most are learned automatically from AniList, MusicBrainz, iTunes and confirmed matches.</p>
+
+<div class="tabs">
+  {% for k in kinds %}<a class="tab {% if kind == k %}on{% endif %}" href="/names?kind={{ k }}">{{ {'artist': 'Artists', 'title': 'Song titles', 'series': 'Anime / series'}[k] }}</a>{% endfor %}
+  <form class="search" method="get" action="/names">
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search names…"><button>Search</button>
+  </form>
+</div>
+
+<form method="post" action="/names" class="row addname">
+  <input type="hidden" name="kind" value="{{ kind }}">
+  <input name="canonical" placeholder="Library name (e.g. Kenshi Yonezu)" required size="30">
+  <span class="muted">is also called</span>
+  <input name="name" placeholder="Other name (e.g. 米津玄師)" required size="30">
+  <button class="primary">Add</button>
+</form>
+
+<table class="plain names">
+  <thead><tr><th>Library name</th><th>Also known as</th></tr></thead>
+  {% for canon, items in groups.items() %}
+  <tr>
+    <td><strong>{{ canon }}</strong></td>
+    <td class="chips">
+      {% for a in items if a.name != canon %}
+      <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <span class="chip" title="from {{ a.source or 'unknown' }}">{{ a.name }} <button class="x" title="Remove">✕</button></span>
+      </form>
+      {% else %}<span class="muted small">—</span>{% endfor %}
+    </td>
+  </tr>
+  {% else %}<tr><td class="muted" colspan="2">No names yet. They are collected while songs are detected and checked.</td></tr>{% endfor %}
+</table>
+{% endblock %}
