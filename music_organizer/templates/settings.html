@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Settings</h2>
+{% if saved %}<div class="banner good">Saved. Click "Export now" on the Playlists page to apply naming changes to existing files.</div>{% endif %}
+{% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+<form method="post" action="/settings" class="stack narrow">
+  <label>Library folder <span class="muted small">(one copy of every song; sync this folder to your phone)</span>
+    <input name="library_root" value="{{ c.library_root }}"></label>
+  <label>Audio format
+    <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
+    <span class="muted small">mp3 = V0, plays everywhere. m4a/opus = YouTube's original audio, no re-encoding (Musicolet, Poweramp, MusicBee and foobar all play them).</span></label>
+  <label>Folder template <input name="folder_template" value="{{ c.folder_template }}">
+    <span class="muted small">Fields: {category} {group} (series, or artist if none) {artist} {series} {year}</span></label>
+  <label>Filename template <input name="filename_template" value="{{ c.filename_template }}">
+    <span class="muted small">Fields: {artist} {title} {variant_suffix} (e.g. " (Nightcore)") {series} {year}</span></label>
+  <label>Playlist subfolder <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)"></label>
+  <label>Folder view for folder-only players <span class="muted small">(optional; must be OUTSIDE the library and on the same drive)</span>
+    <input name="folder_view_root" value="{{ c.folder_view_root }}" placeholder="e.g. C:\Users\you\Music\Playlist Folders"></label>
+  <label>Categories <input name="categories" value="{{ c.categories|join(', ') }}"></label>
+
+  <h3>Name detection rules</h3>
+  <p class="muted small">Add rules here as you find titles that come out wrong. To apply them to songs you already have:
+    in the Library, select the songs and click <strong>Re-detect names</strong>. Fields you edited by hand (🔒) are never changed.</p>
+  <label>Words to remove from titles <span class="muted small">(one per line, e.g. a channel tag like "AnimeMusicHD")</span>
+    <textarea name="noise_words" rows="4">{{ c.noise_words|join('\n') }}</textarea></label>
+  <label>Replacements <span class="muted small">(one per line: <code>find =&gt; replace</code>, e.g. <code>AoT =&gt; Attack on Titan</code>)</span>
+    <textarea name="title_replacements" rows="4">{{ c.title_replacements|join('\n') }}</textarea></label>
+  <label class="check"><input type="checkbox" name="anime_lookup" {% if c.anime_lookup %}checked{% endif %}>
+    Look up anime openings/endings online (AnimeThemes, MyAnimeList, AniList) to fill in song title, artist and the official anime name</label>
+  <label>Anime names in
+    <select name="anime_name_language">
+      <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
+      <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Japanese / romaji (Shingeki no Kyojin)</option>
+    </select></label>
+  <h3>Downloads</h3>
+  <label>Cookies file <span class="muted small">(cookies.txt from your browser; used for importing and downloading. Takes priority over the option below)</span>
+    <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt"></label>
+  <label>Cookies from browser <span class="muted small">(alternative: firefox, chrome, edge…)</span>
+    <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}"></label>
+  <label>ffmpeg folder <span class="muted small">{% if ffmpeg_ok %}(ffmpeg found ✓){% else %}(ffmpeg NOT found){% endif %}</span>
+    <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)"></label>
+  <button class="primary">Save</button>
+</form>
+{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Playlists</h2>
+{% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+<p class="muted">Each song is stored once in the library. Playlists are saved as <code>.m3u8</code> files in
+  <code>{{ cfg.library_root }}{% if cfg.playlist_dir %}\{{ cfg.playlist_dir }}{% endif %}</code>, written into each file's
+  Grouping/PLAYLISTS tag{% if cfg.folder_view_root %}, and mirrored as hardlink folders in <code>{{ cfg.folder_view_root }}</code>{% endif %}.</p>
+<table class="plain">
+  {% for p in playlists %}
+  <tr><td><a href="/playlists/{{ p.id }}">{{ p.name }}</a></td><td class="muted">{{ counts[p.id] }} tracks</td>
+    <td class="muted small">{% if p.origin_url %}from <a href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube</a>{% endif %}</td></tr>
+  {% else %}<tr><td class="muted">No playlists yet.</td></tr>{% endfor %}
+</table>
+<div class="row">
+  <form method="post" action="/playlists" class="row"><input name="name" placeholder="New playlist name" required><button>Create</button></form>
+  <form method="post" action="/export"><button>Export now</button></form>
+</div>
+{% endblock %}

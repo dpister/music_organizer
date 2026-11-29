@@ -1,0 +1,17 @@
+<td class="editing">
+  <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML">
+    {% if field == 'variant' %}
+      <select name="value" autofocus onchange="this.form.requestSubmit()">
+        {% for v in VARIANTS %}<option value="{{ v }}" {% if v == value %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}
+      </select>
+    {% elif field == 'category' %}
+      <input name="value" value="{{ value }}" list="cats" autofocus>
+      <datalist id="cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+    {% else %}
+      <input name="value" value="{{ value }}" autofocus onfocus="this.select()">
+    {% endif %}
+    <button title="Save (Enter)">✓</button>
+    <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">✕</button>
+    {% if error %}<div class="err">{{ error }}</div>{% endif %}
+  </form>
+</td>

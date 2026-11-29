@@ -1,0 +1,153 @@
+"""Keeping files on disk in sync with the database, plus playlist membership operations."""
+from __future__ import annotations
+
+from pathlib import Path, PurePosixPath
+
+from sqlalchemy import func
+from sqlmodel import Session, select
+
+from music_organizer.config import Config, get_data_dir
+from music_organizer.db.models import AudioFile, Playlist, PlaylistEntry, Source, Track
+from music_organizer.metadata.tagger import (
+    PLAYLIST_SEP, TagData, move_file, render_relative_path, unique_relative_path, write_tags,
+)
+
+
+# ---------- queries ----------
+
+def audio_file_for(session: Session, track_id: int) -> AudioFile | None:
+    return session.exec(select(AudioFile).where(AudioFile.track_id == track_id)).first()
+
+
+def preferred_source(session: Session, track: Track) -> Source | None:
+    if track.preferred_source_id:
+        src = session.get(Source, track.preferred_source_id)
+        if src is not None:
+            return src
+    return session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False)  # noqa: E712
+                        .order_by(Source.alive.desc(), Source.id)).first()
+
+
+def playlist_names_for(session: Session, track_id: int) -> list[str]:
+    rows = session.exec(
+        select(Playlist.name).join(PlaylistEntry, PlaylistEntry.playlist_id == Playlist.id)
+        .where(PlaylistEntry.track_id == track_id).order_by(Playlist.name)
+    )
+    return list(rows)
+
+
+def playlist_tracks(session: Session, playlist_id: int) -> list[tuple[PlaylistEntry, Track]]:
+    return list(session.exec(
+        select(PlaylistEntry, Track).join(Track, Track.id == PlaylistEntry.track_id)
+        .where(PlaylistEntry.playlist_id == playlist_id).order_by(PlaylistEntry.position, PlaylistEntry.id)
+    ))
+
+
+# ---------- files ----------
+
+def tag_data_for(session: Session, track: Track) -> TagData:
+    src = preferred_source(session, track)
+    cover = None
+    if track.cover_path:
+        cover_file = get_data_dir() / track.cover_path
+        if cover_file.exists():
+            cover = cover_file.read_bytes()
+    return TagData(
+        title=track.title, artist=track.artist, album=track.series, genre=track.category,
+        year=track.year, variant=track.variant,
+        source_url=src.url if src else "", source_id=f"{src.platform}:{src.external_id}" if src else "",
+        playlists=playlist_names_for(session, track.id), cover_jpeg=cover,
+    )
+
+
+def sync_track_file(session: Session, track: Track, cfg: Config) -> AudioFile | None:
+    """Rename/move the track's file to match its metadata and rewrite its tags."""
+    f = audio_file_for(session, track.id)
+    if f is None:
+        return None
+    lib = cfg.library_path
+    if not (lib / f.path).exists():
+        return f  # missing on disk; shown in UI, nothing to rewrite
+    ext = PurePosixPath(f.path).suffix
+    taken = {p.lower() for p in session.exec(select(AudioFile.path).where(AudioFile.track_id != track.id))}
+    new_rel = unique_relative_path(render_relative_path(track, cfg, ext), taken, track.id).as_posix()
+    move_file(lib, f.path, new_rel)
+    f.path = new_rel
+    data = tag_data_for(session, track)
+    write_tags(lib / new_rel, data)
+    f.tagged_playlists = PLAYLIST_SEP.join(data.playlists)
+    f.size = (lib / new_rel).stat().st_size
+    session.add(f)
+    return f
+
+
+def file_exists(cfg: Config, f: AudioFile | None) -> bool:
+    return f is not None and (cfg.library_path / f.path).exists()
+
+
+def absolute_path(cfg: Config, f: AudioFile) -> Path:
+    return cfg.library_path / f.path
+
+
+# ---------- playlists ----------
+
+class PlaylistError(ValueError):
+    pass
+
+
+def create_playlist(session: Session, name: str, origin_url: str = "") -> Playlist:
+    name = name.strip()
+    if not name:
+        raise PlaylistError("Playlist name is required")
+    if session.exec(select(Playlist).where(func.lower(Playlist.name) == name.lower())).first():
+        raise PlaylistError(f"A playlist called '{name}' already exists")
+    pl = Playlist(name=name, origin_url=origin_url)
+    session.add(pl)
+    session.flush()
+    return pl
+
+
+def rename_playlist(session: Session, playlist: Playlist, name: str) -> None:
+    name = name.strip()
+    other = session.exec(select(Playlist).where(func.lower(Playlist.name) == name.lower(),
+                                                Playlist.id != playlist.id)).first()
+    if not name or other:
+        raise PlaylistError("Name is empty or already used")
+    playlist.name = name
+    session.add(playlist)
+
+
+def add_to_playlist(session: Session, playlist_id: int, track_id: int) -> bool:
+    exists = session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist_id,
+                                                      PlaylistEntry.track_id == track_id)).first()
+    if exists:
+        return False
+    last = session.exec(select(func.max(PlaylistEntry.position)).where(PlaylistEntry.playlist_id == playlist_id)).one()
+    session.add(PlaylistEntry(playlist_id=playlist_id, track_id=track_id, position=(last or 0) + 1))
+    return True
+
+
+def remove_from_playlist(session: Session, playlist_id: int, track_id: int) -> None:
+    entry = session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist_id,
+                                                     PlaylistEntry.track_id == track_id)).first()
+    if entry:
+        session.delete(entry)
+
+
+def move_in_playlist(session: Session, playlist_id: int, track_id: int, delta: int) -> None:
+    entries = [e for e, _ in playlist_tracks(session, playlist_id)]
+    idx = next((i for i, e in enumerate(entries) if e.track_id == track_id), None)
+    if idx is None:
+        return
+    new_idx = max(0, min(len(entries) - 1, idx + delta))
+    entries.insert(new_idx, entries.pop(idx))
+    for pos, e in enumerate(entries, start=1):
+        e.position = pos
+        session.add(e)
+
+
+def delete_playlist(session: Session, playlist: Playlist) -> None:
+    for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist.id)):
+        session.delete(e)
+    session.flush()  # entries must be gone before the playlist (FK); no ORM relationship orders this for us
+    session.delete(playlist)

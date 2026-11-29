@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+{% set t = r.t %}
+{% block title %}{{ t.title }} · Music Organizer{% endblock %}
+{% block content %}
+<p><a href="/">← Library</a></p>
+{% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+
+<div class="detail">
+  <div class="cover-col">
+    {% if t.cover_path %}<img class="cover" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="cover">{% else %}<div class="cover none">no cover</div>{% endif %}
+    <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="stack">
+      <label>Replace cover <input type="file" name="image" accept="image/*" required></label>
+      <button>Upload</button>
+    </form>
+    {% if r.has_file %}<audio controls preload="none" src="/audio/{{ t.id }}"></audio>
+    <p class="muted small">{{ r.file.path }}</p>{% endif %}
+  </div>
+
+  <div class="main-col">
+    <form method="post" action="/tracks/{{ t.id }}/fields" class="fields">
+      {% for field in ['title', 'artist', 'series', 'category', 'year'] %}
+      <label>{{ field|capitalize if field != 'series' else 'Series / Game / Album' }}
+        <span class="row">
+          <input name="{{ field }}" value="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %}>
+          <button form="lock-{{ field }}" class="lockbtn" title="{{ 'Unlock' if t.is_locked(field) else 'Lock' }}">{{ '🔒' if t.is_locked(field) else '🔓' }}</button>
+        </span>
+      </label>
+      {% endfor %}
+      <datalist id="cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+      <label>Variant <span class="muted small">(replacements must match this)</span>
+        <span class="row">
+          <select name="variant">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
+          <button form="lock-variant" class="lockbtn">{{ '🔒' if t.is_locked('variant') else '🔓' }}</button>
+        </span>
+      </label>
+      <div class="row">
+        <button class="primary">Save</button>
+        <span class="muted small">Anything you change is locked so automation never overwrites it.</span>
+      </div>
+    </form>
+    {% for field in EDITABLE_FIELDS %}
+    <form id="lock-{{ field }}" method="post" action="/tracks/{{ t.id }}/lock" hidden>
+      <input type="hidden" name="field" value="{{ field }}"><input type="hidden" name="locked" value="{{ 'false' if t.is_locked(field) else 'true' }}">
+    </form>
+    {% endfor %}
+
+    <div class="row actions">
+      <form method="post" action="/tracks/{{ t.id }}/lock"><input type="hidden" name="locked" value="{{ 'false' if t.locked else 'true' }}">
+        <button>{{ 'Unfreeze track' if t.locked else 'Freeze whole track' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'true' if t.needs_review else 'false' }}">
+        <button>{{ '✓ Approve name' if t.needs_review else 'Send back to Review' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+    </div>
+
+    <h3>Playlists</h3>
+    <div class="chips">
+      {% for p in playlists %}
+      <form method="post" action="/tracks/{{ t.id }}/playlists">
+        <input type="hidden" name="playlist_id" value="{{ p.id }}">
+        <input type="hidden" name="member" value="{{ 'false' if p.id in member_ids else 'true' }}">
+        <button class="chip {% if p.id in member_ids %}on{% endif %}">{{ p.name }}</button>
+      </form>
+      {% else %}<span class="muted">No playlists yet.</span>{% endfor %}
+    </div>
+
+    <h3>Sources (uploads of this song)</h3>
+    <table class="sources">
+      <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
+      {% for s in sources %}
+      <tr class="{% if not s.alive %}dead{% endif %} {% if s.rejected %}rejected{% endif %}">
+        <td>{% if r.src and r.src.id == s.id %}★{% endif %}</td>
+        <td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or s.external_id }}</a><div class="muted small">{{ s.platform }}:{{ s.external_id }}</div></td>
+        <td>{{ s.uploader }}</td>
+        <td>{% if s.duration %}{{ (s.duration // 60)|int }}:{{ '%02d'|format((s.duration % 60)|int) }}{% endif %}</td>
+        <td>{% if s.best_abr %}{{ s.best_acodec }} {{ s.best_abr|int }}k{% endif %}</td>
+        <td>{% if s.rejected %}wrong song{% elif s.alive %}available{% else %}<span title="{{ s.unavailable_reason }}">unavailable</span>{% endif %}</td>
+        <td class="row">
+          {% if not (r.src and r.src.id == s.id) %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button>Use this</button></form>{% endif %}
+          {% if s.rejected %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/unreject"><button>Not wrong</button></form>
+          {% else %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button>Wrong song</button></form>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+    </table>
+    <form method="post" action="/tracks/{{ t.id }}/sources" class="row">
+      <input name="url" placeholder="Paste a YouTube / SoundCloud / Bandcamp link to use instead" required size="60">
+      <button>Add &amp; use</button>
+    </form>
+    {% if sources and sources[0].description %}
+    <details><summary>Original video description (snapshot)</summary><pre class="desc">{{ sources[0].description }}</pre></details>
+    {% endif %}
+
+    <h3>History</h3>
+    <table class="history">
+      {% for c in changes %}
+      <tr class="{% if c.undone %}undone{% endif %}">
+        <td class="muted small">{{ c.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td>{{ c.origin }}</td><td><strong>{{ c.field }}</strong></td>
+        <td>{{ c.old_value or '—' }} → {{ c.new_value or '—' }}</td>
+        <td>{% if not c.undone and c.origin != 'undo' %}<form method="post" action="/tracks/{{ t.id }}/undo/{{ c.id }}"><button>Undo</button></form>{% endif %}</td>
+      </tr>
+      {% else %}<tr><td class="muted">No changes yet.</td></tr>{% endfor %}
+    </table>
+  </div>
+</div>
+{% endblock %}

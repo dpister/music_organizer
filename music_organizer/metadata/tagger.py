@@ -1,0 +1,203 @@
+"""File naming from templates + writing tags into the audio files."""
+from __future__ import annotations
+
+import re
+import shutil
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT1, TIT2, TPE1, TXXX, ID3NoHeaderError
+from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
+from mutagen.oggopus import OggOpus
+
+from music_organizer.config import Config
+from music_organizer.metadata.title_parser import VARIANT_LABELS, variant_suffix
+
+_ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+_RESERVED = {"CON", "PRN", "AUX", "NUL", *(f"COM{i}" for i in range(1, 10)), *(f"LPT{i}" for i in range(1, 10))}
+MAX_COMPONENT = 100
+PLAYLIST_SEP = "; "
+
+
+def sanitize_component(name: str, fallback: str = "Unknown") -> str:
+    """Make one path component safe on Windows and Android."""
+    s = _ILLEGAL.sub("_", name)
+    s = re.sub(r"\s+", " ", s).strip().rstrip(". ")
+    if len(s) > MAX_COMPONENT:
+        s = s[:MAX_COMPONENT].rstrip(". ")
+    if not s:
+        s = fallback
+    if s.split(".")[0].upper() in _RESERVED:
+        s = f"_{s}"
+    return s
+
+
+class _SafeDict(dict):
+    def __missing__(self, key: str) -> str:
+        return ""
+
+
+def template_fields(track) -> dict[str, str]:
+    artist = track.artist.strip() or "Unknown Artist"
+    return {
+        "title": track.title.strip() or "Untitled",
+        "artist": artist,
+        "series": track.series.strip(),
+        "group": track.series.strip() or artist,
+        "category": track.category.strip() or "Music",
+        "variant": VARIANT_LABELS.get(track.variant, track.variant),
+        "variant_suffix": variant_suffix(track.variant),
+        "year": track.year.strip(),
+    }
+
+
+def render_relative_path(track, cfg: Config, ext: str) -> PurePosixPath:
+    values = _SafeDict(template_fields(track))
+    folders = [sanitize_component(part.format_map(values)) for part in cfg.folder_template.split("/") if part.strip()]
+    stem = sanitize_component(cfg.filename_template.format_map(values), fallback=f"Track {track.id}")
+    return PurePosixPath(*folders, f"{stem}.{ext.lstrip('.')}")
+
+
+def unique_relative_path(desired: PurePosixPath, taken: set[str], track_id: int) -> PurePosixPath:
+    """Avoid two tracks rendering to the same file name."""
+    if desired.as_posix().lower() not in taken:
+        return desired
+    return desired.with_name(f"{desired.stem} [{track_id}]{desired.suffix}")
+
+
+def move_file(library: Path, old_rel: str, new_rel: str) -> None:
+    if old_rel == new_rel:
+        return
+    src, dst = library / old_rel, library / new_rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    if src.resolve() != dst.resolve():
+        shutil.move(str(src), str(dst))
+    elif old_rel != new_rel:  # case-only rename on Windows
+        tmp = dst.with_name(dst.name + ".tmp-rename")
+        src.rename(tmp)
+        tmp.rename(dst)
+    remove_empty_dirs(src.parent, stop=library)
+
+
+def remove_empty_dirs(folder: Path, stop: Path) -> None:
+    stop = stop.resolve()
+    folder = folder.resolve()
+    while folder != stop and stop in folder.parents:
+        try:
+            folder.rmdir()
+        except OSError:
+            return
+        folder = folder.parent
+
+
+@dataclass
+class TagData:
+    title: str
+    artist: str
+    album: str
+    genre: str
+    year: str
+    variant: str
+    source_url: str
+    source_id: str
+    playlists: list[str]
+    cover_jpeg: bytes | None = None
+
+
+def write_tags(path: Path, t: TagData) -> None:
+    ext = path.suffix.lower()
+    if ext == ".mp3":
+        _write_id3(path, t)
+    elif ext in (".m4a", ".mp4", ".aac"):
+        _write_mp4(path, t)
+    elif ext in (".opus", ".ogg"):
+        _write_opus(path, t)
+    else:
+        raise ValueError(f"Unsupported audio type for tagging: {ext}")
+
+
+def _write_id3(path: Path, t: TagData) -> None:
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    for key in ("TIT2", "TPE1", "TALB", "TCON", "TDRC", "TIT1", "APIC", "COMM", "TXXX"):
+        tags.delall(key)
+    tags.add(TIT2(encoding=3, text=t.title))
+    tags.add(TPE1(encoding=3, text=t.artist))
+    if t.album:
+        tags.add(TALB(encoding=3, text=t.album))
+    tags.add(TCON(encoding=3, text=t.genre))
+    if t.year:
+        tags.add(TDRC(encoding=3, text=t.year))
+    playlists = PLAYLIST_SEP.join(t.playlists)
+    if playlists:
+        tags.add(TIT1(encoding=3, text=playlists))  # "Grouping" in most players
+        tags.add(TXXX(encoding=3, desc="PLAYLISTS", text=playlists))
+    tags.add(TXXX(encoding=3, desc="VARIANT", text=t.variant))
+    if t.source_id:
+        tags.add(TXXX(encoding=3, desc="SOURCE_ID", text=t.source_id))
+    if t.source_url:
+        tags.add(COMM(encoding=3, lang="eng", desc="", text=t.source_url))
+    if t.cover_jpeg:
+        tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=t.cover_jpeg))
+    tags.save(path, v2_version=3)  # ID3v2.3: best compatibility (Windows, Android, car stereos)
+
+
+def _write_mp4(path: Path, t: TagData) -> None:
+    audio = MP4(path)
+    if audio.tags is None:
+        audio.add_tags()
+    tags = audio.tags
+    for key in list(tags.keys()):
+        if key.startswith("----:com.musicorganizer") or key in ("\xa9nam", "\xa9ART", "\xa9alb", "\xa9gen",
+                                                                "\xa9day", "\xa9grp", "\xa9cmt", "covr"):
+            del tags[key]
+    tags["\xa9nam"] = t.title
+    tags["\xa9ART"] = t.artist
+    if t.album:
+        tags["\xa9alb"] = t.album
+    tags["\xa9gen"] = t.genre
+    if t.year:
+        tags["\xa9day"] = t.year
+    playlists = PLAYLIST_SEP.join(t.playlists)
+    if playlists:
+        tags["\xa9grp"] = playlists
+        tags["----:com.musicorganizer:PLAYLISTS"] = MP4FreeForm(playlists.encode())
+    tags["----:com.musicorganizer:VARIANT"] = MP4FreeForm(t.variant.encode())
+    if t.source_id:
+        tags["----:com.musicorganizer:SOURCE_ID"] = MP4FreeForm(t.source_id.encode())
+    if t.source_url:
+        tags["\xa9cmt"] = t.source_url
+    if t.cover_jpeg:
+        tags["covr"] = [MP4Cover(t.cover_jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
+    audio.save()
+
+
+def _write_opus(path: Path, t: TagData) -> None:
+    import base64
+
+    from mutagen.flac import Picture
+
+    audio = OggOpus(path)
+    audio.delete()
+    audio["title"] = t.title
+    audio["artist"] = t.artist
+    if t.album:
+        audio["album"] = t.album
+    audio["genre"] = t.genre
+    if t.year:
+        audio["date"] = t.year
+    if t.playlists:
+        audio["grouping"] = PLAYLIST_SEP.join(t.playlists)
+        audio["playlists"] = PLAYLIST_SEP.join(t.playlists)
+    audio["variant"] = t.variant
+    if t.source_id:
+        audio["source_id"] = t.source_id
+    if t.source_url:
+        audio["comment"] = t.source_url
+    if t.cover_jpeg:
+        pic = Picture()
+        pic.type, pic.mime, pic.desc, pic.data = 3, "image/jpeg", "Cover", t.cover_jpeg
+        audio["metadata_block_picture"] = base64.b64encode(pic.write()).decode()
+    audio.save()

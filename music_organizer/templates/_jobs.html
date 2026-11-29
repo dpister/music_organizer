@@ -1,0 +1,7 @@
+{% for j in jobs[:6] %}
+<div class="job {{ j.status }}">
+  <div class="jobhead"><strong>{{ j.label }}</strong> <span class="muted small">{{ j.status }}{% if j.status == 'running' and j.total %} · {{ j.progress }}/{{ j.total }}{% endif %}</span></div>
+  {% if j.status == 'running' and j.total %}<progress max="{{ j.total }}" value="{{ j.progress }}"></progress>{% endif %}
+  {% if j.message %}<div class="small jobmsg">{{ j.message }}</div>{% endif %}
+</div>
+{% endfor %}

@@ -1,0 +1,34 @@
+from pathlib import Path
+
+import pytest
+from sqlmodel import Session
+
+from music_organizer.config import Config, save_config
+from music_organizer.db import session as db_session
+
+# A valid MPEG-1 Layer III frame (128 kbps, 44.1 kHz): 4-byte header + padding to 417 bytes.
+_FRAME = bytes([0xFF, 0xFB, 0x90, 0x64]) + bytes(413)
+
+
+def make_mp3(path: Path, frames: int = 40) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(_FRAME * frames)
+    return path
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    lib = tmp_path / "Library"
+    monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(data))
+    db_session.reset_engine()
+    cfg = Config(library_root=str(lib), anime_lookup=False)  # tests never hit the network
+    save_config(cfg)
+    yield cfg
+    db_session.reset_engine()
+
+
+@pytest.fixture
+def session(env):
+    with Session(db_session.get_engine()) as s:
+        yield s

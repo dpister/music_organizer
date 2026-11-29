@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block content %}
+<h2>Import a YouTube playlist</h2>
+<p class="muted">Every video's title, channel, length, description and thumbnail is saved locally, so the song survives
+  even if the video disappears later. Re-importing the same playlist adds new songs and flags deleted ones; it never
+  duplicates songs. Songs that are already in another playlist are reused, not copied.</p>
+<form method="post" action="/import" class="stack narrow">
+  <label>Playlist URL <input name="url" required placeholder="https://www.youtube.com/playlist?list=…"></label>
+  <label>Name <span class="muted small">(optional, defaults to the YouTube title)</span><input name="name"></label>
+  <button class="primary">Import</button>
+</form>
+<p class="muted small">Private playlist? Set "cookies from browser" in <a href="/settings">Settings</a>. After importing,
+  open the playlist and click <strong>Download missing</strong>.</p>
+{% endblock %}

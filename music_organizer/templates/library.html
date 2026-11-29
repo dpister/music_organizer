@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% block content %}
+{% if not ffmpeg_ok %}
+<div class="banner warn">ffmpeg wasn't found, so downloads won't work yet. Install it with
+  <code>winget install Gyan.FFmpeg</code> (then restart this app) or set its folder in <a href="/settings">Settings</a>.</div>
+{% endif %}
+
+{% macro link(status_=status, playlist_=playlist) -%}
+/?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}{% endif %}
+{%- endmacro %}
+
+<div class="tabs">
+  {% for key, label, count in tabs %}
+  <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count">{{ count }}</span></a>
+  {% endfor %}
+  <form class="search" method="get" action="/">
+    <input type="search" name="q" value="{{ q }}" placeholder="Search title, artist, series…">
+    {% if status %}<input type="hidden" name="status" value="{{ status }}">{% endif %}
+    {% if playlist %}<input type="hidden" name="playlist" value="{{ playlist }}">{% endif %}
+    <button>Search</button>
+  </form>
+</div>
+
+{% if playlists %}
+<div class="chips filterchips">
+  <span class="muted small">Playlist:</span>
+  <a class="chip {% if not playlist %}on{% endif %}" href="{{ link(playlist_=None) }}">All</a>
+  {% for p in playlists %}<a class="chip {% if playlist == p.id %}on{% endif %}" href="{{ link(playlist_=p.id) }}">{{ p.name }}</a>{% endfor %}
+</div>
+{% endif %}
+
+<p class="help">
+  {% if status == 'review' %}
+  <strong>Review:</strong> compare the detected name with the original YouTube title (grey, under each title).
+  Fix wrong cells by clicking them, or select several songs and use <em>Bulk editing</em>. Then select the correct songs and click
+  <strong>Approve</strong>. Added new rules in Settings? Select songs and click <strong>Re-detect names</strong>.
+  {% else %}
+  Each song goes through <span class="step ok">Video</span> → <span class="step ok">Name</span> →
+  <span class="step ok">Cover</span> → <span class="step ok">File</span>. Orange steps still need you; click them.
+  Click any cell to edit it. Edited fields get a 🔒 so they're never changed automatically.
+  {% endif %}
+</p>
+
+<form id="bulk" method="post" action="/tracks/bulk" class="selbar">
+  <input type="hidden" name="back" value="{{ back }}">
+  <div class="selhead">
+    <strong id="selinfo">Select songs with the checkboxes to use these buttons</strong>
+    <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
+  </div>
+  <div class="boxes">
+    <fieldset class="box" disabled>
+      <legend>Actions</legend>
+      <div class="row">
+        <button name="action" value="download" class="primary" title="Download the selected songs">⬇ Download</button>
+        <button name="action" value="approve" title="The names are correct: remove from Review">✓ Approve</button>
+        <button name="action" value="redetect" title="Detect names again from the YouTube title (uses your rules in Settings + anime lookup). Locked fields are kept.">↻ Re-detect names</button>
+      </div>
+      <div class="row">
+        {% if playlists %}
+        <select name="playlist_id" aria-label="Playlist">
+          {% for p in playlists %}<option value="{{ p.id }}">{{ p.name }}</option>{% endfor %}
+        </select>
+        <button name="action" value="add-playlist">+ Add to playlist</button>
+        {% endif %}
+        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}">− Remove from this playlist</button>{% endif %}
+      </div>
+    </fieldset>
+    <fieldset class="box" disabled>
+      <legend>Bulk editing</legend>
+      <div class="bulkgrid">
+        {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game'),
+                            ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
+        <div class="bulkline">
+          <label for="bulk-{{ f }}">{{ label }}</label>
+          <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off"
+                 placeholder="pick a label or type…" data-apply="set:{{ f }}">
+          <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
+          <button name="action" value="set:{{ f }}">Apply {{ label|lower }}</button>
+        </div>
+        {% endfor %}
+      </div>
+      <div class="muted small">Click a box to see the labels already in your library; typing filters them. Or type something new.</div>
+    </fieldset>
+  </div>
+</form>
+
+<div class="tablewrap">
+<table class="tracks">
+  <thead><tr>
+    <th><input type="checkbox" id="selall" title="Select all"></th>
+    <th></th><th>Title</th><th>Artist</th><th>Series / Game</th><th>Category</th><th>Variant</th>
+    <th>Progress</th><th>File name</th><th>Playlists</th><th></th>
+  </tr></thead>
+  <tbody>
+    {% for r in rows %}{% include "_track_row.html" %}{% endfor %}
+  </tbody>
+</table>
+</div>
+{% if not rows %}<p class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here. 🎉{% endif %}</p>{% endif %}
+
+<script>
+  const bar = document.getElementById('bulk');
+  const sels = () => [...document.querySelectorAll('.sel')];
+  function updateBar() {
+    const n = sels().filter(c => c.checked).length;
+    document.getElementById('selinfo').textContent = n
+      ? `${n} song${n === 1 ? '' : 's'} selected`
+      : 'Select songs with the checkboxes to use these buttons';
+    document.getElementById('selclear').hidden = n === 0;
+    bar.querySelectorAll('fieldset').forEach(f => f.disabled = n === 0);
+  }
+  function clearSel() { sels().forEach(c => c.checked = false); document.getElementById('selall').checked = false; updateBar(); }
+  document.getElementById('selall').addEventListener('change', e => { sels().forEach(c => c.checked = e.target.checked); updateBar(); });
+  document.addEventListener('change', e => { if (e.target.classList.contains('sel')) updateBar(); });
+
+  // Enter in a bulk-editing box applies that line (never "Download").
+  bar.querySelectorAll('input[data-apply]').forEach(box => box.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); bar.querySelector(`button[value="${box.dataset.apply}"]`).click(); }
+  }));
+  updateBar();
+</script>
+{% endblock %}

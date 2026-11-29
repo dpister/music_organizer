@@ -1,0 +1,34 @@
+{% set t = r.t %}
+<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif t.needs_review %}review{% endif %}">
+  <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"></td>
+  <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
+  {% for field in ['title', 'artist', 'series', 'category'] %}
+  <td class="editable" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
+    {{ t[field] or '—' }}{% if t.is_locked(field) %} <span class="lock" title="Locked: imports won't change this">🔒</span>{% endif %}
+    {% if field == 'title' and t.needs_review and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
+  </td>
+  {% endfor %}
+  <td class="editable" hx-get="/tracks/{{ t.id }}/edit/variant" hx-swap="outerHTML" title="Click to edit">
+    <span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>{% if t.is_locked('variant') %} <span class="lock">🔒</span>{% endif %}
+  </td>
+  <td class="pipeline">
+    {# 1. Video #}
+    {% if r.dead %}<a class="step bad" href="/tracks/{{ t.id }}" title="The YouTube video is gone: {{ r.src.unavailable_reason }}. Open the song to pick another upload.">Video gone</a>
+    {% elif r.src %}<span class="step ok" title="The YouTube video is available">Video</span>
+    {% else %}<a class="step todo" href="/tracks/{{ t.id }}" title="No upload linked yet">No video</a>{% endif %}
+    {# 2. Name #}
+    {% if t.needs_review %}<button class="step todo" hx-post="/tracks/{{ t.id }}/checked" hx-target="closest tr" hx-swap="outerHTML" title="Is the name right? Fix it in the cells, then click here to approve.">Review</button>
+    {% else %}<button class="step ok" hx-post="/tracks/{{ t.id }}/checked" hx-target="closest tr" hx-swap="outerHTML" title="Name approved. Click to send back to Review.">Name</button>{% endif %}
+    {# 3. Cover #}
+    {% if t.cover_path %}<span class="step ok" title="Cover ready">Cover</span>
+    {% else %}<a class="step todo" href="/tracks/{{ t.id }}" title="No cover. Open the song to upload one.">Add cover</a>{% endif %}
+    {# 4. File #}
+    {% if r.has_file %}<span class="step ok" title="{{ r.file.path }}">File</span>
+    {% elif r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
+    {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">File</span>
+    {% else %}<button class="step todo" hx-post="/tracks/{{ t.id }}/download-row" hx-target="closest tr" hx-swap="outerHTML" title="Download this song now">Download</button>{% endif %}
+  </td>
+  <td class="fname {% if not r.has_file %}planned{% endif %}" title="{{ r.file.path if r.has_file else 'Not downloaded yet; this is the name it will get' }}">{{ r.filename }}</td>
+  <td class="pls">{{ r.playlists|join(', ') }}</td>
+  <td><a href="/tracks/{{ t.id }}">Details</a></td>
+</tr>

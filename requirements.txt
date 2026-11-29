@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+sqlmodel
+jinja2
+python-multipart
+yt-dlp
+mutagen
+pillow
+rapidfuzz
+pytest
+httpx
