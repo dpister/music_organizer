@@ -35,6 +35,9 @@ class DbCandidate:
     native_artists: list[str] = field(default_factory=list)  # same artists in original script, if different
     artist_ids: list[str] = field(default_factory=list)  # MusicBrainz artist ids, where known
     popularity: int = 0  # AcoustID: how many uploads confirmed this recording
+    # Voice actors of a character song ('桜島麻衣(CV:瀬戸麻沙美)'): not credited, but anime databases list the song
+    # under them, so the anime search uses them.
+    performers: list[str] = field(default_factory=list)
 
     def __post_init__(self):
         if not self.artists and self.artist:
@@ -153,14 +156,17 @@ def musicbrainz_search(title: str, artist: str, limit: int = 10) -> list[DbCandi
         rel = releases[0]["id"] if releases else None
         cover = (f"https://coverartarchive.org/release-group/{rg}/front-500" if rg
                  else f"https://coverartarchive.org/release/{rel}/front-500" if rel else "")
-        credit = [c for c in r.get("artist-credit") or [] if c.get("name")]
-        credit = [c for c, keep in zip(credit, character_mask([c.get("joinphrase", "") for c in credit])) if keep]
+        full = [c for c in r.get("artist-credit") or [] if c.get("name")]
+        mask = character_mask([c.get("joinphrase", "") for c in full])
+        credit = [c for c, keep in zip(full, mask) if keep]
+        voiced_by = [c for c, keep in zip(full, mask) if not keep]
         out.append(DbCandidate(
             provider="MusicBrainz", id=f"musicbrainz:{r['id']}", url=f"https://musicbrainz.org/recording/{r['id']}",
             title=r.get("title") or "", artist="".join(
                 c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit") or []),
             artists=[_mb_latin_name(c) for c in credit],
             native_artists=[c["name"] for c in credit],
+            performers=list(dict.fromkeys(n for c in voiced_by for n in (_mb_latin_name(c), c["name"]))),
             duration=r["length"] / 1000 if r.get("length") else None,
             album=releases[0].get("title", "") if releases else "", year=dates[0][:4] if dates else "",
             cover_url=cover,

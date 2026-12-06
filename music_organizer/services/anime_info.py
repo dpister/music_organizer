@@ -64,7 +64,9 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     titles += [x for x in (romaji.latin_in_text(t, text) for t in titles) if x]
     artists += [x for x in (romaji.latin_in_text(a, text) for a in artists) if x]
     trusted = track.db_status == "matched" or track.user_approved
-    found = anime.find_song(titles, artists, track.series, kind, lang, number, season) if (titles or artists) else None
+    # a character song is listed under its voice actors, whom we don't credit
+    singers = [*artists, *(candidate.performers if candidate is not None else [])]
+    found = anime.find_song(titles, singers, track.series, kind, lang, number, season) if (titles or singers) else None
     swapped = False
     if found is None and titles and artists:
         # 'Snow Halation - µ's': the video may write title and artist the other way round

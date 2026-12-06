@@ -677,7 +677,9 @@ def _unique_title(titles: list[str], queries: list[dict], series_hint: str = "")
             continue
         for r in _anisong_cached(json.dumps(body, sort_keys=True)):
             name = re.sub(r"\s*[:(\[].*$", "", r.get("songName") or "")  # 'Blumenkranz:[nZk] ver.'
-            if _anisong_rows_ok(r) and any(romaji.fold(name) == romaji.fold(t) for t in wanted):
+            # the same title, or nearly ('Fukashigi No Carte' / 'Fukashigi no Karte')
+            if _anisong_rows_ok(r) and any(romaji.fold(name) == romaji.fold(t) or romaji.similarity(name, t) >= 88
+                                           for t in wanted):
                 hits.append(r)
     animes = {(r.get("animeENName") or r.get("animeJPName") or "").lower() for r in hits}
     if len(animes) != 1:
@@ -733,8 +735,10 @@ def find_song(titles: list[str], artists: list[str], series_hint: str = "", kind
             native_score = max((romaji.similarity(x, song) for x in titles if romaji.has_japanese(x)), default=0)
             title_ok = title_score >= 88 or native_score >= 85
             artist_names = [n for group in t.artist_names for n in group] + [r.get("songArtist") or ""]
-            artist_ok = any(romaji.similarity(a, n) >= 85 or fuzz.token_set_ratio(a.lower(), n.lower()) >= 92
-                            for a in artists for n in artist_names if n)
+            agreeing = sum(1 for a in artists if any(
+                romaji.similarity(a, n) >= 85 or fuzz.token_set_ratio(a.lower(), n.lower()) >= 92
+                for n in artist_names if n))
+            artist_ok = agreeing > 0
             series_ok = bool(series_hint) and _name_score(
                 clean_series_name(series_hint) or series_hint, [t.series, *t.series_aliases]) >= 80
             kind_ok = not kind_hint or kind_hint == t.kind
@@ -748,6 +752,9 @@ def find_song(titles: list[str], artists: list[str], series_hint: str = "", kind
             score = (title_ok + artist_ok + series_ok) * 10 + (3 if t.kind in ("OP", "ED") else 0) + kind_ok
             score += (number_hint is not None and t.number == number_hint) \
                 + (season_hint is not None and (t.season or 1) == season_hint)
+            # several versions of one song ('Fukashigi no Karte': six solo endings and the group one): the one
+            # crediting more of our artists
+            score += min(agreeing, 9) / 10
             if best is None or score > best[0]:
                 best = (score, t)
         if best and best[0] >= 30:

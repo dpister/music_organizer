@@ -147,7 +147,12 @@ Crunchyroll, Aniplex, …) never count. A confirmed channel is added to the cred
      written apart), and the title's longest word ("Fukashigi" finds "Fukashigi no Karte"). Readings are only
      searched with, never written. A database title with "(feat. X)" is compared without it.
    - A Japanese title against the database's romaji is compared by machine reading (≥ 85 % instead of 88 %).
-   - **Unique title:** a title of 8 letters or more that only one anime has names that anime by itself, unless
+   - **Character songs:** AnisongDB lists them under the voice actors, whom we don't credit
+     ([naming rules](naming-rules.md#artist)). The voice actors of the matched entry's "(CV: …)" credit are
+     searched with, next to the artists. When an anime has several versions of a song ("Fukashigi no Karte":
+     six solo endings and the group one), the version crediting more of them wins.
+   - **Unique title:** a title of 8 letters or more that only one anime has (same title, or ≥ 88 % alike:
+     "Carte" / "Karte") names that anime by itself, unless
      the video names another anime ("Blumenkranz" → Kill la Kill, also for the dj-Jo remix; "QUEENDOM" is also
      a Love Live! song, but the video says Ya Boy Kongming).
 2. Nothing found: a soundtrack album ("… Original Soundtrack") or the series we have is resolved through AniList.

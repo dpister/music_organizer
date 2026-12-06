@@ -66,12 +66,14 @@ def lookup(api_key: str, duration: float, fp: str) -> list[tuple[float, DbCandid
             group = next((g for g in groups if g.get("type") in ("Album", "Single", "EP")), groups[0] if groups else {})
             credit = [a for a in rec.get("artists") or [] if a.get("name")]
             # character songs: the characters, not their voice actors ('桜島麻衣(CV:瀬戸麻沙美)' -> 桜島麻衣)
-            credit = [a for a, keep in zip(credit, character_mask([a.get("joinphrase", "") for a in credit])) if keep]
+            mask = character_mask([a.get("joinphrase", "") for a in credit])
+            voiced_by = [a["name"] for a, keep in zip(credit, mask) if not keep]
+            credit = [a for a, keep in zip(credit, mask) if keep]
             out.append((score, DbCandidate(
                 provider="AcoustID", id=f"musicbrainz:{rec['id']}", url=f"https://musicbrainz.org/recording/{rec['id']}",
                 title=rec["title"], artist=", ".join(a["name"] for a in credit),
                 artists=[a["name"] for a in credit],
-                artist_ids=[a.get("id", "") for a in credit],
+                artist_ids=[a.get("id", "") for a in credit], performers=voiced_by,
                 popularity=int(rec.get("sources") or 0),
                 duration=float(rec["duration"]) if rec.get("duration") else None, album=group.get("title", ""),
                 cover_url=f"https://coverartarchive.org/release-group/{group['id']}/front-500" if group.get("id") else "",

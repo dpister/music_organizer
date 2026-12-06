@@ -411,6 +411,31 @@ def test_unique_title_names_the_anime_unless_the_video_names_another(anisong):
     anisong[:] = [_row("Queendom", "Akina Homoto", "Love Live! Nijigasaki", "Insert Song")]
     anime._anisong_cached.cache_clear()
     assert anime.find_song(["QUEENDOM"], ["Chitty Chitty Bang Bang"], "Ya Boy Kongming") is None
+    # a character song: the database credits the voice actor, we credit the character, the title is spelled
+    # a little differently
+    anisong[:] = [_row("Fukashigi no Karte", "Asami Seto", "Seishun Buta Yarou", "Ending 1")]
+    anime._anisong_cached.cache_clear()
+    t = anime.find_song(["Fukashigi No Carte"], ["Mai Sakurajima"])
+    assert t is not None and t.kind == "ED"
+    # several anime have it: the voice actors (the entry's performers) decide, and the version crediting more
+    # of them wins (the group ending over a solo one)
+    anisong[:] = [_row("Fukashigi no Karte", "Asami Seto", "Seishun Buta Yarou", "Ending 2"),
+                  _row("Fukashigi no Karte", "Asami Seto, Inori Minase", "Seishun Buta Yarou", "Ending 1"),
+                  _row("Fukashigi no Karte", "Someone Else", "Shuumatsu Touring", "Insert Song")]
+    anisong[1]["artists"] = [{"names": ["Asami Seto"]}, {"names": ["Inori Minase"]}]
+    anime._anisong_cached.cache_clear()
+    assert anime.find_song(["Fukashigi No Carte"], ["Mai Sakurajima"]) is None
+    t = anime.find_song(["Fukashigi No Carte"], ["Mai Sakurajima", "Asami Seto", "水瀬いのり"])
+    assert t is not None and (t.kind, t.number) == ("ED", 1)
+
+
+def test_voice_actors_of_a_character_credit_are_kept_as_performers(monkeypatch):
+    rec = {"id": "r1", "title": "不可思議のカルテ", "artist-credit": [
+        {"name": "桜島麻衣", "joinphrase": "(CV:", "artist": {"sort-name": "Sakurajima, Mai"}},
+        {"name": "瀬戸麻沙美", "joinphrase": ")", "artist": {"sort-name": "Seto, Asami"}}]}
+    monkeypatch.setattr(musicdb, "get_json", lambda *a, **k: {"recordings": [rec]})
+    c = musicdb.musicbrainz_search("不可思議のカルテ", "")[0]
+    assert c.native_artists == ["桜島麻衣"] and "瀬戸麻沙美" in c.performers and "桜島麻衣" not in c.performers
 
 
 def test_japanese_soundtrack_album_names_the_anime():
