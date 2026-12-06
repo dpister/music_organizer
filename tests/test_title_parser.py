@@ -120,3 +120,48 @@ def test_ann_and_mal_theme_lines(line, title, artist, num, aliases):
     from music_organizer.metadata.anime import parse_jikan_theme
     t = parse_jikan_theme(line, "OP", "x")
     assert (t.song_title, t.artist, t.number, t.title_aliases) == (title, artist, num, aliases)
+
+
+@pytest.mark.parametrize("raw,uploader,title,artist,series", [
+    # M9 (2026-12-01 check): swapped title/artist is left to the swapped database searches
+    ("Snow Halation - µ's [FULL ENG/ROM LYRICS + COLOR CODED] | Love Live!", "", "μ's", "Snow Halation", "Love Live!"),
+    ("I AM -by KEN ARAI ::(Parasyte:The Maxim / Kiseijuu: Sei no Kakuritsu) OST", "", "I AM", "KEN ARAI",
+     "Kiseijuu: Sei no Kakuritsu"),
+    ("Parasyte _ Next to you ( Anime Version )", "", "Next to you", "", "Parasyte"),
+    ("テトリス / 重音テトSV", "Hiiragi Magnetite", "テトリス", "重音テトSV", ""),
+])
+def test_check_run_2026_12_01_cases(raw, uploader, title, artist, series):
+    p = parse_title(raw, uploader)
+    assert (p.title, p.artist, p.series) == (title, artist, series)
+
+
+@pytest.mark.parametrize("raw,title,artist,series", [
+    # review of 2026-12-01: the artist before 『song』, a description after it
+    ("酸欠少女さユり『アノニマス』MV(フルver)「消滅都市」コラボソング", "アノニマス", "酸欠少女さユり", ""),
+    ("酸欠少女さユり×MY FIRST STORY『レイメイ』MV(フルver)TVアニメ『ゴールデンカムイ』第二期OPテーマ", "レイメイ",
+     "酸欠少女さユり×MY FIRST STORY", "ゴールデンカムイ"),
+    ("酸欠少女さユり『酸欠少女』MV (フルver)", "酸欠少女", "酸欠少女さユり", ""),
+    # '(X anime theme)' names the anime; its Japanese name before the artists is not an artist
+    ('"Red Swan" (Attack on Titan anime theme) - 進撃の巨人 Official Lyric Video YOSHIKI feat. HYDE', "Red Swan",
+     "YOSHIKI feat. HYDE", "Attack on Titan"),
+    # a character's theme: the series before it, no artist
+    ('Kill La Kill (Ruyko\'s theme) "Don\'t lose your way"', "Don't lose your way", "", "Kill La Kill"),
+    # the Latin reading the video writes next to the Japanese title is the title (romaji first)
+    ("Creepy Nuts - オトノケ(Otonoke) 【Official MV】 [Dandadan OP]", "Otonoke", "Creepy Nuts", "Dandadan"),
+])
+def test_review_2026_12_01_cases(raw, title, artist, series):
+    p = parse_title(raw)
+    assert (p.title, p.artist, p.series) == (title, artist, series)
+
+
+def test_artist_list_cleanup():
+    from music_organizer.metadata.artists import core_tokens, split_artists
+    assert split_artists("Shiki(TMNS) #TeamImouto") == ["Shiki(TMNS)"]
+    assert split_artists("C#, Reol") == ["C#", "Reol"]
+    assert split_artists("酸欠少女さユり×MY FIRST STORY") == ["酸欠少女さユり", "MY FIRST STORY"]
+    assert core_tokens("SawanoHiroyuki[nZk]") == core_tokens("Hiroyuki Sawano") != frozenset()
+    assert core_tokens("LiSA") == frozenset()
+
+
+def test_curly_brace_tags_are_dropped():
+    assert parse_title("Fukashigi No Carte Lyrics {kjworldlyrics}").title == "Fukashigi No Carte"

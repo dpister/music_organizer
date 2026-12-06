@@ -42,7 +42,7 @@ def lookup(api_key: str, duration: float, fp: str) -> list[tuple[float, DbCandid
     """AcoustID matches as (score, candidate), best first. Only recordings MusicBrainz knows."""
     body = urllib.parse.urlencode({
         "client": api_key, "duration": int(duration), "fingerprint": fp, "format": "json",
-        "meta": "recordings releasegroups compress",
+        "meta": "recordings releasegroups sources compress",
     }).encode()
     try:
         data = get_json_post("https://api.acoustid.org/v2/lookup", body)
@@ -67,6 +67,8 @@ def lookup(api_key: str, duration: float, fp: str) -> list[tuple[float, DbCandid
                 provider="AcoustID", id=f"musicbrainz:{rec['id']}", url=f"https://musicbrainz.org/recording/{rec['id']}",
                 title=rec["title"], artist=", ".join(a.get("name", "") for a in rec.get("artists") or []),
                 artists=[a.get("name", "") for a in rec.get("artists") or [] if a.get("name")],
+                artist_ids=[a.get("id", "") for a in rec.get("artists") or [] if a.get("name")],
+                popularity=int(rec.get("sources") or 0),
                 duration=float(rec["duration"]) if rec.get("duration") else None, album=group.get("title", ""),
                 cover_url=f"https://coverartarchive.org/release-group/{group['id']}/front-500" if group.get("id") else "",
             )))

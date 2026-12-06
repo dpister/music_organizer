@@ -27,14 +27,25 @@
   {% for canon, items in groups.items() %}
   <tr>
     <td><strong>{{ canon }}</strong></td>
-    <td class="chips">
+    <td class="chips"><div class="chiprow">
       {% for a in items if a.name != canon %}
-      <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
+      <span class="chip" title="from {{ a.source or 'unknown' }}">{{ a.name }}
+        <form method="post" action="/names/{{ a.id }}/prefer" class="namechip">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <button class="x" title="Use this name in the library (songs with any of these names switch to it)">★</button>
+        </form>
+        <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <button class="x" title="Remove">✕</button>
+        </form>
+      </span>
+      {% endfor %}
+      <form method="post" action="/names" class="namechip addalias">
         <input type="hidden" name="kind" value="{{ kind }}">
-        <span class="chip" title="from {{ a.source or 'unknown' }}">{{ a.name }} <button class="x" title="Remove">✕</button></span>
+        <input type="hidden" name="canonical" value="{{ canon }}">
+        <input name="name" placeholder="Add a name…" required size="14"><button title="Add as another name of {{ canon }}">+</button>
       </form>
-      {% else %}<span class="muted small">—</span>{% endfor %}
-    </td>
+    </div></td>
   </tr>
   {% else %}<tr><td class="muted" colspan="2">No names yet. They are collected while songs are detected and checked.</td></tr>{% endfor %}
 </table>

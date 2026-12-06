@@ -231,3 +231,27 @@ def test_parser_fills_info_field():
     assert parse_title("Naruto Shippuden Opening 16 | Silhouette").theme == "OP16"
     assert parse_title("Megalovania (Undertale OST)").theme == "OST"
     assert parse_title("LiSA - Gurenge").theme == ""
+
+
+def test_a_not_found_answer_does_not_pause_the_provider(monkeypatch):
+    """A 404 ("no such anime") is an answer; only outages and "too many requests" pause a provider."""
+    import urllib.error
+
+    from music_organizer.metadata import http
+
+    def fail(code):
+        def _fetch(*a, **k):
+            raise urllib.error.HTTPError("u", code, "x", {}, None)
+        return _fetch
+
+    http.reset()
+    monkeypatch.setattr(http, "_fetch", fail(404))
+    with pytest.raises(urllib.error.HTTPError):
+        http.get_bytes("u", "anilist")
+    assert not http._down_until.get("anilist")
+    monkeypatch.setattr(http, "_fetch", fail(500))
+    with pytest.raises(urllib.error.HTTPError):
+        http.get_bytes("u", "anilist")
+    assert http._down_until.get("anilist")
+    http.reset()
+    assert http._retry_after(urllib.error.HTTPError("u", 429, "x", {"Retry-After": "60"}, None), 1.5) == 60

@@ -13,10 +13,10 @@ def test_pages_render_and_inline_edit(env, session):
         for url in ["/", "/?status=review", "/playlists", "/import", "/settings", f"/tracks/{t.id}", "/jobs"]:
             assert client.get(url).status_code == 200, url
         assert "<input" in client.get(f"/tracks/{t.id}/edit/title").text
-        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)"})  # ✓ = guess
-        assert r.status_code == 200 and "Lemon (Remastered)" in r.text and "🔒" not in r.text
-        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)", "lock": "true"})
-        assert "🔒" in r.text
+        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)"})  # Enter = 💡 hint
+        assert r.status_code == 200 and "Lemon (Remastered)" in r.text and "💡</span>" in r.text
+        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)", "mark": "lock"})
+        assert "🔒</span>" in r.text and "💡</span>" not in r.text
         r = client.post(f"/tracks/{t.id}/field/title", data={"value": ""})
         assert "can&#39;t be empty" in r.text or "can't be empty" in r.text
         r = client.post("/playlists", data={"name": "Anime"}, follow_redirects=False)
@@ -65,19 +65,18 @@ def test_step_menus_order_and_options(env, session):
     with TestClient(the_app) as client:
         html = client.get("/").text
         row = html[html.index(f'id="track-{t.id}"'):]
-        order = [row.index(x) for x in ("Not in DB ▾", "No cover ▾", "Download</button>")]
-        assert order == sorted(order)  # Database -> Cover -> Download
+        order = [row.index(x) for x in ("No video ▾", "Not in DB ▾", "Data? ▾", "No cover ▾", "Download</button>")]
+        assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
         assert "Song approved" not in row and "Review ▾" not in row
-        for option in ("Search database", "DB approved (no entry needed)", "✕ Not in DB",
+        for option in ("Search database", "DB approved (no entry needed)", "✕ Not in DB", "Approve data",
                        "Find official cover", "Use YouTube thumbnail", "Upload my own", "✕ No cover"):
             assert option in row
-        assert "menu-note" not in row
-        assert "Not in database <span class=\"count\">1</span>" in html
-        assert "Needs fixing <span class=\"count\">1</span>" in html
+        assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
+        assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/approve")
         html = client.get("/").text
-        assert "Not in database <span class=\"count\">0</span>" in html
-        assert "Needs fixing <span class=\"count\">1</span>" in html  # still has no video
+        assert "Not in database <span class=\"count\" data-tab=\"nodb\">0</span>" in html
+        assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html  # still has no video
 
 
 def test_rows_refresh_themselves_while_work_is_pending(env, session):
@@ -180,3 +179,119 @@ def test_playlist_default_category_only_replaces_guesses(env, session):
         assert "apply to all songs now" not in html
     session.expire_all()
     assert [session.get(Track, t.id).category for t in (guess, detected, mine)] == ["Anime", "Game", "Music"]
+
+
+def test_library_state_counts_and_tab_membership_update_live(env, session):
+    """The library page polls this: counts and which songs belong in the open tab follow the database."""
+    t = Track(title="Lemon", artist="Kenshi Yonezu", cover_source="none")
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        state = client.get("/library-state?status=nodb").json()
+        assert state["counts"]["nodb"] == 1 and state["ids"] == [t.id]
+        client.post(f"/tracks/{t.id}/act/approve")
+        state = client.get("/library-state?status=nodb").json()
+        assert state["counts"]["nodb"] == 0 and state["ids"] == []
+        assert state["counts"][""] == 1
+        assert "only happen" not in client.get("/").text and "listens" in client.get("/").text
+
+
+def test_db_approve_discards_a_found_entry(env, session):
+    """'DB approved' on a song with a (possibly outdated) database entry: the entry is dropped like 'Not in DB'
+    and the song is approved - it doesn't fall back to 'Check DB'."""
+    t = Track(title="Song", db_status="matched", db_source="Deezer", db_id="deezer:1", db_dirty=True,
+              data_status="conflict", data_note="The video names X")
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        row = client.post(f"/tracks/{t.id}/act/approve").text
+        assert "DB approved ▾" in row and "Check DB" not in row and "Data?" not in row
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "not_found", "", ["deezer:1"])
+
+
+def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
+    t = Track(title="Song", db_status="matched", db_source="Deezer", data_status="conflict",
+              data_note="The video names A, not B")
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        html = client.get("/").text
+        assert 'Data to check <span class="count" data-tab="data">1</span>' in html
+        assert "Data? ▾" in html and "Conflicting data: The video names A, not B" in html
+        row = client.post(f"/tracks/{t.id}/act/data-approve").text
+        assert "Data? ▾" not in row and "Withdraw data approval" in row
+        assert client.get("/library-state").json()["counts"]["data"] == 0
+
+
+def test_hint_lock_and_reset_to_the_video(env, session):
+    """💡 keeps the value as a search hint, 🔒 locks it, 🗑 puts back what an import of the video gives."""
+    from music_organizer.db.models import Source
+    t = Track(title="Gurenge", artist="LiSA")
+    session.add(t)
+    session.commit()
+    src = Source(track_id=t.id, external_id="abc", url="u", title="LiSA - Gurenge (Official Video)", uploader="LiSA")
+    session.add(src)
+    session.commit()
+    t.preferred_source_id = src.id
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})
+        client.post(f"/tracks/{t.id}/field/title", data={"value": "Red Lotus", "mark": "lock"})
+        session.expire_all()
+        t = session.get(Track, t.id)
+        assert (t.artist, t.hinted_fields, t.locked_fields) == ("lisa", ["artist"], ["title"])
+        page = client.get(f"/tracks/{t.id}").text
+        assert page.count('value="reset"') >= 7  # 💡 🔒 🗑 on every field of the song page
+        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "", "mark": "reset", "page": "detail"},
+                        follow_redirects=False)
+        assert r.status_code == 303
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert (t.title, t.locked_fields, t.hinted_fields) == ("Gurenge", [], ["artist"])
+
+
+def test_check_starts_from_the_video_and_keeps_hints(env, session, monkeypatch):
+    """Rule M1: names written by an earlier (wrong) match are discarded before searching; a hint is searched
+    with, may be corrected by the match, and stays a hint."""
+    from music_organizer.app import job_check_db
+    from music_organizer.db.models import ChangeLog, Source
+    from music_organizer.metadata import musicdb
+    t = Track(title="Music mode", artist="Amk", db_status="matched", hinted_fields=[])
+    session.add(t)
+    session.commit()
+    src = Source(track_id=t.id, external_id="go", url="u", title="Konran-P - GAME OVER", uploader="Konran-P")
+    session.add(src)
+    session.commit()
+    t.preferred_source_id = src.id
+    session.add(t)
+    session.commit()
+    searched = []
+
+    def fake(title, artist):
+        searched.append((title, artist))
+        return [musicdb.DbCandidate("Deezer", "deezer:9", "u", "GAME OVER", "Konran-P")]
+
+    from dataclasses import replace
+
+    from music_organizer.config import save_config
+    save_config(replace(env, music_db_lookup=True))  # providers are faked: no network
+    monkeypatch.setattr(musicdb, "PROVIDERS", [fake])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+
+    class Ctx:
+        job_id = 0
+
+        def progress(self, *a):
+            pass
+
+    job_check_db(Ctx(), [t.id])
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert searched[0] == ("GAME OVER", "Konran-P")  # the video's names, not the old match
+    assert (t.title, t.artist, t.db_status, t.data_status) == ("GAME OVER", "Konran-P", "matched", "confident")
+    log = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id)))
+    assert sorted((c.field, c.old_value, c.new_value) for c in log) == [
+        ("artist", "Amk", "Konran-P"), ("title", "Music mode", "GAME OVER")]  # one entry per field

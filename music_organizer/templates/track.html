@@ -17,32 +17,26 @@
   </div>
 
   <div class="main-col">
-    <form method="post" action="/tracks/{{ t.id }}/fields" class="fields">
-      {% for field in ['title', 'artist', 'series', 'category', 'year'] %}
-      <label>{{ field|capitalize if field != 'series' else 'Series / Game / Album' }}
-        <span class="row">
-          <input name="{{ field }}" value="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %}>
-          <button form="lock-{{ field }}" class="lockbtn" title="{{ 'Unlock' if t.is_locked(field) else 'Lock' }}">{{ '🔒' if t.is_locked(field) else '🔓' }}</button>
+    <div class="fields">
+      {% for field, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game / Album'), ('theme', 'Info'),
+                              ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
+      <form method="post" action="/tracks/{{ t.id }}/field/{{ field }}" class="fieldform">
+        <input type="hidden" name="page" value="detail">
+        <label for="f-{{ field }}">{{ label }}
+          {% if t.is_locked(field) %}<span class="lock" title="Locked: taken as true">🔒</span>{% elif t.is_hinted(field) %}<span class="lock" title="Your hint">💡</span>{% endif %}</label>
+        <span class="row nowrap">
+          {% if field == 'variant' %}
+          <select id="f-{{ field }}" name="value" data-orig="{{ t.variant }}">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
+          {% else %}
+          <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %}>
+          {% endif %}
+          {% include "_mark_buttons.html" %}
+          <button type="button" title="Cancel: undo your typing" onclick="const i=this.form.elements.value; i.value=i.dataset.orig">✕</button>
         </span>
-      </label>
+      </form>
       {% endfor %}
       <datalist id="cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
-      <label>Variant <span class="muted small">(replacements must match this)</span>
-        <span class="row">
-          <select name="variant">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
-          <button form="lock-variant" class="lockbtn">{{ '🔒' if t.is_locked('variant') else '🔓' }}</button>
-        </span>
-      </label>
-      <div class="row">
-        <button class="primary" name="lock" value="false" title="Changed fields stay unlocked: a database match may still correct them">Save as guess</button>
-        <button name="lock" value="true" title="Changed fields are locked: never changed automatically">🔒 Save &amp; lock</button>
-      </div>
-    </form>
-    {% for field in EDITABLE_FIELDS %}
-    <form id="lock-{{ field }}" method="post" action="/tracks/{{ t.id }}/lock" hidden>
-      <input type="hidden" name="field" value="{{ field }}"><input type="hidden" name="locked" value="{{ 'false' if t.is_locked(field) else 'true' }}">
-    </form>
-    {% endfor %}
+    </div>
 
     <div class="row actions">
       <form method="post" action="/tracks/{{ t.id }}/lock"><input type="hidden" name="locked" value="{{ 'false' if t.locked else 'true' }}">
@@ -72,6 +66,19 @@
         <form method="post" action="/tracks/{{ t.id }}/check"><button>🔎 Check database</button></form>
         <form method="post" action="/tracks/{{ t.id }}/redetect-cover"><button>↻ Re-detect cover</button></form>
       </div>
+    </div>
+
+    <h3>Data</h3>
+    <div class="dbbox">
+      {% if t.data_status == 'conflict' %}<p>{{ '✓ Approved by you, despite' if t.data_approved or t.user_approved else '⚠' }}
+        <strong>conflicting data</strong>: {{ t.data_note }}</p>
+      {% elif t.data_status == 'confident' %}<p>✓ {{ t.data_note }}.</p>
+      {% elif t.data_approved or t.user_approved %}<p>✓ Approved by you.</p>
+      {% else %}<p>{{ t.data_note or 'Not judged yet: check the database' }}.</p>{% endif %}
+      <p class="muted small">How far the title, artist, series and Info can be trusted: a database entry must fit what the
+        video says. Fields you locked or gave as a hint count as what the video says.</p>
+      <form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
+        <button>{{ '↺ Withdraw data approval' if t.data_approved else '✓ Approve data' }}</button></form>
     </div>
 
     <h3>Playlists</h3>

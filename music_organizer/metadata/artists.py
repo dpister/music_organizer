@@ -14,11 +14,12 @@ import re
 SEP = ", "
 _SPLIT = re.compile(
     # No bare "with": it's part of names ("MAN WITH A MISSION"); "(with X)" in brackets is handled by _BRACKET_FEAT.
-    r"\s*(?:,|、|;|\s/\s|(?<=\]):|\bfeat\.|\bfeat\b|\bft\.|\bft\b|\bfeaturing\b|\bstarring\b|\s[x×]\s"
+    r"\s*(?:,|、|;|\s/\s|(?<=\]):|\bfeat\.|\bfeat\b|\bft\.|\bft\b|\bfeaturing\b|\bstarring\b|\s[x×]\s|×"
     r"|\bvs\.?(?=\s))\s*",  # "(?<=\]):" = "SawanoHiroyuki[nZk]:Tielle & Gemie"
     re.IGNORECASE)
 # "Hanezeve Caradhina (ft.Takeshi Saito)" -> "Hanezeve Caradhina, Takeshi Saito" (not "Hanezeve Caradhina (")
-_BRACKET_FEAT = re.compile(r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s*([^)\]]+)[)\]]", re.IGNORECASE)
+_BRACKET_FEAT = re.compile(r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with|vo\.|vocals?:?|cv\.?)\s*([^)\]]+)[)\]]",
+                           re.IGNORECASE)
 _SPLIT_AMP = re.compile(r"\s+(?:&|and|＆)\s+", re.IGNORECASE)
 _TITLE_FEAT = re.compile(r"\s*[(\[]\s*(?:feat\.?|ft\.?|featuring|with)\s+([^)\]]+?)\s*[)\]]"
                          r"|\s+(?:feat\.?|ft\.?|featuring)\s+(.+?)(?=\s*[(\[]|$)", re.IGNORECASE)
@@ -42,13 +43,28 @@ def _strip_unbalanced(p: str) -> str:
 _JUNK = re.compile(r"\s*【\s*(?:original|official|公式|オリジナル)[^】]*】\s*|\s*[『「][^』」]*[』」]\s*$", re.IGNORECASE)
 
 
+# 'Shiki(TMNS) #TeamImouto': hashtags are tags, not part of a name ('C#' has no space before it)
+_HASHTAG = re.compile(r"(?:^|\s)#[^\s,#]+")
+
+
+def core_tokens(name: str) -> frozenset[str]:
+    """The words of a person's name, whatever the order, joining or project tag: 'SawanoHiroyuki[nZk]',
+    'Hiroyuki Sawano' and 'Sawano Hiroyuki' all give {'hiroyuki', 'sawano'}. Empty for one-word names."""
+    s = re.sub(r"\s*[\[(][^\])]*[\])]\s*$", "", name or "")  # project tag: '[nZk]'
+    s = re.sub(r"(?<=[a-z])(?=[A-Z][a-z])", " ", s)  # 'SawanoHiroyuki' -> 'Sawano Hiroyuki'
+    words = [w for w in re.split(r"[\s\-_.]+", s.lower()) if w]
+    return frozenset(words) if len(words) >= 2 else frozenset()
+
+
 def split_artists(text: str, split_ampersand: bool = False) -> list[str]:
-    parts = _SPLIT.split(_BRACKET_FEAT.sub(r", \1", _JUNK.sub(" ", text or "")))
+    text = _HASHTAG.sub(" ", text or "")
+    parts = _SPLIT.split(_BRACKET_FEAT.sub(r", \1", _JUNK.sub(" ", text)))
     if split_ampersand:
         parts = [p for part in parts for p in _SPLIT_AMP.split(part)]
     out: list[str] = []
     for p in parts:
         p = _strip_unbalanced(p.strip(" -–—"))
+        p = re.sub(r"^(?:vo\.|vocals?:|cv\.)\s*", "", p, flags=re.IGNORECASE)  # 'Vo. 歌愛ユキ' -> '歌愛ユキ'
         if p and p.lower() not in {o.lower() for o in out}:
             out.append(p)
     return out
@@ -99,3 +115,19 @@ def finalize(artist: str, title: str, variant: str) -> tuple[str, str]:
     if variant == "remix":
         artists += remixers_from_title(title)
     return join_artists(artists), title
+
+
+def merge_ampersand_groups(artists: list[str]) -> list[str]:
+    """'Tielle & Gemie' next to 'Tielle' and 'Gemie' (a database lists them separately) -> 'Tielle', 'Gemie';
+    'Tielle & Gemie' next to only 'Gemie' -> 'Tielle & Gemie'. A band name with '&' alone stays."""
+    lower = [a.lower() for a in artists]
+    out: list[str] = []
+    for a in artists:
+        pieces = [p.lower() for p in _SPLIT_AMP.split(a)]
+        if len(pieces) > 1 and all(p in lower for p in pieces):
+            continue  # every member is listed on its own
+        if any(len(_SPLIT_AMP.split(g)) > 1 and a.lower() in [p.lower() for p in _SPLIT_AMP.split(g)]
+               and not all(p.lower() in lower for p in _SPLIT_AMP.split(g)) for g in artists if g != a):
+            continue  # already part of a group that stays
+        out.append(a)
+    return out

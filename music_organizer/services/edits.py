@@ -47,6 +47,8 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     if origin == "manual":
         current = [f for f in (track.locked_fields or []) if f != field]
         track.locked_fields = [*current, field] if lock else current
+        hinted = [f for f in (track.hinted_fields or []) if f != field]
+        track.hinted_fields = hinted if lock else [*hinted, field]  # unlocked manual edit = a hint (💡)
         if field == "category":
             track.category_source = "manual"  # your choice: playlist defaults never replace it
     if old == value:

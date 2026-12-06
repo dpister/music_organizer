@@ -16,10 +16,12 @@ from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Track, utcnow
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
-from music_organizer.metadata.artists import finalize, join_artists, split_artists
-from music_organizer.services import aliases
+from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
+from music_organizer.services import aliases, anime_info
 from music_organizer.services.edits import set_field
-from music_organizer.metadata import fingerprint, http
+from music_organizer.metadata import fingerprint, http, romaji, voices
+from music_organizer.metadata.anime import clean_series_name
+from music_organizer.metadata.title_parser import parse_title
 from music_organizer.services.library import absolute_path, audio_file_for, file_exists, preferred_source
 from music_organizer.sources.ytdlp import fetch_video_info
 
@@ -55,6 +57,42 @@ def existing_spelling(session: Session, name: str, exclude_track_id: int | None 
     return name
 
 
+def library_artist(session: Session, name: str, exclude_track_id: int | None = None) -> str:
+    """Another spelling of the same person already in the library: same name words in any order, joined or with a
+    project tag ('SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'). The most used spelling wins; '' if none."""
+    want = core_tokens(name)
+    if not want:
+        return ""
+    counts: dict[str, int] = {}
+    stmt = select(Track.artist).where(Track.artist != "")
+    if exclude_track_id is not None:
+        stmt = stmt.where(Track.id != exclude_track_id)
+    for row in session.exec(stmt):
+        for part in split_artists(row):
+            # only a plainly written name ('Hiroyuki Sawano'), never a joined or tagged one
+            if part != name and core_tokens(part) == want and " " in part and not re.search(r"[\[\]]", part):
+                counts[part] = counts.get(part, 0) + 1
+    if not counts:  # no song writes it plainly yet: a known alternative name that does
+        from music_organizer.db.models import Alias  # noqa: PLC0415
+        for n in session.exec(select(Alias.name).where(Alias.kind == "artist")):
+            if n != name and core_tokens(n) == want and " " in n and not re.search(r"[\[\]]", n) \
+                    and aliases.is_latin(n):
+                counts[n] = counts.get(n, 0) + 1
+    return max(counts, key=lambda p: counts[p], default="")
+
+
+def _same_person_names(session: Session, track: Track) -> None:
+    """Every artist of the song in the library's plain spelling ('SawanoHiroyuki[nZk]' / 'SawanoHiroyuki' ->
+    'Hiroyuki Sawano'), whichever step wrote it. Your Names page choices and locked fields stay."""
+    if track.is_locked("artist") or track.is_hinted("artist"):
+        return
+    parts = split_artists(track.artist)
+    new = [p if aliases.canonical(session, "artist", p, manual_only=True)
+           else (library_artist(session, p, track.id) or p) for p in parts]
+    if new != parts:
+        set_field(session, track, "artist", join_artists(new), origin="database")
+
+
 def _localized_artists(session: Session, track_parts: list[str], db_artists: list[str],
                        track_id: int | None = None) -> list[str]:
     """Database artist names, but in the library's spelling: a known alias becomes its canonical name
@@ -62,11 +100,20 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
     Featured artists the database doesn't list (Deezer only gives the main artist) are kept."""
     def library_name(name: str) -> str:
         known = aliases.canonical(session, "artist", name)
+        if known and not aliases.same_artist_name(name, known) \
+                and not aliases.canonical(session, "artist", name, manual_only=True):
+            known = None  # 'deadman 死人' is never 'Noah Ryan Murphy' (naming rule N4)
         if known and (aliases.is_latin(known) or not aliases.is_latin(name)):
-            return known
+            if aliases.canonical(session, "artist", known, manual_only=True):
+                return known  # your choice on the Names page
+            return library_artist(session, known, track_id) or known  # '澤野弘之' -> 'SawanoHiroyuki' -> 'Hiroyuki Sawano'
         if not aliases.is_latin(name):  # the track's own Latin spelling, if it's a known alias of this one
             same = {aliases.key(n) for n in aliases.names(session, "artist", name)}
             return next((p for p in track_parts if aliases.key(p) in same), name)
+        same_person = library_artist(session, name, track_id)  # 'SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'
+        if same_person:
+            aliases.add(session, "artist", same_person, [name], "library")
+            return same_person
         return existing_spelling(session, name, track_id)
 
     if len(track_parts) == 1 and len(db_artists) == 1:  # one artist on both sides: it's the same one
@@ -78,7 +125,9 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
         out.append(lib)
         used |= {aliases.key(lib), aliases.key(name)}
         for part in track_parts:  # fuzzy-same as one of ours ("MYTH&ROID" vs "MYTH & ROID")
-            if fuzz.token_set_ratio(musicdb._norm(part), musicdb._norm(name)) >= 85:
+            if fuzz.token_set_ratio(musicdb._norm(part), musicdb._norm(name)) >= 85 \
+                    or (len(aliases.key(name)) >= 4 and aliases.key(name) in aliases.key(part)):
+                # (or a badly parsed piece around the name: '(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI')
                 used.add(aliases.key(part))
     out += [p for p in track_parts if aliases.key(p) not in used
             and aliases.key(aliases.canonical(session, "artist", p) or p) not in used]
@@ -88,7 +137,10 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
         canon = aliases.key(aliases.canonical(session, "artist", a) or a)
         if canon not in {aliases.key(aliases.canonical(session, "artist", f) or f) for f in final}:
             final.append(a)
-    return final
+    # the same person written another way ('SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'), unless it's your choice
+    final = [p for a in final for p in split_artists(a)]  # 'SawanoHiroyuki[nZk]: Tielle & Gemie' is two names
+    return [a if aliases.canonical(session, "artist", a, manual_only=True)
+            else (library_artist(session, a, track_id) or a) for a in final]
 
 
 def _learn_aliases(session: Session, track: Track, c: musicdb.DbCandidate, parts: list[str]) -> None:
@@ -112,7 +164,7 @@ def _learn_aliases(session: Session, track: Track, c: musicdb.DbCandidate, parts
 def clean_db_title(title: str) -> str:
     """'Gurenge -TV version-' / 'KISS OF DEATH (Produced by HYDE)' / 'Through My Blood <AM>' -> the song's name:
     version info, producer credits and store suffixes don't belong in the title."""
-    return re.sub(r"\s*[(\[][^)\]]*(?:version|ver\.|size|produced|prod\.|remaster)[^)\]]*[)\]]"
+    return re.sub(r"\s*[(\[][^)\]]*(?:version|ver\.|size|produced|prod\.|remaster|recording|re-?recorded)[^)\]]*[)\]]"
                   r"|\s+-[^-]*version-?$|\s*<[^<>]*>", "", title, flags=re.IGNORECASE).strip() or title
 
 
@@ -129,8 +181,59 @@ def _description(session: Session, src, cfg: Config) -> str:
     return src.description
 
 
-def _fingerprint_match(session: Session, track: Track, cfg: Config, rejected: set[str]) -> musicdb.MatchResult | None:
-    """Identify the downloaded file by its sound (AcoustID). None if not possible (no key, no fpcalc, no file)."""
+def _reference_names(session: Session, track: Track, src) -> tuple[list[str], list[str], str]:
+    """What the video itself says the song is: (titles, artists, text), to judge an audio fingerprint by.
+    The song's current names count only if you typed or locked them: names from an earlier database match may
+    come from a wrong recording (a cover filed under the same fingerprint) and would only confirm themselves."""
+    text = f"{src.title} {src.uploader}" if src is not None else ""
+    titles, artists = [], []
+    if src is not None and src.title:
+        p = parse_title(src.title)
+        if p.title_found:  # 'Highschool DxD Opening 1 Full' names no song: only a placeholder title
+            titles.append(p.title)
+        artists += split_artists(p.artist)
+    own = track.name_source == "manual"
+    if own or track.is_locked("title") or track.is_hinted("title"):
+        titles += aliases.names(session, "title", track.title)
+    if own or track.is_locked("artist") or track.is_hinted("artist"):
+        artists += [n for a in split_artists(track.artist) for n in aliases.names(session, "artist", a)]
+    return [t for t in titles if t], [a for a in artists if a], text
+
+
+def _base_title(title: str) -> str:
+    return re.sub(r"\s*[(\[（【].*$|\s+-\s.*$", "", title).strip() or title
+
+
+def _fingerprint_agrees(c: musicdb.DbCandidate, titles: list[str], artists: list[str], text: str,
+                        session: Session | None = None) -> tuple[bool, bool]:
+    """Does the video (title / channel / parsed names) name this recording's title, and one of its artists?
+    Names may be in another script ('米津玄師' == 'Kenshi Yonezu'); known alternative names count too."""
+    base = _base_title(clean_db_title(c.title))  # 'NEXT TO YOU -Rhodes Version-' -> 'NEXT TO YOU'
+    title_ok = any(romaji.same_name(base, t, 85) or romaji.same_name(c.title, t, 85) for t in titles) \
+        or romaji.contained(base, text)
+    c_artists = list(c.artists)
+    if session is not None:
+        c_artists += [n for a in c.artists for n in aliases.names(session, "artist", a)]
+    artist_ok = any(romaji.same_name(ca, a, 85) for ca in c_artists for a in artists) \
+        or any(romaji.contained(ca, text) for ca in c_artists if len(romaji.fold(ca)) >= 3)
+    return title_ok, artist_ok
+
+
+def _other_script(title: str, titles: list[str]) -> bool:
+    """Is the recording's title in Japanese where the video writes it in Latin letters ('僕の戦争' vs 'My War')?
+    (Not the other way round: a Latin database title for a Japanese video title would have matched by its
+    reading if it were the same song - '行方知れず' is not 'Episode X'.)"""
+    return romaji.has_japanese(title) and bool(titles) and not any(romaji.has_japanese(t) for t in titles)
+
+
+def _fingerprint_match(session: Session, track: Track, cfg: Config, rejected: set[str], src=None
+                       ) -> musicdb.MatchResult | None:
+    """Identify the downloaded file by its sound (AcoustID). None if not possible (no key, no fpcalc, no file).
+
+    One fingerprint often matches several MusicBrainz recordings (the original, covers, re-releases, recordings
+    filed under a wrong name). The one the video agrees with wins: same variant first, then the one whose title
+    and artist the video names, then the most confirmed one. A recording whose title the video doesn't mention,
+    or by another artist than the video names (a cover?), is only a "doubt" for you to decide."""
     if not cfg.acoustid_api_key.strip():
         return None
     fpcalc = fingerprint.fpcalc_path(cfg.fpcalc_location)
@@ -153,23 +256,72 @@ def _fingerprint_match(session: Session, track: Track, cfg: Config, rejected: se
         return musicdb.MatchResult("error", note=f"Fingerprint failed: {str(e)[:150]}")
     if not matches:
         return musicdb.MatchResult("error", note="Fingerprint: AcoustID doesn't know this recording")
-    for score, c in matches:
-        if score < fingerprint.MIN_SCORE or c.id in rejected:
-            continue
+    good = [(score, c) for score, c in matches if score >= fingerprint.MIN_SCORE and c.id not in rejected]
+    if not good:
+        best = max(score for score, _ in matches)
+        return musicdb.MatchResult("error", note=f"Fingerprint: no confident match (best {best:.0%})")
+    label = musicdb.VARIANT_LABELS
+    same = [(score, c) for score, c in good if musicdb.detect_variant(c.title) == track.variant]
+    if not same:  # The audio IS that recording, but our variant label disagrees: let the user decide.
+        c = good[0][1]
         c_variant = musicdb.detect_variant(c.title)
-        if c_variant == track.variant:
-            return musicdb.MatchResult("matched", c, f"identified by its sound (AcoustID, {score:.0%} sure)")
-        # The audio IS that recording, but our variant label disagrees: let the user decide.
-        label = musicdb.VARIANT_LABELS
         return musicdb.MatchResult("doubt", c, f"The audio matches the {label.get(c_variant, c_variant)} recording "
                                                f"in MusicBrainz, but this song is marked "
                                                f"{label.get(track.variant, track.variant)}: is the variant right?")
-    best = max(score for score, _ in matches)
-    return musicdb.MatchResult("error", note=f"Fingerprint: no confident match (best {best:.0%})")
+    titles, artists, text = _reference_names(session, track, src)
+
+    def agrees(c: musicdb.DbCandidate) -> tuple[bool, bool]:
+        """Title / artist agreement, reading the video's 'X - Y' either way round ('Monochrome no kiss - SID')."""
+        straight = _fingerprint_agrees(c, titles, artists, text, session)
+        if titles and artists and not all(straight):
+            swapped = _fingerprint_agrees(c, artists, titles, text, session)
+            if sum(swapped) > sum(straight):
+                return swapped
+        return straight
+
+    def other_script(c: musicdb.DbCandidate) -> bool:
+        return _other_script(c.title, titles) or (bool(artists) and _other_script(c.title, artists)
+                                                   and _fingerprint_agrees(c, artists, titles, text, session)[1])
+
+    ranked = []
+    for score, c in same:
+        title_ok, artist_ok = agrees(c)
+        credited = sum(1 for a in artists if any(romaji.same_name(a, ca, 85) for ca in [*c.artists, *c.native_artists]))
+        # A Japanese title for a video written in Latin letters may be the same song ('恋愛サーキュレーション' for
+        # 'Renai Circulation'): it ranks like a named title, so a cover that happens to use the Latin spelling
+        # doesn't win over the much more confirmed original (popularity decides between them)
+        title_fit = title_ok or other_script(c)
+        ranked.append(((title_fit, artist_ok, credited, round(score, 2), c.popularity), c, title_ok, artist_ok))
+    ranked.sort(key=lambda x: x[0], reverse=True)
+    _key, c, title_ok, artist_ok = ranked[0]
+    sure = f"{same[0][0]:.0%}"
+    by = ", ".join(c.artists) or c.artist
+    named = [a for a in artists if a and not romaji.same_name(a, track.series or "\0", 90)
+             and not voices.is_voice(a)  # '重音テトSV' is the voice, not a conflicting producer
+             and not _LABELS.search(a)]  # 'MONOGATARI Series' (a '- Topic' channel) is no artist
+    if not text or not titles:  # the video names no song: the sound decides
+        return musicdb.MatchResult("matched", c, f"identified by its sound (AcoustID, {sure} sure)")
+    if not title_ok and not artist_ok and artists and _other_script(c.title, artists) \
+            and _fingerprint_agrees(c, artists, titles, text, session)[1]:
+        artist_ok = True  # 'Monochrome no kiss - SID' read the other way round: シド is SID
+    if not title_ok and (artist_ok or not named) and other_script(c):
+        # '僕の戦争' for a video called 'My War', '空色デイズ' for 'Sorairo Days': the same song, written in another
+        # script or language - the artist (or the lack of any other name) and the sound agree.
+        return musicdb.MatchResult("matched", c, f"identified by its sound (AcoustID, {sure} sure; the database "
+                                                 f"writes the title “{c.title}”)")
+    if not title_ok:
+        return musicdb.MatchResult("doubt", c, f"The audio matches \u201c{c.title}\u201d by {by} (AcoustID, {sure} "
+                                               f"sure), but the video title doesn't name that song: is it right?",
+                                   conflict="title")
+    if not artist_ok and named:
+        return musicdb.MatchResult("doubt", c, f"The audio matches \u201c{c.title}\u201d by {by} (AcoustID, {sure} "
+                                               f"sure), but the video names {named[0]}: a cover or a mislabeled "
+                                               "recording?", conflict="artist")
+    return musicdb.MatchResult("matched", c, f"identified by its sound (AcoustID, {sure} sure)")
 
 
-def check_track(session: Session, track: Track, cfg: Config) -> str:
-    """Returns the new db_status."""
+def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _retry: bool = False) -> str:
+    """Returns the new db_status. accept: the id of a doubtful entry you chose to use anyway ("Use this entry")."""
     src = preferred_source(session, track)
     yt_duration = src.duration if src else None
     title_names, artist_names, queries = _search_queries(session, track)
@@ -178,13 +330,52 @@ def check_track(session: Session, track: Track, cfg: Config) -> str:
     doubt: musicdb.MatchResult | None = None
     failures = attempts = 0
     via_text = False
-    fp = _fingerprint_match(session, track, cfg, rejected)
+    how = ""  # fingerprint | name | swapped | text | description | anime
+
+    def chosen(r: musicdb.MatchResult) -> musicdb.MatchResult:
+        """The doubtful entry you chose is a match."""
+        if accept and r.status == "doubt" and r.candidate is not None and r.candidate.id == accept:
+            return musicdb.MatchResult("matched", r.candidate, f"Your choice (the check had doubts: {r.note})")
+        return r
+
+    def keep_doubt(r: musicdb.MatchResult) -> None:
+        """The first doubt is kept, but one whose names fit the video (only the length / version is unsure) is
+        a better guess than one the video contradicts."""
+        nonlocal doubt
+        if r.status == "doubt" and (doubt is None or (doubt.conflict and not r.conflict)):
+            doubt = r
+
+    fp = _fingerprint_match(session, track, cfg, rejected, src)
+    if fp is not None:
+        fp = chosen(fp)
     fp_note = fp.note if fp is not None and fp.status == "error" else ""
+    blocked: musicdb.DbCandidate | None = None
     if fp is not None:
         if fp.status == "matched":
-            result, via_text = fp, True  # the audio itself identified the song: take the database's names
+            result, via_text, how = fp, True, "fingerprint"  # the audio itself identified the song: take the database's names
         elif fp.status == "doubt":
             doubt = fp
+            if fp.conflict:
+                # The audio is "KICK BACK" by Lunywoo (a cover) / "Episode X", but the video says otherwise. The
+                # song's current names may have come from that wrong recording: never confirm it by name, and
+                # search with what the video itself says.
+                blocked, via_text = fp.candidate, True
+                ref_titles, ref_artists, _text = _reference_names(session, track, src)
+                title_names = [*dict.fromkeys([*ref_titles, *title_names])]
+                artist_names = [*dict.fromkeys([*ref_artists, *artist_names])]
+                if ref_titles:
+                    queries = [(prov, ref_titles[0], ref_artists[0] if ref_artists else "")
+                               for prov in musicdb.PROVIDERS] + queries
+
+    def allowed(c: musicdb.DbCandidate) -> bool:
+        """Not an entry you marked as wrong, nor the recording the audio fingerprint disputes."""
+        if c.id in rejected:
+            return False
+        if blocked is None:
+            return True
+        return not (romaji.same_name(_base_title(c.title), _base_title(blocked.title), 88)
+                    and any(romaji.same_name(a, b, 85) for a in c.artists for b in blocked.artists))
+
     for provider, q_title, q_artist in (queries if not (result and result.status == "matched") else []):
         attempts += 1
         try:
@@ -192,21 +383,66 @@ def check_track(session: Session, track: Track, cfg: Config) -> str:
         except Exception:  # noqa: BLE001 - outage: try the next database
             failures += 1
             continue
-        candidates = [c for c in candidates if c.id not in rejected]  # entries you marked as wrong
-        r = musicdb.best_match(title_names, artist_names, track.variant, yt_duration, candidates)
+        pool = [c for c in candidates if allowed(c)]
+        for _ in range(len(pool) + 1):
+            r = chosen(entry_fits(session, track, src, musicdb.best_match(title_names, artist_names, track.variant,
+                                                                          yt_duration, pool), "name"))
+            if r.status != "doubt" or r.conflict != "names" or r.candidate not in pool:
+                break
+            keep_doubt(r)  # the best entry doesn't fit the video: maybe the next one does (same title, other artist)
+            pool = [c for c in pool if c != r.candidate]
         if r.status == "matched":
-            result = r
+            result, how = r, "name"
             break
-        if r.status == "doubt" and doubt is None:
-            doubt = r
-        elif r.status == "not_found" and result is None:
+        keep_doubt(r)
+        if r.status == "not_found" and result is None:
             result = r  # keep the most informative "not found" note
+
+    if not (result and result.status == "matched") and track.title and track.artist \
+            and not track.is_locked("title") and not track.is_locked("artist") and musicdb.PROVIDERS:
+        # 「Friend Shitai - Gakuen Seikatsubu」: maybe title and artist are the other way round
+        swapped_titles = [n for a in split_artists(track.artist) for n in aliases.names(session, "title", a)]
+        swapped_artists = [n for n in aliases.names(session, "artist", track.title)]
+        provider = musicdb.PROVIDERS[0]
+        attempts += 1
+        try:
+            candidates = [c for c in provider(split_artists(track.artist)[0], track.title) if allowed(c)]
+        except Exception:  # noqa: BLE001
+            failures += 1
+            candidates = []
+        r = chosen(entry_fits(session, track, src, musicdb.best_match(swapped_titles, swapped_artists, track.variant,
+                                                                      yt_duration, candidates), "swapped"))
+        if r.status == "matched":
+            r.note = r.note or "found with title and artist swapped"
+            result, via_text, how = r, True, "swapped"
+        else:
+            keep_doubt(r)
+
+    if not (result and result.status == "matched") and track.artist and aliases.is_latin(track.title) \
+            and musicdb.musicbrainz_search in musicdb.PROVIDERS:
+        # 'Chiki Chiki Bang Bang' by QUEENDOM is only 'チキチキバンバン' in MusicBrainz: the artist's recordings whose
+        # title reads like ours
+        attempts += 1
+        try:
+            own = [c for c in musicdb.musicbrainz_artist_recordings(split_artists(track.artist)[0]) if allowed(c)]
+        except Exception:  # noqa: BLE001
+            failures += 1
+            own = []
+        alike = [c for c in own if romaji.has_japanese(c.title)
+                 and any(romaji.same_name(_base_title(c.title), t, 80) for t in title_names)]
+        if alike:
+            r = chosen(entry_fits(session, track, src, musicdb.best_match(
+                [*title_names, *(c.title for c in alike)], artist_names, track.variant, yt_duration, alike), "name"))
+            if r.status == "matched":
+                result, how = r, "name"
+            else:
+                keep_doubt(r)
 
     if not (result and result.status == "matched") and src and src.title:
         # Fallback: search with the original YouTube title and accept only entries whose title AND artist
         # both appear in it. Works even when the title was parsed wrong (swapped title/artist, clutter).
         text = f"{src.title} {src.uploader}"
-        queries = musicdb.free_text_queries(src.title)
+        queries = musicdb.free_text_queries(src.title, series=track.series)
         # MusicBrainz needs field searches, not free text. The first provider (Deezer, fast) tries every
         # reading; the others (iTunes allows ~20 searches a minute) only the best two.
         text_providers = [p for p in musicdb.PROVIDERS if p is not musicdb.musicbrainz_search]
@@ -220,17 +456,17 @@ def check_track(session: Session, track: Track, cfg: Config) -> str:
             for q in queries[:n]:
                 attempts += 1
                 try:
-                    candidates = [c for c in provider(q, "") if c.id not in rejected and c.id not in seen]
+                    candidates = [c for c in provider(q, "") if allowed(c) and c.id not in seen]
                 except Exception:  # noqa: BLE001
                     failures += 1
                     break
                 seen.update(c.id for c in candidates)
-                r = musicdb.match_in_text(text, track.variant, yt_duration, candidates)
+                r = chosen(entry_fits(session, track, src, musicdb.match_in_text(text, track.variant, yt_duration,
+                                                                                 candidates), "text"))
                 if r.status == "matched":
-                    result, via_text = r, True
+                    result, via_text, how = r, True, "text"
                     break
-                if r.status == "doubt" and doubt is None:
-                    doubt = r
+                keep_doubt(r)
 
     if not (result and result.status == "matched") and src is not None and cfg.use_descriptions:
         for hint_title, hint_artist in musicdb.description_hints(_description(session, src, cfg)):
@@ -239,70 +475,47 @@ def check_track(session: Session, track: Track, cfg: Config) -> str:
                 attempts += 1
                 try:
                     candidates = [c for c in provider(hint_title, hint_artists[0] if hint_artists else "")
-                                  if c.id not in rejected]
+                                  if allowed(c)]
                 except Exception:  # noqa: BLE001
                     failures += 1
                     continue
-                r = musicdb.best_match([hint_title], hint_artists, track.variant, yt_duration, candidates)
+                r = chosen(entry_fits(session, track, src, musicdb.best_match(
+                    [hint_title], hint_artists, track.variant, yt_duration, candidates), "description"))
                 if r.status == "matched":
-                    r.note = "found via the video description"
-                    result, via_text = r, True
+                    r.note = r.note or "found via the video description"
+                    result, via_text, how = r, True, "description"
                     break
-                if r.status == "doubt" and doubt is None:
-                    doubt = r
+                keep_doubt(r)
             if result and result.status == "matched":
                 break
 
     track.db_checked_at = utcnow()
     track.db_dirty = False
     if result and result.status == "matched":
-        c = result.candidate
-        parts = split_artists(track.artist)
-        track.db_status, track.db_source, track.db_id, track.db_url = "matched", c.provider, c.id, c.url
-        track.db_note = result.note
-        track.db_cover_url = c.cover_url
+        track.db_status = "matched"
         track.needs_review = False  # a database confirmed it: nothing to review
-        if via_text:
-            parts = []  # the parsed name was unreliable (that's why the normal search failed)
-        else:
-            _learn_aliases(session, track, c, parts)
-        # Artist list from the database (romaji kept); locked fields are never touched.
-        artist, _ = finalize(join_artists(_localized_artists(session, parts, c.artists, track.id)), track.title,
-                             track.variant)
-        if artist and artist != track.artist:
-            set_field(session, track, "artist", artist, origin="database")
-        # Title: an unlocked title is only a guess / search hint, so the database's title replaces it even when it is
-        # spelled quite differently. Cleaned like everything else: version info and producer credits are dropped,
-        # "feat. X" moves to the artists. Romaji first: a Latin title is not replaced by a Japanese-script one
-        # (that one is remembered as an alternative name instead).
-        db_featured, db_title = finalize("", clean_db_title(c.title), track.variant)
-        if db_title and db_title != track.title and not track.is_locked("title"):
-            if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
-                aliases.add(session, "title", db_title, [track.title], c.provider)
-                set_field(session, track, "title", db_title, origin="database")
-            else:
-                aliases.add(session, "title", track.title, [db_title], c.provider)
-        if db_featured:
-            set_field(session, track, "artist", join_artists([*split_artists(track.artist),
-                                                               *split_artists(db_featured)]), origin="database")
-        if not track.year and c.year:
-            set_field(session, track, "year", c.year, origin="database")
-        if track.cover_source not in ("manual", "none") and c.cover_url:
-            apply_cover(track, [c.cover_url], "database")
-        track.db_dirty = False  # our own database fills don't count as "changed since the check"
+        _apply_entry(session, track, cfg, src, result, via_text)
+        judge_data(session, track, src, how)
         session.add(track)
         return track.db_status
 
     # Not matched: the song is only approved if you approved it yourself.
     track.needs_review = not track.user_approved
+    guessed = False
     if doubt:
         c = doubt.candidate
+        if not doubt.conflict:
+            # Only the length / version is unsure, the names fit the video: the entry is the best guess, filled in
+            # for you to approve, correct or reject (the Data step stays orange).
+            _apply_entry(session, track, cfg, src, musicdb.MatchResult("doubt", c, doubt.note), True, cover=False)
+            guessed = True
         track.db_status, track.db_source, track.db_id, track.db_url = "doubt", c.provider, c.id, c.url
         track.db_note, track.db_cover_url = doubt.note, ""
     elif track.name_source in ANIME_SONG_SOURCES and failures < attempts:
         # Song title + artist came from an anime theme database, but no music database has it.
         track.db_status, track.db_source, track.db_id, track.db_url = "matched", track.name_source, "", ""
         track.db_note = "Found in an anime theme database (length not verified: check the variant yourself)"
+        how = "anime"
         track.needs_review = False
         if track.name_source in (track.db_rejected or []):
             track.db_status, track.db_source = "not_found", ""
@@ -316,8 +529,233 @@ def check_track(session: Session, track: Track, cfg: Config) -> str:
         track.db_note = (result.note if result else "") or "no matching entry"
     if fp_note:  # say why the audio fingerprint didn't decide it
         track.db_note = f"{track.db_note} · {fp_note}" if track.db_note else fp_note
+    if track.db_status != "unavailable":
+        dirty = track.db_dirty
+        if not guessed:
+            # series / Info can be cleaned even without a match
+            changed = anime_info.enrich_anime(session, track, cfg, src)
+            if not _retry and {"title", "artist"} <= set(changed):
+                # the anime database had title and artist the other way round: search the music databases again
+                return check_track(session, track, cfg, accept, _retry=True)
+        track.db_dirty = dirty
+        judge_data(session, track, src, how, guessed=guessed)
     session.add(track)
     return track.db_status
+
+
+def _apply_entry(session: Session, track: Track, cfg: Config, src, result: musicdb.MatchResult, via_text: bool,
+                 cover: bool = True) -> None:
+    """Fill the song from a database entry: artists, title, year, cover, voices, romaji, anime (locked fields
+    are never touched). Used for a match, and for the best guess of a doubt (cover=False)."""
+    c = result.candidate
+    parts = split_artists(track.artist)
+    track.db_source, track.db_id, track.db_url = c.provider, c.id, c.url
+    track.db_note = result.note
+    track.db_cover_url = c.cover_url if cover else ""
+    video_voices = [a for a in split_artists(track.artist) if voices.is_voice(a)]
+    video_voices += [a for a in split_artists(parse_title(src.title, src.uploader).artist)
+                     if voices.is_voice(a)] if src is not None and src.title else []
+    if via_text and not any(romaji.same_name(p, a, 85) for p in parts if not voices.is_voice(p)
+                            for a in [*c.artists, *c.native_artists]):
+        # The parsed artists are only kept if the entry agrees with one of them ('Camellia feat. Nanahira' ->
+        # Camellia credited: Nanahira stays); else the parse was wrong (that's why the normal search failed).
+        parts = []
+        if result.note == "" and result.status == "matched":
+            result.note = "found by name; the audio fingerprint pointed to another recording"
+        track.db_note = result.note
+    else:
+        _learn_aliases(session, track, c, parts)
+    # Artist list from the database (romaji kept); locked fields are never touched.
+    # 'Blumenkranz feat. Paperblossom - EDM [dj-Jo Remix]': a parsed "artist" named like the song is the song
+    song = romaji.fold(_base_title(clean_db_title(c.title)))
+    parts = [p for p in parts if romaji.fold(p) != song or any(romaji.fold(a) == song for a in c.artists)]
+    db_artists = merge_ampersand_groups(_localized_artists(session, parts, c.artists, track.id))
+    # Remixes: the database's credit as it is (rule N7), no remixer added back from the title
+    artist, _ = finalize(join_artists(db_artists), track.title, "original")
+    if artist and artist != track.artist:
+        set_field(session, track, "artist", artist, origin="database")
+    # Title: an unlocked title is only a guess / search hint, so the database's title replaces it even when it is
+    # spelled quite differently. Cleaned like everything else: version info and producer credits are dropped,
+    # "feat. X" moves to the artists. Romaji first: a Latin title is not replaced by a Japanese-script one
+    # (that one is remembered as an alternative name instead).
+    db_featured, db_title = finalize("", clean_db_title(c.title), track.variant)
+    if db_title and db_title != track.title and not track.is_locked("title"):
+        if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
+            aliases.add(session, "title", db_title, [track.title], c.provider)
+            set_field(session, track, "title", db_title, origin="database")
+        else:
+            aliases.add(session, "title", track.title, [db_title], c.provider)
+    if db_featured:
+        set_field(session, track, "artist", join_artists(merge_ampersand_groups(
+            [*split_artists(track.artist), *split_artists(db_featured)])), origin="database")
+    if not track.year and c.year:
+        set_field(session, track, "year", c.year, origin="database")
+    if cover and track.cover_source not in ("manual", "none") and c.cover_url:
+        apply_cover(track, [c.cover_url], "database")
+    _credit_people_and_voices(session, track, src, video_voices)
+    anime_info.romanize(session, track, src, c)
+    anime_info.enrich_anime(session, track, cfg, src, c)
+    _drop_series_artists(session, track, c)
+    _same_person_names(session, track)
+    track.db_dirty = False  # our own database fills don't count as "changed since the check"
+
+
+# ---------------- how far the text data can be trusted (the "Data" step) ----------------
+
+def _video_names(src) -> tuple[str, str, list[str], str, str]:
+    """(video title + channel, parsed title or '' if the video names no song, parsed artists without voices,
+    parsed series, channel)."""
+    if src is None or not src.title:
+        return "", "", [], "", ""
+    p = parse_title(src.title, src.uploader)
+    artists = [a for a in split_artists(p.artist) if a and not voices.is_voice(a)
+               and not (p.series and romaji.same_name(a, p.series, 90))]
+    return (f"{src.title} {src.uploader or ''}", p.title if p.title_found else "", artists,
+            clean_series_name(p.series) or p.series, src.uploader or "")
+
+
+def data_conflicts(session: Session, track: Track, src, how: str = "", title: str | None = None,
+                   artists: list[str] | None = None) -> list[str]:
+    """What the video contradicts (rule M2: a match must fit the video). Empty list = everything fits.
+
+    Without title/artists: the song's own title / artist / series are judged; fields you locked or gave as a hint
+    are yours and not judged. With title/artists: a database entry's names are judged before it is accepted; your
+    hints and locked names then count as what the video says (hint "lisa" fits "LiSA")."""
+    text, v_title, v_artists, v_series, channel = _video_names(src)
+    if not text:
+        return []
+    if how == "description" and src is not None:  # found through the description: it's what the video says
+        text = f"{text} {src.description or ''}"
+        v_title = ""
+    entry = title is not None
+    trusted = lambda f: track.is_locked(f) or track.is_hinted(f)  # noqa: E731
+    out: list[str] = []
+
+    ref_titles = [v_title] if v_title else []
+    if entry and trusted("title"):
+        ref_titles.append(track.title)
+    check_title = title if entry else ("" if trusted("title") else track.title)
+    if check_title and ref_titles:
+        names = [check_title, *aliases.names(session, "title", check_title)]
+        if not any(romaji.same_name(_base_title(n), r, 85) or romaji.same_name(n, r, 85)
+                   for n in names for r in ref_titles) \
+                and not any(romaji.contained(_base_title(n), text) for n in names):
+            out.append(f"the video title doesn't name \u201c{check_title}\u201d")
+
+    series_names = aliases.names(session, "series", track.series) if track.series else []
+    series_fits = bool(v_series) and any(
+        romaji.same_name(n, v_series, 80) or romaji.contained(n, text) or romaji.contained(v_series, n)
+        for n in series_names)
+
+    # The anime's own channel ('MONOGATARI Series - Topic') is not an artist of the song
+    series_folds = [romaji.fold(n) for n in [*series_names, v_series] if n]
+    ref_artists = [a for a in v_artists if not (
+        len(core := romaji.fold(_SERIES_WORDS.sub(" ", a))) >= 4 and any(core in n for n in series_folds))]
+    if entry and trusted("artist"):
+        ref_artists += [a for a in split_artists(track.artist) if not voices.is_voice(a)]
+    check = artists if entry else ([] if trusted("artist") else split_artists(track.artist))
+    parts = [a for a in check if not voices.is_voice(a)]
+    if parts:
+        names = [n for a in parts for n in aliases.names(session, "artist", a)]
+        in_video = any(romaji.contained(n, text) for n in names if len(romaji.fold(n)) >= 3) \
+            or any(romaji.same_name(n, a, 85) for n in names for a in ref_artists) \
+            or bool(channel and any(romaji.similarity(n, channel) >= 75 for n in names))
+        if ref_artists and not in_video:
+            out.append(f"the video names {', '.join(ref_artists)}, not {', '.join(parts)}")
+        elif not ref_artists and not in_video and how not in ("fingerprint", "anime") and not series_fits:
+            # 'Bad Apple!!', 'Petals': a title alone (hundreds of covers share it). Title + anime is specific
+            # enough ('Steins;Gate Opening - Hacking to the Gate'). (Rule M3)
+            out.append(f"the video names no artist: {', '.join(parts)} was found by the title alone")
+
+    if not entry and v_series and track.series and not trusted("series") and not series_fits:
+        out.append(f"the video names the series {v_series}, not {track.series}")
+    return out
+
+
+def entry_fits(session: Session, track: Track, src, r: musicdb.MatchResult, how: str) -> musicdb.MatchResult:
+    """Rule M2 for name matches: an entry whose title or artist the video contradicts is only a doubt."""
+    if r.status != "matched" or r.candidate is None:
+        return r
+    c = r.candidate
+    problems = data_conflicts(session, track, src, how, title=clean_db_title(c.title),
+                              artists=[*c.artists, *c.native_artists])
+    if not problems:
+        problems = _anime_connection(session, track, src, c)
+    if not problems:
+        return r
+    by = ", ".join(c.artists) or c.artist
+    return musicdb.MatchResult("doubt", c, f"Found \u201c{c.title}\u201d by {by}, but {problems[0]}: is it right?",
+                               conflict="names")
+
+
+def _series_song(title: str, artists: list[str], series: str):
+    from music_organizer.metadata import anime  # noqa: PLC0415
+    return anime.find_song([title], artists, series)
+
+
+SERIES_SONG = _series_song  # tests replace this (no network)
+
+
+def _anime_connection(session: Session, track: Track, src, c: musicdb.DbCandidate) -> list[str]:
+    """Rule M3 with an anime: when the video names the anime but no artist ('Parasyte _ Next to you'), an entry
+    found by its title must be connected to that anime: its album names it, or the anime song database lists the
+    song for it. ('Next To You' by Ben L'oncle Soul is another song of the same name.)"""
+    text, _v_title, v_artists, v_series, channel = _video_names(src)
+    if not v_series or v_artists or track.is_locked("artist") or track.is_hinted("artist"):
+        return []
+    names = [n for a in [*c.artists, *c.native_artists] for n in aliases.names(session, "artist", a)]
+    if any(romaji.contained(n, text) for n in names if len(romaji.fold(n)) >= 3) \
+            or (channel and any(romaji.similarity(n, channel) >= 75 for n in names)):
+        return []  # the video does name the artist (channel / title)
+    series_names = [v_series, *(aliases.names(session, "series", track.series) if track.series else [])]
+    album_series = anime_info.soundtrack_series(c.album) if c.album else ""  # 'Kiseijuu ... Original Soundtrack'
+    if c.album and any(romaji.contained(n, c.album) or (album_series and romaji.same_name(album_series, n, 80))
+                       for n in series_names if len(romaji.fold(n)) >= 4):
+        return []
+    try:
+        found = SERIES_SONG(clean_db_title(c.title), list(c.artists), v_series)
+    except Exception:  # noqa: BLE001
+        found = None
+    if found is not None and any(romaji.same_name(a, n, 85) for group in found.artist_names for n in group
+                                 for a in c.artists):
+        return []
+    return [f"nothing connects it to {v_series} (the video names no artist)"]
+
+
+def unreadable_names(track: Track) -> list[str]:
+    """Names written only in Japanese script (no Latin letters): you can't read them, so they need a look.
+    Mixed names ('deadman 死人') are fine; so are names you locked or gave as a hint."""
+    out = []
+    for f, label in (("title", "title"), ("artist", "artist"), ("series", "series")):
+        if track.is_locked(f) or track.is_hinted(f):
+            continue
+        names = split_artists(track.artist) if f == "artist" else [getattr(track, f)]
+        for n in names:
+            if n and romaji.has_japanese(n) and not re.search(r"[A-Za-z]", n):
+                out.append(f"the {label} “{n}” is only in Japanese script")
+    return out
+
+
+def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool = False) -> None:
+    """Set data_status / data_note after a database check. An approval stays only while the judgement is the same.
+    guessed: the names were filled from a doubtful entry (best guess): orange until you approve or correct them."""
+    old = (track.data_status, track.data_note)
+    if guessed:
+        track.data_status = "conflict"
+        track.data_note = (f"Best guess from an unsure {track.db_source or 'database'} entry: use the entry, "
+                           "correct the names, or mark it as not in the database")
+    elif track.db_status == "matched":
+        conflicts = data_conflicts(session, track, src, how) + unreadable_names(track)
+        track.data_status = "conflict" if conflicts else "confident"
+        track.data_note = "; ".join(conflicts).capitalize() if conflicts else \
+            f"Found in {track.db_source or 'a database'} and it fits the video"
+    elif track.db_status == "unavailable":
+        return
+    else:
+        track.data_status, track.data_note = "unverified", "No database confirmed these names"
+    if (track.data_status, track.data_note) != old:
+        track.data_approved = False
+    session.add(track)
 
 
 def apply_cover(track: Track, urls: list[str], source: str) -> bool:
@@ -356,7 +794,12 @@ def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
 
 # ---------------- manual decisions (pipeline menus) ----------------
 
-def approve(track: Track) -> None:
+def approve(track: Track, session: Session | None = None) -> None:
+    """"DB approved (no entry needed)": no database entry is needed, the names are right. A database entry the
+    song still has (matched, doubtful or outdated) is discarded first, exactly like "Not in DB"."""
+    if session is not None and (track.db_id or track.db_status in ("matched", "doubt")):
+        mark_not_found(session, track)
+        track.db_note = "No database entry needed (approved by you)"
     track.user_approved = True
     track.needs_review = False
 
@@ -375,6 +818,7 @@ def mark_not_found(session: Session, track: Track) -> None:
     track.db_note = "Marked as not found by you"
     track.db_checked_at, track.db_dirty = utcnow(), False
     track.user_approved, track.needs_review = False, True
+    track.data_status, track.data_note, track.data_approved = "unverified", "No database confirmed these names", False
     if track.cover_source == "database":
         redetect_cover(session, track)  # the cover belonged to the wrong entry
     session.add(track)
@@ -395,3 +839,83 @@ def remove_cover(session: Session, track: Track) -> None:
     track.cover_source = "none"
     track.updated_at = utcnow()
     session.add(track)
+
+
+_LABELS = re.compile(r"\b(?:records?|music|entertainment|label|anime|crunchyroll|aniplex|sony|universal|avex|"
+                     r"lantis|toho|warner|kadokawa|bandai|pony\s*canyon|flying\s*dog|nbcuniversal|funimation|"
+                     r"vevo|channel|tv|official\s+ost|soundtracks?|lyrics?|nightcore|reupload|archive|series)\b", re.I)
+
+
+def channel_artist(channel: str) -> str:
+    """Rule N2/M3: the uploading channel counts as an artist only when it can be confirmed to be one: a YouTube
+    Music "X - Topic" channel, or an artist a music database knows (Deezer, exact name, real following).
+    'ななひら / Nanahira' -> 'Nanahira'; 'UNIVERSAL MUSIC JAPAN' -> ''."""
+    name = re.sub(r"\s*-\s*topic$", "", channel or "", flags=re.I).strip()
+    topic = name != (channel or "").strip()
+    name = re.sub(r"\s*(?:official(?:\s+(?:channel|youtube))?|公式(?:チャンネル)?|オフィシャル)\s*$", "", name, flags=re.I)
+    if not name or _LABELS.search(name):
+        return ""
+    if topic:
+        return name
+    for piece in sorted({p.strip() for p in re.split(r"\s*[/／|｜]\s*", name) if p.strip()},
+                        key=lambda p: (not aliases.is_latin(p), len(p))):
+        try:
+            if musicdb.deezer_artist_known(piece):
+                return piece
+        except Exception:  # noqa: BLE001 - unreachable / limit: not confirmed
+            return ""
+    return ""
+
+
+def _credit_people_and_voices(session: Session, track: Track, src, video_voices: list[str]) -> None:
+    """After a match: voices the video names are credited after the people (rule N1); a song credited only to a
+    voice gets the channel as its producer (rule M4: '【GUMI】 GAME OVER' by channel 混乱P); a confirmed artist
+    channel is credited too (rule N2: 'ななひら / Nanahira' uploading Camellia's 'Petals')."""
+    if track.is_locked("artist"):
+        return
+    current = split_artists(track.artist)
+    artists = voices.credit([*current, *video_voices])
+    channel = (src.uploader or "") if src is not None else ""
+    if channel and track.variant != "cover":
+        known = [n for a in artists for n in [a, *aliases.names(session, "artist", a)]]
+        if not any(romaji.same_name(n, channel, 85) or romaji.contained(n, channel) for n in known):
+            confirmed = channel_artist(channel)
+            if confirmed and not any(romaji.same_name(n, confirmed, 85) for n in known):
+                artists = voices.credit([*artists, confirmed])
+            elif not confirmed and all(voices.is_voice(a) for a in artists) and artists:
+                artists = voices.credit([re.sub(r"\s*-\s*topic$", "", channel, flags=re.I), *artists])
+    value = join_artists(artists)
+    if value and value != track.artist:
+        set_field(session, track, "artist", value, origin="database")
+
+
+_SERIES_WORDS = re.compile(r"\b(?:series|anime|official|channel|project|tv)\b", re.IGNORECASE)
+
+
+def _drop_series_artists(session: Session, track: Track, c: musicdb.DbCandidate) -> None:
+    """An artist the database doesn't credit that is really the anime ('MONOGATARI Series' for a Koyomimonogatari
+    song, parsed from the video title or channel) is dropped."""
+    if track.is_locked("artist") or track.is_hinted("artist") or not track.series:
+        return
+    series_names = [romaji.fold(n) for n in aliases.names(session, "series", track.series)]
+    credited = [*c.artists, *c.native_artists]
+    keep = []
+    for a in split_artists(track.artist):
+        core = romaji.fold(_SERIES_WORDS.sub(" ", a))
+        is_series = len(core) >= 4 and any(core in n for n in series_names)
+        if is_series and not any(romaji.same_name(a, x, 85) for x in credited):
+            continue
+        keep.append(a)
+    if keep and keep != split_artists(track.artist):
+        set_field(session, track, "artist", join_artists(keep), origin="database")
+
+
+def judge_unjudged(session: Session) -> int:
+    """Songs checked before the Data step existed get judged, offline, from what was saved; green ones are judged
+    again at each start (the rules may have become stricter). Orange ones keep their judgement (and approval)."""
+    n = 0
+    for t in session.exec(select(Track).where(Track.data_status.in_(["", "confident"]), Track.db_status != "")):
+        how = "fingerprint" if "AcoustID" in (t.db_note or "") else "anime" if t.db_source in ANIME_SONG_SOURCES else ""
+        judge_data(session, t, preferred_source(session, t), how)
+        n += 1
+    return n

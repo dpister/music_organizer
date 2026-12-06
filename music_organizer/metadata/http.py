@@ -41,6 +41,7 @@ LIMITS: dict[str, Limit] = {
     "jikan": Limit(0.5, 55, 5000, "Jikan: 3 / second, 60 / minute"),
     "anilist": Limit(2.1, 28, 5000, "AniList: 90 / minute (30 while degraded)"),
     "ann": Limit(1.0, 50, 2000, "Anime News Network: ours (1 / second)"),
+    "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
 }
@@ -162,6 +163,11 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
         return _fetch(url, provider, min_interval, data, accept, content_type)
     except LimitReached:
         raise
+    except urllib.error.HTTPError as e:
+        # 404 / 400 are answers ("no such entry"), not an outage: the provider stays usable
+        if breaker and (e.code >= 500 or e.code == 429):
+            _down_until[provider] = time.monotonic() + DOWN_PAUSE
+        raise
     except Exception:
         if breaker:
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
@@ -173,19 +179,27 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
     headers = {"User-Agent": UA, "Accept": accept}
     if data is not None:
         headers["Content-Type"] = content_type
-    for attempt in range(3):
+    for attempt in range(4):
         acquire(provider, min_interval)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers),
                                         timeout=TIMEOUT) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
-            # 429 = too many requests; MusicBrainz answers 503 when you go too fast.
-            if e.code in (429, 503) and attempt < 2:
-                time.sleep(1.5 * (attempt + 1))
+            # 429 = too many requests; MusicBrainz answers 503 when you go too fast. Wait as long as the service
+            # asks (AniList: Retry-After ~60 s) instead of giving up on it for minutes.
+            if e.code in (429, 503) and attempt < 3:
+                time.sleep(_retry_after(e, 1.5 * (attempt + 1)))
                 continue
             raise
     raise RuntimeError("unreachable")
+
+
+def _retry_after(e: urllib.error.HTTPError, default: float) -> float:
+    try:
+        return min(65.0, max(default, float(e.headers.get("Retry-After") or 0)))
+    except (TypeError, ValueError, AttributeError):
+        return default
 
 
 def reset() -> None:

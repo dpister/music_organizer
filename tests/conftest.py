@@ -33,3 +33,14 @@ def env(tmp_path, monkeypatch):
 def session(env):
     with Session(db_session.get_engine()) as s:
         yield s
+
+
+@pytest.fixture(autouse=True)
+def _no_artist_lookups(monkeypatch):
+    """Channel-as-artist confirmation asks Deezer: never in tests (a test can patch it back)."""
+    from music_organizer.metadata import musicdb
+    monkeypatch.setattr(musicdb, "deezer_artist_known", lambda name, min_fans=1000: False)
+    from music_organizer.services import anime_info
+    monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [])
+    from music_organizer.services import matching
+    monkeypatch.setattr(matching, "SERIES_SONG", lambda *a: None)

@@ -11,6 +11,7 @@ import re
 import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 from rapidfuzz import fuzz
 
@@ -32,6 +33,8 @@ class DbCandidate:
     cover_url: str = ""
     artists: list[str] = field(default_factory=list)  # separate artist names (Latin where the database has one)
     native_artists: list[str] = field(default_factory=list)  # same artists in original script, if different
+    artist_ids: list[str] = field(default_factory=list)  # MusicBrainz artist ids, where known
+    popularity: int = 0  # AcoustID: how many uploads confirmed this recording
 
     def __post_init__(self):
         if not self.artists and self.artist:
@@ -43,6 +46,8 @@ class MatchResult:
     status: str  # matched | doubt | not_found
     candidate: DbCandidate | None = None
     note: str = ""
+    # Audio fingerprint only: the recording disagrees with what the video says ("title" / "artist")
+    conflict: str = ""
 
 
 # ---------------- providers ----------------
@@ -60,6 +65,16 @@ def deezer_search(title: str, artist: str) -> list[DbCandidate]:
             cover_url=album.get("cover_xl") or album.get("cover_big") or "",
         ))
     return out
+
+
+@lru_cache(maxsize=512)
+def deezer_artist_known(name: str, min_fans: int = 1000) -> bool:
+    """Is `name` an artist Deezer knows (exact name, at least `min_fans` fans)? Confirms a channel is an artist."""
+    data = get_json("https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 5}),
+                    "deezer", 0.15)
+    key = _norm(name)
+    return any(_norm(a.get("name") or "") == key and int(a.get("nb_fan") or 0) >= min_fans
+               for a in data.get("data") or [])
 
 
 def _lucene(s: str) -> str:
@@ -81,9 +96,54 @@ def _latin(s: str) -> bool:
     return bool(letters) and all(ord(c) < 0x250 for c in letters)
 
 
-def musicbrainz_search(title: str, artist: str) -> list[DbCandidate]:
-    query = f'recording:"{_lucene(title)}"' + (f' AND artist:"{_lucene(artist)}"' if artist else "")
-    url = "https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode({"query": query, "fmt": "json", "limit": 10})
+def _latin_from_mb_artist(a: dict) -> str:
+    """Romaji / English name of a MusicBrainz artist: a Latin alias (ja-Latn or English locale first), else the
+    romanized sort name ('Kitou, Akari' -> 'Akari Kitou')."""
+    if _latin(a.get("name", "")):
+        return a["name"]
+    # A legal name is only used when it's also the name the artist goes by: it reads like the artist's own name
+    # ('澤野弘之' -> 'Hiroyuki Sawano'), not a different one ('deadman 死人' is not 'Noah Ryan Murphy').
+    from music_organizer.metadata import romaji  # noqa: PLC0415
+    native = a.get("name", "")
+    aliases = [x for x in a.get("aliases") or [] if _latin(x.get("name", "")) and x.get("type") != "Search hint"
+               and (x.get("type") != "Legal name" or romaji.same_name(x["name"], native, 80))]
+    aliases.sort(key=lambda x: (x.get("locale") not in ("ja-Latn", "en"), not x.get("primary"),
+                                x.get("type") != "Artist name"))
+    if aliases:
+        return aliases[0]["name"]
+    return _mb_latin_name({"name": a.get("name", ""), "artist": a})
+
+
+@lru_cache(maxsize=1024)
+def musicbrainz_artist_latin(name: str, artist_id: str = "") -> str:
+    """Latin spelling of a Japanese-script artist name from MusicBrainz ('稲葉曇' -> 'Inabakumori'), or ''.
+    By id when known (exact), else an artist search that must find this very name."""
+    if artist_id:
+        a = get_json(f"https://musicbrainz.org/ws/2/artist/{urllib.parse.quote(artist_id)}?inc=aliases&fmt=json",
+                     "musicbrainz", 1.1)
+        latin = _latin_from_mb_artist(a)
+        return latin if _latin(latin) else ""
+    url = "https://musicbrainz.org/ws/2/artist?" + urllib.parse.urlencode(
+        {"query": f'artist:"{_lucene(name)}"', "fmt": "json", "limit": 5})
+    for a in get_json(url, "musicbrainz", 1.1).get("artists") or []:
+        names = {a.get("name", "")} | {x.get("name", "") for x in a.get("aliases") or []}
+        if name in names and int(a.get("score") or 0) >= 90:
+            latin = _latin_from_mb_artist(a)
+            return latin if _latin(latin) else ""
+    return ""
+
+
+def musicbrainz_artist_recordings(artist: str) -> list[DbCandidate]:
+    """Recordings of an artist, whatever their title ('QUEENDOM' -> 'チキチキバンバン'): for titles that are only
+    written in another script in the database."""
+    return musicbrainz_search("", artist, limit=50)
+
+
+def musicbrainz_search(title: str, artist: str, limit: int = 10) -> list[DbCandidate]:
+    parts = ([f'recording:"{_lucene(title)}"'] if title else []) + ([f'artist:"{_lucene(artist)}"'] if artist else [])
+    query = " AND ".join(parts)
+    url = "https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode({"query": query, "fmt": "json",
+                                                                             "limit": limit})
     data = get_json(url, "musicbrainz", 1.1)  # MusicBrainz allows ~1 request/second
     out = []
     for r in data.get("recordings") or []:
@@ -170,6 +230,10 @@ def length_check(variant: str, yt: float | None, db: float | None) -> tuple[bool
         return True, ""
     if variant not in ("nightcore", "sped_up") and 0.68 <= r <= 0.93:
         hint = "maybe a nightcore / sped-up version? Set the variant and check again"
+    elif variant not in ("slowed", "slowed_reverb") and yt > db and yt - db <= 75 and r < 1.25:
+        # A video a little longer than the song is nearly always an intro/outro (AMVs, lyric videos)
+        hint = (f"the video is {_fmt(yt - db)} longer, probably an intro/outro (or a slowed version?). "
+                "Once downloaded, the audio fingerprint can confirm the song")
     elif variant not in ("slowed", "slowed_reverb") and 1.07 <= r <= 1.5:
         hint = "maybe a slowed version? Set the variant and check again"
     elif r < 0.6:
@@ -214,7 +278,7 @@ def best_match(title: str | list[str], artist: str | list[str], variant: str, yt
             ascore = 0
             # No artist: need the same title (not just overlapping words) + a length within 3 seconds.
             if (max(fuzz.ratio(t, c_titles[0]) for t in titles) < 95 or not (yt_duration and c.duration)
-                    or abs(yt_duration - c.duration) > 3):
+                    or abs(yt_duration - c.duration) > 3 or len(c_titles[0].replace(" ", "")) < 6):
                 continue
         # Entry is the same version (e.g. a "Nightcore" entry for a nightcore track): lengths should be equal.
         ok, note = length_check("original" if c_variant == variant else variant, yt_duration, c.duration)
@@ -308,11 +372,19 @@ def title_pieces(raw_title: str) -> list[str]:
     return pieces
 
 
-def free_text_queries(raw_title: str, limit: int = 6) -> list[str]:
-    """Searches to try for a messy title, best first: the whole cleaned title, then every pair of pieces in both
-    orders ('artist title' / 'title artist'), then single pieces. Each result is still accepted only if its title
-    AND artist appear in the YouTube title (match_in_text), so trying more readings can't loosen the rules."""
+def free_text_queries(raw_title: str, limit: int = 6, series: str = "") -> list[str]:
+    """Searches to try for a messy title, best first: the whole cleaned title (also without the anime/game name:
+    'Dragon Ball Super Soundtrack Full Ultimate Battle Akira Kushida' -> 'Ultimate Battle Akira Kushida'), then
+    every pair of pieces in both orders ('artist title' / 'title artist'), then single pieces. Each result is still
+    accepted only if its title AND artist appear in the YouTube title (match_in_text), so trying more readings
+    can't loosen the rules."""
     queries = [free_text_query(raw_title)]
+    if series and len(series) >= 3:
+        without = re.sub(re.escape(series), " ", queries[0], flags=re.IGNORECASE)
+        without = _MARKERS.sub(" ", without)
+        without = re.sub(r"\s+", " ", without).strip()
+        if without and _norm(without) != _norm(queries[0]) and len(_norm(without)) >= 3:
+            queries.append(without)
     pieces = title_pieces(raw_title)[:4]
     for i, a in enumerate(pieces):
         for b in pieces[i + 1:]:

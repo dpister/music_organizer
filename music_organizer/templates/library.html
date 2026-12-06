@@ -17,7 +17,7 @@
 
 <div class="tabs">
   {% for key, label, count in tabs %}
-  <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count">{{ count }}</span></a>
+  <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count" data-tab="{{ key }}">{{ count }}</span></a>
   {% endfor %}
   <form class="search" method="get" action="/">
     <span class="search-icon" aria-hidden="true">🔍</span>
@@ -39,16 +39,30 @@
 {% endif %}
 
 <p class="help">
-  {% if status == 'fix' %}
-  <strong>Needs fixing:</strong> songs whose video is gone, that have no cover, or that no database knows (and you
-  haven't approved). Fix wrong names by clicking the cells, then click <strong>Recheck changed songs</strong>; the original
+  {% if status == 'data' %}
+  <strong>Data to check:</strong> songs whose names aren't confirmed yet: no database entry fits the video (another
+  title, artist or series, or no artist at all), or a name is only in Japanese script. Hover over or click the <span class="step todo">Data?</span> step to see what
+  doesn't fit. If the names are right anyway, choose <strong>Approve data</strong>; if they're wrong, fix the cells
+  or use <strong>Not in DB</strong>.
+  {% elif status == 'fix' %}
+  <strong>Needs fixing:</strong> songs whose video is gone, that have no cover, that no database knows (and you
+  haven't approved), or whose names aren't confirmed (Data to check). Fix wrong names by clicking the cells, then click <strong>Recheck changed songs</strong>; the original
   YouTube title is shown in grey under each title.
   {% else %}
   Each song goes through <span class="step ok">Video</span> → <span class="step ok">Database</span> →
-  <span class="step ok">Cover</span> → <span class="step ok">File</span>.
+  <span class="step ok">Data</span> → <span class="step ok">Cover</span> → <span class="step ok">File</span>.
+  <em>Data</em> shows how far the title, artist, series and Info can be trusted: green when a database entry
+  fits the video and every name is readable (no Japanese-only names), orange (<em>Data?</em>) otherwise.
   Orange steps still need you. Click a step for its options.
-  Click any cell to edit it. Fields saved with a 🔒 are never changed automatically.
+  Click any cell to edit it: 💡 saves a <em>hint</em> (searched with, a database may correct it), 🔒 locks it
+  (taken as true), 🗑 goes back to what the video says. Every database check starts again from the video; only
+  hints and locked fields are kept.
   {% endif %}
+  <br><strong>Tip:</strong> before a song is downloaded, it can only be checked by its name. After the download, its
+  database check also <em>listens</em> to it (audio fingerprint, AcoustID; set it up in <a href="/settings">Settings</a>).
+  That check is much more reliable: it confirms songs whose names didn't match, and it tells covers and
+  sped-up/slowed versions apart. So songs still marked <em>Not in DB</em> or <em>Unsure</em> are worth downloading
+  and checking again.
 </p>
 
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">
@@ -63,11 +77,15 @@
       <legend>Actions</legend>
       <div class="row">
         <button name="action" value="download" class="primary" title="Download the selected songs">⬇ Download</button>
-        <button name="action" value="approve" title="No database has these songs, but the names are correct">✓ DB approve</button>
+        <button name="action" value="approve" title="No database entry needed, the names are correct (a found entry is discarded)">✓ DB approve</button>
+        <button name="action" value="approve-data" title="The data is right despite the conflict (Data? step)">✓ Approve data</button>
         <button name="action" value="check" title="Search the music databases with the current names (your edits included). A match approves the name and brings the official cover.">🔎 Check database</button>
       </div>
       <div class="row">
-        <button name="action" value="reset" title="Same as 'Not in DB' on each song: forgets the found database entry (it is never matched again), removes its cover (back to the YouTube thumbnail) and sends the song back to Needs fixing">✕ Reset database entry</button>
+        <button name="action" value="reset-names" title="Every name field (title, artist, series, Info, category, variant) back to what the video says, as on import. Hints and approvals are dropped, locked fields stay. Then check the database.">↺ Reset names to the video</button>
+        <button name="action" value="accept" title="Songs with an unsure database entry (Unsure step): the entry is right, fill the songs from it and approve their data">✓ Use the found entry</button>
+        <button name="action" value="reset" title="Same as 'Not in DB' on each song: the found database entry is WRONG. It is never matched again, its cover is removed and the names go back to what the video says">✕ Wrong entry: not in DB</button>
+        <button name="action" value="forget-rejections" title="Undo 'Not in DB' / 'Wrong entry' for the selected songs: entries you marked as wrong may be found again at the next check">↶ Forget "wrong entry" marks</button>
       </div>
       <div class="row">
         {% if playlists %}
@@ -93,9 +111,11 @@
           <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off"
                  placeholder="pick a label or type…" data-apply="set:{{ f }}">
           <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
-          <span class="row nowrap">
-            <button name="action" value="set:{{ f }}" title="Save as a guess: the database may still correct it">Apply</button>
-            <button name="action" value="setlock:{{ f }}" title="Save and lock: never changed automatically">🔒</button>
+          <span class="row nowrap markbtns">
+            <button name="action" value="set:{{ f }}" title="Save as a hint (Enter): used to search the databases, which may still correct it">💡</button>
+            <button name="action" value="setlock:{{ f }}" title="Save and lock: taken as true, never changed automatically">🔒</button>
+            <button name="action" value="reset:{{ f }}" title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">🗑</button>
+            <button type="button" title="Clear this box" onclick="this.closest('.bulkline').querySelector('input').value=''">✕</button>
           </span>
         </div>
         {% endfor %}
@@ -185,6 +205,33 @@
     }
   }, true);
   document.body.addEventListener('htmx:afterSwap', e => { if (e.target.id === 'track-rows' || e.detail.target.id === 'track-rows') updateBar(); });
+
+  // Live tabs: counts update while checks/downloads run, and songs move in/out of the current tab
+  // (e.g. leave "Needs fixing" once a database confirmed them). Not while you're editing or choosing.
+  const shownIds = () => [...document.querySelectorAll('#track-rows tr[id^="track-"]')].map(tr => +tr.id.slice(6));
+  const busy = () => document.querySelector('details.menu[open], #track-rows td.editing')
+    || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#track-rows'));
+  let refreshing = false;
+  async function syncLibrary() {
+    if (document.hidden || refreshing) return;
+    let state;
+    try { state = await (await fetch('/library-state' + location.search)).json(); } catch { return; }
+    for (const [key, n] of Object.entries(state.counts)) {
+      const el = document.querySelector(`.count[data-tab="${key}"]`);
+      if (el && el.textContent !== String(n)) el.textContent = n;
+    }
+    const shown = shownIds(), want = state.ids;
+    const same = shown.length === want.length && want.every(id => shown.includes(id));
+    if (same || busy()) return;
+    refreshing = true;
+    const checked = new Set(sels().filter(c => c.checked).map(c => c.value));
+    try {
+      await htmx.ajax('GET', location.pathname + location.search, {target: '#track-rows', select: '#track-rows', swap: 'outerHTML'});
+      sels().forEach(c => { if (checked.has(c.value)) c.checked = true; });
+      updateBar();
+    } finally { refreshing = false; }
+  }
+  setInterval(syncLibrary, 3000);
   addEventListener('resize', () => closeMenus());
 </script>
 {% endblock %}

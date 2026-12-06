@@ -231,7 +231,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
     session.commit()
     with TestClient(app_module.app) as client:
         html = client.get("/").text
-        assert "Re-detect names" not in html and "Reset database entry" in html
+        assert "Re-detect names" not in html and "Wrong entry: not in DB" in html
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
     session.expire_all()
     t = session.get(Track, track.id)
@@ -318,4 +318,124 @@ def test_parser_refresh_only_touches_parser_owned_fields(env, session):
     session.commit()
     assert "artist" not in parser_owned_fields(session, t.id)
     redetect_track(session, t, env)
-    assert (t.title, t.series, t.artist) == ("U & Cloud", "Ao no Exorcist", "Hiroyuki Sawano")
+    assert (t.title, t.series, t.artist) == ("U & Cloud", "Ao No Exorcist", "Hiroyuki Sawano")
+
+
+def test_data_conflicts_judge_a_match_against_the_video(env, session):
+    """The Data step: a match whose names the video doesn't support is a conflict (GAME OVER, Bad Apple)."""
+    from music_organizer.db.models import Source
+    from music_organizer.services.matching import data_conflicts
+
+    def case(video, channel, **names):
+        t = Track(**names)
+        session.add(t)
+        session.commit()
+        src = Source(track_id=t.id, external_id=f"x{t.id}", url="u", title=video, uploader=channel)
+        return data_conflicts(session, t, src, "name")
+
+    assert case("【GUMI】 GAME OVER", "混乱P", title="Music mode", artist="Amk")  # wrong match
+    assert case("【東方】Bad Apple!! PV", "someone", title="Bad Apple!!", artist="FalKKonE")  # no artist named
+    assert not case("LiSA - Gurenge", "LiSA Official", title="Gurenge", artist="LiSA")
+    assert not case("テトリス / 重音テトSV", "Hiiragi Magnetite", title="テトリス", artist="柊マグネタイト")  # voice + channel
+    t = Track(title="Music mode", artist="Amk", locked_fields=["title", "artist"])  # yours: never a conflict
+    session.add(t)
+    session.commit()
+    assert not data_conflicts(session, t, Source(track_id=t.id, external_id="y", url="u", title="【GUMI】 GAME OVER"))
+
+
+def test_voices_are_credited_after_the_people_in_latin_names():
+    from music_organizer.metadata import voices
+    assert voices.credit(["重音テトSV", "柊マグネタイト"]) == ["柊マグネタイト", "Kasane Teto"]
+    assert voices.credit(["Inabakumori", "歌愛ユキ", "Kaai Yuki"]) == ["Inabakumori", "Kaai Yuki"]
+    assert voices.voice_name("Zundamon") == "Zundamon" and voices.voice_name("結月ゆかり") == "Yuzuki Yukari"
+
+
+def test_channel_counts_as_artist_only_when_confirmed(monkeypatch):
+    from music_organizer.services.matching import channel_artist
+    monkeypatch.setattr(musicdb, "deezer_artist_known", lambda name, min_fans=1000: name == "Nanahira")
+    assert channel_artist("ななひら / Nanahira") == "Nanahira"
+    assert channel_artist("Camellia - Topic") == "Camellia"
+    assert channel_artist("UNIVERSAL MUSIC JAPAN") == ""
+    assert channel_artist("some random reuploader") == ""
+
+
+def test_a_name_match_that_doesnt_fit_the_video_is_only_a_doubt(env, session, track, monkeypatch):
+    """Rule M2: 'GAME OVER' by GUMI found 'Music mode' by Amk through some search: not a match."""
+    src = session.get(Source, track.preferred_source_id)
+    src.title, src.uploader = "【GUMI】 GAME OVER", "混乱P"
+    track.title, track.artist = "GAME OVER", "GUMI"
+    session.commit()
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: [cand("Music mode", "Amk")]])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "best_match", lambda *a: musicdb.MatchResult("matched", cand("Music mode", "Amk")))
+    assert check_track(session, track, env) == "doubt"
+    assert (track.title, track.artist) == ("GAME OVER", "GUMI") and "doesn't name" in track.db_note
+
+
+def test_a_length_doubt_fills_the_best_guess_and_can_be_used(env, session, track, fake_db):
+    """Review 2026-12-01: an unsure entry whose names fit the video is filled in (orange Data step); "Use this
+    entry" makes it a match with approved data."""
+    results, covers = fake_db
+    results["deezer"] = [cand("Gurenge", duration=89)]  # TV size in the database, full song in the video
+    assert check_track(session, track, env) == "doubt"
+    assert (track.title, track.artist) == ("Gurenge", "LiSA")
+    assert track.data_status == "conflict" and "Best guess" in track.data_note and not covers
+    assert check_track(session, track, env, accept="x:Gurenge") == "matched"
+    assert track.db_id == "x:Gurenge" and "Your choice" in track.db_note
+
+
+def test_a_doubt_the_video_contradicts_keeps_the_video_names(env, session, track, monkeypatch):
+    src = session.get(Source, track.preferred_source_id)
+    src.title, src.uploader = "【GUMI】 GAME OVER", "混乱P"
+    track.title, track.artist = "GAME OVER", "GUMI"
+    session.commit()
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: [cand("Music mode", "Amk")]])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "best_match", lambda *a: musicdb.MatchResult("matched", cand("Music mode", "Amk")))
+    check_track(session, track, env)
+    assert (track.title, track.artist, track.data_status) == ("GAME OVER", "GUMI", "unverified")
+
+
+def test_library_artist_ignores_word_order_and_project_tags(env, session):
+    session.add(Track(title="Layers", artist="Hiroyuki Sawano"))
+    session.commit()
+    assert matching.library_artist(session, "SawanoHiroyuki[nZk]") == "Hiroyuki Sawano"
+    assert matching._localized_artists(session, ["(Attack on Titan anime theme) - YOSHIKI", "HYDE"],
+                                       ["YOSHIKI", "HYDE"]) == ["YOSHIKI", "HYDE"]
+
+
+def test_names_page_star_makes_a_name_the_library_name(env, session):
+    from music_organizer.db.models import Alias
+    from music_organizer.services import aliases
+    aliases.add(session, "artist", "SawanoHiroyuki[nZk]", ["Hiroyuki Sawano"], "MusicBrainz")
+    session.add(Track(title="X.U.", artist="SawanoHiroyuki[nZk], Gemie"))
+    locked = Track(title="aLIEz", artist="SawanoHiroyuki[nZk]", locked_fields=["artist"])
+    session.add(locked)
+    session.commit()
+    star = session.exec(select(Alias).where(Alias.name == "Hiroyuki Sawano")).one()
+    changed = aliases.prefer(session, star.id)
+    assert [t.artist for t in changed] == ["Hiroyuki Sawano, Gemie"] and locked.artist == "SawanoHiroyuki[nZk]"
+    assert aliases.canonical(session, "artist", "SawanoHiroyuki[nZk]", manual_only=True) == "Hiroyuki Sawano"
+
+
+def test_title_and_anime_need_a_connection_to_the_anime(env, session, track, monkeypatch):
+    """'Parasyte _ Next to you (Anime Version)': "Next To You" by Ben L'oncle Soul is another song; Ken Arai's,
+    from the anime's soundtrack album, is the one."""
+    src = session.get(Source, track.preferred_source_id)
+    src.title, src.uploader, src.duration = "Parasyte _ Next to you ( Anime Version )", "My Blog", 214
+    track.title, track.artist, track.series = "Next to you", "", "Parasyte"
+    session.commit()
+    other = cand("Next To You", "Ben L'oncle Soul", duration=214)
+    ost = cand("Next to You", "Ken Arai", duration=216, album="Kiseijuu Sei no Kakuritsu Original Soundtrack")
+    ost.id = "x:ost"
+    from music_organizer.services import aliases
+    aliases.add(session, "series", "Parasyte", ["Kiseijuu: Sei no Kakuritsu"], "AniList")
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: [other, ost]])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    assert check_track(session, track, env) == "matched"
+    assert (track.artist, track.db_id) == ("Ken Arai", "x:ost")
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: [other]])
+    track.artist = ""
+    assert check_track(session, track, env) == "doubt" and "nothing connects it" in track.db_note
+    assert track.artist == ""  # the video's names stay (the entry contradicts it)

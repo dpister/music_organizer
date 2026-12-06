@@ -25,7 +25,7 @@ def test_detect_uses_aliases_cleans_artists_and_playlist_category(env, session):
     d = detect("米津玄師 feat. Someone - Lemon", "", env, session, default_category="Anime")
     assert (d.values["artist"], d.values["title"], d.values["category"]) == ("Kenshi Yonezu, Someone", "Lemon", "Anime")
     d = detect("Attack on Titan Opening 1 (Guren no Yumiya)", "", env, session, default_category="Music")
-    assert (d.values["series"], d.values["category"]) == ("Shingeki no Kyojin", "Anime")  # strong signal wins
+    assert (d.values["series"], d.values["category"]) == ("Shingeki No Kyojin", "Anime")  # strong signal wins
 
 
 @pytest.fixture
@@ -33,7 +33,7 @@ def jp_track(session):
     t = Track(title="Zenryoku Summer!", artist="angela", needs_review=True)
     session.add(t)
     session.flush()
-    s = Source(track_id=t.id, external_id="x", url="u", title="t", duration=234)
+    s = Source(track_id=t.id, external_id="x", url="u", title="angela - 全力☆Summer!", duration=234)
     session.add(s)
     session.flush()
     t.preferred_source_id = s.id
@@ -154,3 +154,60 @@ def test_guess_is_corrected_by_database_but_lock_is_not(env, session, monkeypatc
     check_track(session, t2, env)
     assert t.artist == "LiSA" and "artist" not in t.locked_fields
     assert t2.artist == "Lisa" and "artist" in t2.locked_fields
+
+
+def test_store_title_replaces_a_japanese_title(env, session, monkeypatch):
+    """Rule N3/M5: the Western store's title of the same recording, as the store writes it."""
+    from music_organizer.services import anime_info
+    t = Track(title="サイサキ", artist="Reol")
+    session.add(t)
+    session.commit()
+    store = [DbCandidate("Deezer", "d1", "u", "SAISAKI (Live)", "Reol", 230.0),  # another version
+             DbCandidate("Deezer", "d2", "u", "Kissaki", "Reol", 217.0),  # another song
+             DbCandidate("Deezer", "d3", "u", "SAISAKI", "Reol", 217.0)]
+    monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [(lambda q, a: store, title)])
+    assert anime_info.store_title(session, t, 216.5) == "SAISAKI"
+    assert anime_info.store_title(session, t, 240.0) == ""  # another length: not the same recording
+
+
+def test_store_title_must_read_like_the_japanese_title(env, session, monkeypatch):
+    """Only a title that reads like the Japanese one counts: '紅蓮華' (machine reading 'guren hana') is not
+    replaced by the store's 'Gurenge', '行方知れず' never by 'missing'."""
+    from music_organizer.services import anime_info
+    t = Track(title="紅蓮華", artist="LiSA")
+    session.add(t)
+    session.commit()
+    store = [DbCandidate("iTunes", "i1", "u", "Gurenge", "LiSA", 236.0)]
+    monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [(lambda q, a: store, title)])
+    assert anime_info.store_title(session, t, 236.5) == ""
+
+def test_native_name_with_latin_in_brackets_becomes_the_latin_name(env, session):
+    from music_organizer.services import anime_info
+    assert anime_info._latin_artist(session, "美波 (Minami)", "") == "Minami"
+    assert anime_info._latin_artist(session, "deadman 死人", "") == "deadman 死人"
+
+
+def test_junk_artist_groups_are_not_learned_and_are_tidied(env, session):
+    from music_organizer.db.models import Alias
+    from music_organizer.services import aliases
+    from music_organizer.services.naming import tidy_series_aliases
+    junk = "(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI"
+    assert aliases.add(session, "artist", junk, ["YOSHIKI"], "iTunes") == 0
+    session.add(Alias(kind="artist", canonical=junk, name="YOSHIKI", name_key="yoshiki", source="iTunes"))
+    session.commit()
+    tidy_series_aliases(session)
+    assert aliases.canonical(session, "artist", "YOSHIKI") is None
+
+
+def test_a_known_japanese_name_inside_a_longer_one(env, session):
+    from music_organizer.services import aliases, anime_info
+    aliases.add(session, "artist", "Sayuri", ["さユり"], "YouTube title")
+    assert anime_info._latin_artist(session, "酸欠少女さユり", "") == "Sayuri"
+
+
+def test_a_mixed_name_never_goes_under_a_legal_name(env, session):
+    from music_organizer.services import aliases
+    assert not aliases.same_artist_name("deadman 死人", "Noah Ryan Murphy")
+    assert aliases.same_artist_name("deadman 死人", "deadman")
+    aliases.add(session, "artist", "Noah Ryan Murphy", ["deadman 死人"], "MusicBrainz")
+    assert aliases.canonical(session, "artist", "deadman 死人") is None

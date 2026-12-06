@@ -1,7 +1,7 @@
 <td class="editing">
   <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML">
     {% if field == 'variant' %}
-      <select name="value" autofocus onchange="this.form.requestSubmit()">
+      <select name="value" autofocus>
         {% for v in VARIANTS %}<option value="{{ v }}" {% if v == value %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}
       </select>
     {% elif field == 'category' %}
@@ -10,8 +10,7 @@
     {% else %}
       <input name="value" value="{{ value }}" autofocus onfocus="this.select()">
     {% endif %}
-    <button name="lock" value="false" title="Save as a guess (Enter): the database may still correct it">✓</button>
-    <button name="lock" value="true" title="Save and lock: never changed automatically">🔒</button>
+    {% include "_mark_buttons.html" %}
     <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">✕</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
   </form>

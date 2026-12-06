@@ -1,6 +1,6 @@
 # Music Organizer
 
-A local-first music library for YouTube-sourced music (anime, game OSTs, remixes, unofficial uploads).
+A local-first music library for YouTube-sourced music including special handling for difficult to tag music, like anime songs, game OSTs, remixes and unofficial uploads.
 Each song is stored once, kept with consistent names and covers, and saved even when its YouTube video disappears.
 
 ## Run
@@ -44,7 +44,7 @@ Export your YouTube cookies to a `cookies.txt` file and enter its path in **Sett
 - **Editing:** click a cell. ✓ saves a guess (the database may still correct it), 🔒 saves and locks it
   (never changed automatically). Every change has history and undo.
 - **Alternative names** (romaji / English / Japanese, old artist names) are collected on the **Names** page.
-- **Playlists without duplicates:** files live once in `Library/{category}/{series or artist}/`. Each playlist is published as
+- **Playlists without duplicates:** files live once in `/Library`. Each playlist is published as
   1. an `.m3u8` file (relative paths) in the library,
   2. the `Grouping` / `PLAYLISTS` tag inside each file.
 - All online services are rate limited and counted (**Settings → Online services**).

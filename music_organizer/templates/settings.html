@@ -39,6 +39,7 @@
     Look up anime openings/endings online (AnimeThemes, MyAnimeList, AniList) to fill in song title, artist and the official anime name</label>
   <label>Anime names in
     <select name="anime_name_language">
+      <option value="common" {% if c.anime_name_language == 'common' %}selected{% endif %}>Most common: the name your song videos use, English when tied (Pop Team Epic, Tonikaku Kawaii)</option>
       <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Romaji (Shingeki no Kyojin)</option>
       <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
       <option value="native" {% if c.anime_name_language == 'native' %}selected{% endif %}>Original Japanese (進撃の巨人)</option>

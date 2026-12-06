@@ -25,6 +25,7 @@ class Track(SQLModel, table=True):
     title: str = ""
     artist: str = ""
     series: str = ""  # anime / game / album the song belongs to
+    series_id: int | None = None  # AniList id of the anime's first season: one name per anime (rule M8)
     category: str = "Music"
     variant: str = "original"
     # What the song is for its series: "OP1", "ED2", "OST", "Insert Song"... (shown as "Info")
@@ -35,8 +36,12 @@ class Track(SQLModel, table=True):
     year: str = ""
     cover_path: str | None = None  # relative to data dir
     preferred_source_id: int | None = None
-    # Fields edited by hand: automation never overwrites these.
+    # Fields you locked (🔒): taken as absolutely true, automation never changes them.
     locked_fields: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # Fields you gave as a hint (💡): used to search with, but a database match may correct them (the corrected
+    # value stays a hint). Every other field is automatic and is rebuilt from the video on each database check.
+    # None = not migrated yet (db/session.py fills it once from the change history).
+    hinted_fields: list[str] | None = Field(default=None, sa_column=Column(JSON))
     locked: bool = False  # freeze the whole track
     needs_review: bool = False
     # Where the name came from: "YouTube title", "AnimeThemes", "MyAnimeList", "AniList", "manual", ...
@@ -55,12 +60,30 @@ class Track(SQLModel, table=True):
     db_rejected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     # Explicit approval by the user. needs_review = not (database match or user_approved).
     user_approved: bool = False
+    # How far the text data (title, artist, series, Info) can be trusted, judged at each database check:
+    # "" (not judged) | confident (a match that fits the video) | conflict (see data_note) | unverified (no match)
+    data_status: str = ""
+    data_note: str = ""
+    data_approved: bool = False  # you said the data is right despite the conflict
     cover_source: str = ""  # database | youtube | manual | none (user chose no cover)
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
     def is_locked(self, field_name: str) -> bool:
         return self.locked or field_name in (self.locked_fields or [])
+
+    def is_hinted(self, field_name: str) -> bool:
+        return not self.is_locked(field_name) and field_name in (self.hinted_fields or [])
+
+    def mark(self, field_name: str) -> str:
+        """'lock' | 'hint' | '' (automatic)."""
+        return "lock" if self.is_locked(field_name) else "hint" if self.is_hinted(field_name) else ""
+
+    @property
+    def data_conflict(self) -> bool:
+        """The Data step is orange: only a match that fits the video with readable names (or your approval) is
+        green. Better a few more songs to approve than a wrong one that looks fine."""
+        return self.data_status != "confident" and not self.data_approved and not self.user_approved
 
 
 class Source(SQLModel, table=True):

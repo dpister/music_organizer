@@ -10,14 +10,18 @@ Rules:
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from sqlmodel import Session, select
 
 from music_organizer.config import Config
 from music_organizer.db.models import ChangeLog, Playlist, PlaylistEntry, Track
-from music_organizer.metadata.anime import LookupUnavailable, anime_name, lookup_theme
+from music_organizer.metadata.anime import (
+    LookupUnavailable, clean_series_name, lookup_theme, season_of, series_info, theme_label, title_case,
+)
 from music_organizer.metadata.artists import finalize, join_artists, split_artists
+from music_organizer.metadata import voices
 from music_organizer.metadata.title_parser import ParseRules, parse_title
 from music_organizer.services import aliases
 from music_organizer.services.edits import set_field
@@ -45,23 +49,28 @@ def rules_from(cfg: Config) -> ParseRules:
 def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None = None,
            default_category: str = "") -> Detection:
     p = parse_title(raw_title, uploader, rules_from(cfg))
-    d = Detection(values={"title": p.title, "artist": p.artist, "series": p.series, "theme": p.theme,
+    # Series names are always clean ('OVERLORD III ED/' -> 'Overlord'); the season goes into Info ('Season 3 ED').
+    base, season = season_of(clean_series_name(p.series))
+    kind, number = p.theme_kind, p.theme_number
+    d = Detection(values={"title": p.title, "artist": p.artist, "series": title_case(base), "theme": "",
                           "category": p.category, "variant": p.variant}, confident=p.confident,
                   category_strong=p.category == "Anime")
     if cfg.anime_lookup and p.category == "Anime" and p.series:
         try:
-            theme = lookup_theme(p.series, p.theme_kind, p.theme_number, p.title if p.title_found else "",
-                                 language=cfg.anime_name_language)
+            theme = lookup_theme(p.series, kind, number, p.title if p.title_found else "",
+                                 language=cfg.anime_name_language, artist_hint=p.artist)
         except LookupUnavailable:
             theme = None
             d.notes.append("anime databases unreachable; try Re-detect later")
         if theme:
             d.values["series"] = theme.series
+            season = theme.season or season
             d.learned.append(("series", theme.series, [p.series, *theme.series_aliases], theme.provider))
             if theme.kind:  # the database knows which opening/ending it is
-                d.values["theme"] = f"{theme.kind}{theme.number or ''}"
+                kind, number = theme.kind, theme.number
             if theme.song_title:
-                d.values["title"] = theme.song_title
+                from music_organizer.services.matching import clean_db_title  # noqa: PLC0415
+                d.values["title"] = clean_db_title(theme.song_title)  # 'KISS OF DEATH (Produced by HYDE)'
                 d.values["artist"] = theme.artist or d.values["artist"]
                 d.confident = True
                 d.learned.append(("title", theme.song_title, theme.title_aliases, theme.provider))
@@ -70,13 +79,14 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
             d.source = theme.provider
     elif cfg.anime_lookup and p.category == "Game" and p.series:
         # "Kill la Kill OST - Blumenkranz": soundtrack of an anime, not a game?
-        found = anime_name(p.series, cfg.anime_name_language)
-        if found:
-            name, other_names = found
-            d.values.update(series=name, category="Anime")
+        info = series_info(p.series, cfg.anime_name_language)
+        if info.anilist_id:
+            d.values.update(series=info.name, category="Anime")
+            season = info.season or season
             d.category_strong = True
             d.source = "AniList"
-            d.learned.append(("series", name, [p.series, *other_names], "AniList"))
+            d.learned.append(("series", info.name, [p.series, *info.aliases], "AniList"))
+    d.values["theme"] = theme_label(kind, number, season, p.is_ost)
 
     if d.category_strong:
         d.category_source = "detected"
@@ -88,11 +98,26 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
         for kind, canon, names, source in d.learned:
             aliases.add(session, kind, canon, names, source)
         # Any known spelling -> the library's name ("Shingeki no Kyojin" == "Attack on Titan" == "進撃の巨人")
-        if d.values["series"]:
-            d.values["series"] = aliases.canonical(session, "series", d.values["series"]) or d.values["series"]
+        if d.values["series"]:  # (season-free names: the season was taken out above)
+            d.values["series"] = series_display(
+                aliases.canonical(session, "series", d.values["series"], manual_only=d.source != "YouTube title")
+                or d.values["series"])
         d.values["artist"] = join_artists(aliases.canonical_artists(session, split_artists(d.values["artist"])))
     d.values["artist"], d.values["title"] = finalize(d.values["artist"], d.values["title"], d.values["variant"])
+    credit = voices.credit(split_artists(d.values["artist"]))  # '重音テトSV' -> 'Kasane Teto'
+    if credit and all(voices.is_voice(a) for a in credit) and uploader:
+        from music_organizer.services.matching import _LABELS  # noqa: PLC0415
+        producer = re.sub(r"\s*-\s*topic$", "", uploader, flags=re.I).strip()
+        if producer and not _LABELS.search(producer) and not voices.is_voice(producer):
+            credit = voices.credit([producer, *credit])
+    d.values["artist"] = join_artists(credit)
     return d
+
+
+def series_display(name: str) -> str:
+    """How a series name is shown: clean, without a season, every word capitalized."""
+    base, _season = season_of(clean_series_name(name))
+    return title_case(base) if base else ""
 
 
 CATEGORY_GUESS_SOURCES = ("", "guess", "playlist")
@@ -159,8 +184,115 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     if "category" in owned and not track.is_locked("category"):
         track.category_source = d.category_source
         session.add(track)
-    if changed:
+    if set(changed) & {"title", "artist", "variant"}:
         track.needs_review, track.user_approved = True, False  # approval was for the old name
+    if changed:
         track.name_source = d.source
         session.add(track)
+    return changed
+
+
+def video_detection(session: Session, track: Track, cfg: Config) -> Detection | None:
+    """What an import of this song's video would give today (None without a video title)."""
+    src = preferred_source(session, track)
+    if src is None or not src.title:
+        return None
+    return detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id))
+
+
+def free_fields(track: Track) -> list[str]:
+    """Name fields the algorithm owns: not locked (🔒), not a hint (💡)."""
+    return [f for f in NAME_FIELDS if not track.is_locked(f) and not track.is_hinted(f)]
+
+
+def start_from_video(session: Session, track: Track, cfg: Config) -> dict[str, str]:
+    """Rule M1: a database check starts from the song's original state. Every field the algorithm wrote is put
+    back to what the video says (as on import); hints and locked fields stay. Nothing is logged: the caller logs
+    the net change after the check (see log_net_changes). Returns the values before, to restore or compare."""
+    before = {f: getattr(track, f) for f in NAME_FIELDS}
+    before["_name_source"], before["_category_source"] = track.name_source, track.category_source
+    if track.user_approved:
+        return before  # you approved the names as they are
+    d = video_detection(session, track, cfg)
+    if d is None:
+        return before
+    free = free_fields(track)
+    for f in free:
+        value = d.values.get(f, "")
+        if value or f in ("series", "theme"):
+            setattr(track, f, value)
+    if "category" in free:
+        track.category_source = d.category_source
+    if "title" in free or "artist" in free:
+        track.name_source = d.source
+    session.add(track)
+    return before
+
+
+def restore(track: Track, before: dict[str, str]) -> None:
+    for f in NAME_FIELDS:
+        setattr(track, f, before[f])
+    track.name_source, track.category_source = before["_name_source"], before["_category_source"]
+
+
+def log_net_changes(session: Session, track: Track, before: dict[str, str], first_log_id: int) -> list[str]:
+    """Replace the step-by-step log entries of one check (reset to the video, then database names) by one entry per
+    field that really changed, so the history and undo stay readable. Returns the changed fields."""
+    session.flush()
+    rows = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == track.id, ChangeLog.id > first_log_id,
+                                                     ChangeLog.field.in_(NAME_FIELDS))))
+    origins = {r.field: r.origin for r in rows}
+    for r in rows:
+        session.delete(r)
+    changed = []
+    for f in NAME_FIELDS:
+        if getattr(track, f) != before[f]:
+            changed.append(f)
+            session.add(ChangeLog(track_id=track.id, field=f, old_value=before[f], new_value=getattr(track, f),
+                                  origin=origins.get(f, "re-detect")))
+    return changed
+
+
+def last_log_id(session: Session) -> int:
+    session.flush()
+    return session.exec(select(ChangeLog.id).order_by(ChangeLog.id.desc())).first() or 0
+
+
+def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool:
+    """🗑: forget your hint / lock and put the field back to what an import of the video gives."""
+    track.locked_fields = [f for f in (track.locked_fields or []) if f != field]
+    track.hinted_fields = [f for f in (track.hinted_fields or []) if f != field]
+    session.add(track)
+    d = video_detection(session, track, cfg)
+    if d is None:
+        return False
+    value = d.values.get(field, "")
+    if field == "category":
+        track.category_source = d.category_source
+    if field == "title" and not value:
+        return False
+    return set_field(session, track, field, value, origin="reset")
+
+
+def tidy_series_aliases(session: Session) -> int:
+    """Series alternative names point to clean canonical names ('OVERLORD III ED/' -> 'Overlord'); names saved
+    before series names were cleaned are fixed once. Returns how many were changed."""
+    from music_organizer.db.models import Alias  # noqa: PLC0415
+    changed = 0
+    for a in session.exec(select(Alias).where(Alias.kind == "series")):
+        clean = series_display(a.canonical)
+        if clean and clean != a.canonical:
+            a.canonical = clean
+            session.add(a)
+            changed += 1
+    # Artist groups named after a badly parsed piece ('(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI'): the
+    # group is forgotten (not your own names), so the real name is learned again
+    from music_organizer.services.aliases import junk_artist_name, same_artist_name  # noqa: PLC0415
+    for a in session.exec(select(Alias).where(Alias.kind == "artist", Alias.source != "manual")):
+        if junk_artist_name(a.canonical):
+            session.delete(a)
+            changed += 1
+        elif not same_artist_name(a.name, a.canonical):  # 'deadman 死人' filed under 'Noah Ryan Murphy' (N4)
+            session.delete(a)
+            changed += 1
     return changed

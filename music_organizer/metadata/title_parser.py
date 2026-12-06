@@ -50,11 +50,12 @@ _NOISE = re.compile(
       | (?:music|lyrics?|lyric)\s+video | (?:with\s+|w/\s*)?lyrics? | visuali[sz]er
       | audio | video | hq | hd | 4k | uhd | \d{3,4}p | \d{2}fps | high\s+quality | best\s+quality
       | mv | pv | amv | mad | gmv | full(?:\s*(?:version|ver\.?|song|size))? | complete | creditless | nc
-      | eng(?:lish)?\s*subs? | (?:eng|english|romaji|kanji|jp)(?:\s*/\s*(?:eng|english|romaji|kanji|jp))*\s*(?:lyrics|subs?)?
+      | eng(?:lish)?\s*subs? | (?:eng|english|romaji|rom|kanji|jp)(?:\s*/\s*(?:eng|english|romaji|rom|kanji|jp))*\s*(?:lyrics|subs?)?
+      | colou?r\s*coded
       | subbed | sub | free\s+download | download | out\s+now | no\s+copyright | copyright\s+free | ncs(?:\s+release)?
       | español | espanol | legendado | subtitulado | vostfr | pt-br
-      | tv\s*(?:size|ver\.?|version) | tvサイズ
-      | 字幕 | 高音質 | 歌詞 | 公式
+      | tv\s*(?:size|ver\.?|version) | tvサイズ | (?:hd|hq|full|mv|pv)\s*ver\.?
+      | original\s+song | オリジナル曲 | 字幕 | 高音質 | 歌詞 | 公式 | フル\s*(?:ver\.?|バージョン|サイズ)
     )\b""",
     re.IGNORECASE | re.VERBOSE,
 )
@@ -63,9 +64,9 @@ _QUOTED = re.compile(r"[「『“\"]([^」』”\"]+)[」』”\"]")
 _ANIME_MARK = re.compile(
     r"\b(?:op|ed|opening|ending|anime|insert\s+song)\s*\d*\b|アニメ|主題歌|オープニング|エンディング", re.IGNORECASE
 )
-_KIND = r"(?P<kind>op|ed|opening|ending)(?:\s*(?P<num>\d+))?(?:\s+(?:theme|song)\b)?"
+_KIND = r"(?P<kind>op|ed|opening|ending|intro\s+song)(?:\s*(?P<num>\d+))?(?:\s+(?:theme|song)\b)?"
 # "Naruto Shippuden Opening 16" (series + marker, nothing after)
-_ANIME_SPLIT = re.compile(rf"^(?P<series>.*?)\s*[-:|]?\s*\b{_KIND}\b(?:\s*(?:full|tv\s*size))?\s*[-:|]?\s*$",
+_ANIME_SPLIT = re.compile(rf"^(?P<series>.*?)\s*[-:|]?\s*\b{_KIND}\b(?:\s*(?:full|tv\s*size))?\s*[-:|+]?\s*$",
                           re.IGNORECASE)
 # "Aho Girl Opening FULL (Zenryoku☆Summer!)" / "Angel Beats Op Full HD w/lyrics My Soul, Your Beats!"
 _ANIME_INLINE = re.compile(rf"^(?P<series>.+?)[\s-]+{_KIND}\b(?P<rest>.*)$", re.IGNORECASE)
@@ -77,18 +78,55 @@ _OST_INLINE = re.compile(r"^(?P<series>.+?)\s+(?:o\.?s\.?t\.?|(?:original\s+)?so
                          re.IGNORECASE)
 
 
+def _same_reading(a: str, b: str) -> bool:
+    from music_organizer.metadata.romaji import contained, has_japanese, similarity  # noqa: PLC0415
+    return similarity(a, b) >= 80 or (has_japanese(b) and contained(b, a, 85))
+
+
+def is_latin_text(text: str) -> bool:
+    letters = [c for c in text if c.isalpha()]
+    return bool(letters) and all(ord(c) < 0x250 for c in letters)
+
+
 def _strip_track_number(title: str) -> str:
     """'2: 02. The First Layer' / '03 U & Cloud' / '07 - Resurrections' -> the song name."""
     return re.sub(r"^(?:\d{1,3}\s*[-.:)]?\s+|\d{1,3}\s*[-.:)]\s*)+", "", title).strip()
-_DASH_SPLIT = re.compile(r"\s+[-–—~|｜]\s+|\s*[｜|✧◆♦※]\s*")
+_DASH_SPLIT = re.compile(r"\s+[-–—~|｜_]\s+|\s*[｜|✧◆♦※]\s*")
+# '(Anime Version)': the anime's cut of a song - not a variant, but a sign the song is from an anime
+_ANIME_VERSION = re.compile(r"^\s*anime\s+(?:version|ver\.?|edit|size|cut)\s*$", re.IGNORECASE)
 _JP_QUOTE = re.compile(r"[「『]([^」』]*)[」』]")
+# '(Attack on Titan anime theme)': the bracket names the anime
+_ANIME_THEME = re.compile(r"^(?P<series>.+?)\s+anime\s+(?:theme(?:\s+song)?|song|opening|ending)$", re.IGNORECASE)
+# 'Kill La Kill (Ruyko's theme)': a character's theme from the soundtrack of the series before it
+_CHARACTER_THEME = re.compile(r"^(?P<series>.+?)\s*\((?P<who>[^()]*?)'?s?\s+theme\)$", re.IGNORECASE)
+# '…MV(フルver)TVアニメ『ゴールデンカムイ』第二期OPテーマ': the anime named after the song (Japanese description)
+_JP_ANIME_NOTE = re.compile(r"アニメ\s*[『「](?P<series>[^』」]+)[』」](?P<rest>[^『「]*)")
+# 'オトノケ(Otonoke)': the song's name, then its reading in Latin letters
+_NATIVE_LATIN = re.compile(r"^(?P<native>[^()（）]+?)\s*[(（](?P<latin>[^()（）]+)[)）]$")
 # Junk at the very end of a title: "Kyouran Hey Kids! Full Song + DOWNLOAD"
 _TRAIL_NOISE = re.compile(
     r"(?:\s*[+|/-]?\s*\b(?:full(?:\s*(?:version|ver\.?|song|size))?|tv\s*(?:size|ver|version)|download|lyrics?"
-    r"|eng\s*subs?|sub|hd|hq|amv|mv|\d{3,4}p)\b\.?)+\s*$",
+    r"|eng\s*subs?|sub|hd|hq|amv|mv|pv|\d{3,4}p)\b\.?)+\s*$",
     re.IGNORECASE)
 _SLASH_SPLIT = re.compile(r"\s+/\s+")
-_BY = re.compile(r"\s+(?:by|from)\s+(?P<artist>[^()\[\]]+)$", re.IGNORECASE)
+_BY = re.compile(r"\s+(?:by|from)\s+(?P<artist>[^()\[\]【】「」『』]+)$", re.IGNORECASE)
+_BARE_KIND = re.compile(rf"^\W*{_KIND}\W*$", re.IGNORECASE)  # '[FULL - OP]' after noise removal: just the marker
+_THEME_SONG = re.compile(r"^(?:main\s+|movie\s+)?theme(?:\s+song)?$", re.IGNORECASE)
+# '【東方】Bad Apple!! PV【影絵】': short Japanese tags around a Latin title
+_CJK_TAG = re.compile(r"^\s*【([^】a-zA-Z]{1,8})】|【([^】a-zA-Z]{1,8})】\s*$")
+# 'Inkya Impulse (インキャインパルス) Asobi Asobase': the song (with its Japanese name), then the series
+_SONG_THEN_SERIES = re.compile(r"^(?P<title>[^()（）]*[A-Za-z][^()（）]*?)\s*[(（](?P<native>[^)）]*[぀-ヿ㐀-鿿][^)）]*)[)）]"
+                               r"\s*(?P<series>[A-Za-z].+)$")
+# Separators only artist lists have: 'Mika Nakashima x Hyde', 'Mafuyu, Maika, Kaho', 'A feat. B'
+_ARTIST_LIST = re.compile(r"\s[x×]\s|,\s|\sfeat\.?\s|\sft\.?\s|\s&\s", re.IGNORECASE)
+
+
+def _artist_title(left: str, right: str) -> tuple[str, str]:
+    """'Artist - Title' is the usual order, but '「KISS OF DEATH - Mika Nakashima x Hyde」' is 'Title - Artist':
+    the side that is a list of names is the artist."""
+    if _ARTIST_LIST.search(right) and not _ARTIST_LIST.search(left):
+        return right, left
+    return left, right
 _TOPIC = re.compile(r"\s*-\s*Topic$", re.IGNORECASE)
 _VEVO = re.compile(r"VEVO$")
 _CHANNEL_SUFFIX = re.compile(r"\s*(?:official(?:\s+channel)?|オフィシャル|公式チャンネル)$", re.IGNORECASE)
@@ -179,7 +217,7 @@ def _series(text: str) -> str:
 
 
 def _kind(word: str) -> str:
-    return "OP" if word.lower() in ("op", "opening") else "ED"
+    return "ED" if word.lower() in ("ed", "ending") else "OP"  # 'intro song' is the opening
 
 
 def _clean_channel(uploader: str) -> tuple[str, bool]:
@@ -206,6 +244,7 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
     kind, number = "", None
     is_ost = False
     title_found = True
+    anime_version = False
 
     def _set_theme(m: re.Match) -> None:
         nonlocal kind, number, category
@@ -214,13 +253,26 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
         category = "Anime"
 
     s = _NIGHTCORE_PREFIX.sub("", raw) if variant == "nightcore" else raw
+    s = re.sub(r"(?<!\w)''(?=\S)", '"', s)  # ''KICK BACK" (two single quotes as an opening quote)
+    s = re.sub(r"\s*\{[^{}]*\}", " ", s)  # '{kjworldlyrics}': an uploader's tag, never part of the song
+    # '(Parasyte:The Maxim / Kiseijuu: Sei no Kakuritsu) OST': the bracket names the soundtrack's series
+    s = re.sub(r"\(([^()]+)\)\s*(o\.?s\.?t\.?|(?:original\s+)?sound\s*track)(?=\W|$)", r"(\1 \2)", s,
+               flags=re.IGNORECASE)
+    s = re.sub(r"\s+-\s*(by|from)\s+", r" \1 ", s, flags=re.IGNORECASE)  # 'I AM -by KEN ARAI'
 
     # 1. Bracket groups: drop noise / suffix-variant markers, pull series out of "(X OST)" / "(X Opening 2)".
     def _bracket(m: re.Match) -> str:
-        nonlocal series, category, is_ost
+        nonlocal series, category, is_ost, anime_version
         content = next(g for g in m.groups() if g is not None).strip()
+        if _ANIME_VERSION.match(content):
+            category, anime_version = "Anime", True
+            return " "
+        at = _ANIME_THEME.match(content)
+        if at and not series:
+            series, category = _series(at.group("series")), "Anime"
+            return " "
         if _OST_MARK.search(content) and not series:
-            series = _tidy(_OST_MARK.sub("", content))
+            series = _series(_OST_MARK.sub(" ", content))  # "(Official Soundtrack)" names no series
             category, is_ost = "Game", True
             return " "
         if _ANIME_MARK.search(content) and not series:
@@ -228,6 +280,10 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
             if am and am.group("series").strip():
                 series = _series(am.group("series"))
                 _set_theme(am)
+                return " "
+            bare = _BARE_KIND.match(_tidy(_NOISE.sub(" ", content)))  # "[FULL - OP]"
+            if bare and not kind:
+                _set_theme(bare)
                 return " "
         if _is_noise_only(content):
             return " "
@@ -238,12 +294,25 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
         prev = s
         s = _BRACKETS.sub(_bracket, s)
 
+    if re.search(r"[A-Za-z]", _CJK_TAG.sub("", s)):
+        s = _CJK_TAG.sub(" ", s)
+    # "kiseijuu OST- Speak" -> "kiseijuu OST - Speak" (but not "Wa -cycle- Hana")
+    s = re.sub(r"(?<!\S)([^\s\-]\S*?)-\s+(?=\S)", r"\1 - ", s)
+    # "Keijo!!!!! Op Full [DREAMxSCRAMBLE - AiRI]": a bracket holding "song - artist" in an anime title
+    if not _QUOTED.search(s) and _ANIME_MARK.search(s):
+        s = re.sub(r"[\[【]([^\[\]【】]+\s-\s[^\[\]【】]+)[\]】]", r"「\1」", s, count=1)
+
     # 2. Remove free-standing suffix-variant markers ("Song - Slowed + Reverb").
     for rx in _SUFFIX_STRIP_RES:
         s = rx.sub(" ", s)
     # Japanese quotes that only hold junk: 『Lyrics AMV』, 「AMV」
     s = _JP_QUOTE.sub(lambda m: " " if _is_noise_only(m.group(1)) else m.group(0), s)
     s = _tidy(s)
+    # '【Ado】クラクラ' / '【GUMI】 GAME OVER': the artist in brackets, then just the song
+    lead = re.match(r"^【(?P<artist>[^】]{1,30})】\s*(?P<rest>[^【】「」『』\"“”]+)$", s)
+    if lead and not _DASH_SPLIT.search(lead.group("rest")) and not _SLASH_SPLIT.search(lead.group("rest")) \
+            and not _ANIME_MARK.search(s) and not _OST_MARK.search(s):
+        artist, s = _tidy(lead.group("artist")), _tidy(lead.group("rest"))
 
     # 3. Quoted song name: 'Demon Slayer Opening『Gurenge』by LiSA' / 'YOASOBI「夜に駆ける」'.
     title = ""
@@ -252,14 +321,50 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
         title = qm.group(1).strip()
         before = _tidy(s[: qm.start()])
         after = _tidy(_NOISE.sub(" ", s[qm.end():]))  # "FULL Version - Shinsei Kamattechan" -> "Shinsei Kamattechan"
-        if " - " in title:  # 『Frederic - Kanashii Ureshii』
+        jp = _JP_ANIME_NOTE.search(after)
+        if jp and not series:  # 'さユり『レイメイ』MV TVアニメ『ゴールデンカムイ』第二期OPテーマ'
+            series, category = jp.group("series").strip(), "Anime"
+            km = re.search(r"\b(OP|ED)\b|オープニング|エンディング", jp.group("rest"), re.IGNORECASE)
+            if km and not kind:
+                kind = "ED" if (km.group(1) or "").upper() == "ED" or km.group(0) == "エンディング" else "OP"
+        if before and not _ANIME_MARK.search(before) and not _OST_MARK.search(before) \
+                and re.search(r"[「『(（]", after):
+            # '酸欠少女さユり『アノニマス』MV(フルver)「消滅都市」コラボソング': the artist comes before the song; what
+            # follows is a description (with more quoted names)
+            after = ""
+        if series and after and re.match(r"^[぀-ヿ㐀-鿿]+\s+[A-Za-z]", after):
+            # '"Red Swan" (Attack on Titan anime theme) - 進撃の巨人 YOSHIKI feat. HYDE': the anime's Japanese name
+            after = after.split(None, 1)[1]
+        ct = _CHARACTER_THEME.match(before)
+        if ct and not series:  # 'Kill La Kill (Ruyko's theme) "Don't lose your way"'
+            series, category, is_ost, before = _series(ct.group("series")), "Anime", True, ""
+        # '「Silent Solitude」/ OxT | OVERLORD 第三季 ED': the artist is the first piece after the song
+        after = next((x for x in (_tidy(x) for x in re.split(r"\s*[|｜/]\s*", after)) if x), "")
+        qa = _ANIME_SPLIT.match(_tidy(_NOISE.sub(" ", title)))
+        if qa and _series(qa.group("series")) and before and not series:
+            # 'Color "Freezing Opening Full"': the quote names the anime, the song comes before it
+            series = _series(qa.group("series"))
+            _set_theme(qa)
+            title, before = before, ""
+            if " - " in title:
+                artist, title = (x.strip() for x in title.split(" - ", 1))
+        elif " - " in title:  # 『Frederic - Kanashii Ureshii』
             inner_artist, inner_title = (x.strip() for x in title.split(" - ", 1))
             if inner_artist and inner_title:
-                artist, title = inner_artist, inner_title
+                artist, title = _artist_title(inner_artist, inner_title)
+        elif (" - " in before and not _ANIME_MARK.search(before) and is_latin_text(title)
+              and is_latin_text(before) and not series and not after):
+            # 'Aimer - Through My Blood『Kabaneri of the Iron Fortress』': Artist - Title『Series』
+            series = title
+            artist, title = (x.strip() for x in before.split(" - ", 1))
+            before = ""
         bm = _BY.match(" " + after) if after else None
         if bm and not artist:
             artist = _tidy(bm.group("artist"))
-        elif after and not artist and not _is_noise_only(after):
+        elif after and _THEME_SONG.match(after) and before and not series:
+            series, before, category = _series(before), "", "Anime"  # 'Suzume no Tojimari『Suzume』Theme Song'
+        elif after and not artist and not _is_noise_only(after) and not _same_reading(after, title):
+            # (not '「残酷な天使のテーゼ」/Zankoku na Tenshi no Te-ze': that's the title again, in romaji)
             artist = _tidy(after)
         if before:
             am = _ANIME_SPLIT.match(before)
@@ -269,6 +374,8 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
             elif _OST_MARK.search(before):
                 series = series or _tidy(_OST_MARK.split(before)[0])
                 category, is_ost = "Game", True
+            elif is_ost and not series:  # 'Your Lie in April - Again (OST) - 四月は君の嘘「アゲイン」'
+                series = _series(_DASH_SPLIT.split(before)[0])
             elif not artist:
                 artist = before
     else:
@@ -276,12 +383,39 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
         parts = [p for p in (_tidy(x) for x in _SLASH_SPLIT.split(s)) if p]
         if len(parts) == 2 and not _DASH_SPLIT.search(s):
             title, artist = parts
+            im = _ANIME_INLINE.match(title)  # 'Blend S OP Full Bon Appétit♡S / Blend A'
+            if im and not series and _series(im.group("series")):
+                rest = _tidy(_NOISE.sub(" ", im.group("rest")))
+                if rest and not _is_noise_only(rest):
+                    series = _series(im.group("series"))
+                    _set_theme(im)
+                    title = rest
         else:
             parts = [p for p in (_tidy(x) for x in _DASH_SPLIT.split(s)) if p and not _is_noise_only(p)]
             # A part that is (or ends with) "Opening 3": everything before it is the series, after it the song.
             # "Sword Art Online II ✧ Opening 3 full ✧ Ignite" / "Akame Ga Kill - OP1|Skyreach"
             marker = next(((i, m) for i, p in enumerate(parts[:-1]) if (m := _ANIME_SPLIT.match(p))), None)
-            if marker and _series(" ".join([*parts[: marker[0]], marker[1].group("series")])):
+            last = _ANIME_SPLIT.match(_tidy(_NOISE.sub(" ", parts[-1]))) if len(parts) >= 2 else None
+            if marker is None and last and _series(last.group("series")):
+                # 'Ikouze Paradise - Interspecies Reviewers OP': song first, then "<series> OP"
+                raw_series = last.group("series")
+                _set_theme(last)
+                title = " - ".join(parts[:-1])
+                if " / " in raw_series:  # 'Sayuri - Sore wa ... / Boku Dake Ga Inai Machi (ERASED) FULL ENDING'
+                    artist, (title, raw_series) = title, (x.strip() for x in raw_series.rsplit(" / ", 1))
+                elif " - " in title:
+                    artist, title = (x.strip() for x in title.split(" - ", 1))
+                series = series or _series(raw_series)
+            elif marker is None and last and len(parts) >= 3:
+                # 'Monochrome no kiss - SID (Kuroshitsuji ; Black Butler) - Opening 1': the series is in brackets
+                _set_theme(last)
+                rest = " - ".join(parts[:-1])
+                bm2 = re.search(r"\(([^()]+)\)", rest)
+                if bm2 and not series:
+                    series = _series(re.split(r"\s*[;/]\s*", bm2.group(1))[0])
+                    rest = _tidy(rest[: bm2.start()] + rest[bm2.end():])
+                artist, title = (x.strip() for x in rest.split(" - ", 1)) if " - " in rest else ("", rest)
+            elif marker and _series(" ".join([*parts[: marker[0]], marker[1].group("series")])):
                 i, am = marker
                 series = series or _series(" ".join([*parts[:i], am.group("series")]))
                 _set_theme(am)
@@ -294,11 +428,21 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                     series = series or _tidy(_OST_MARK.split(left)[0])
                     category, is_ost = "Game", True
                     title = _strip_track_number(right) or right
+                elif is_ost and not series and len(parts) == 2:
+                    # 'No Game No Life - The Kings Plan (Official Soundtrack)'
+                    series, title = _series(left), _strip_track_number(right) or right
                 elif len(parts) == 2 and _OST_MARK.search(right) and _tidy(_OST_MARK.split(right)[0]):
                     # "Hanezeve Caradhina | Made in Abyss OST": the series comes second
                     series = series or _tidy(_OST_MARK.split(right)[0])
                     category, is_ost = "Game", True
                     title = _strip_track_number(left) or left
+                elif len(parts) == 3 and "|" in s.rsplit(" - ", 1)[-1] and not series:
+                    # 'Snow Halation - µ's [lyrics] | Love Live!': the piece after the last "|" names the source
+                    artist, title = left, parts[1]
+                    series = _series(parts[2])
+                elif anime_version and len(parts) == 2 and not series:
+                    # 'Parasyte _ Next to you (Anime Version)': the anime, then the song
+                    series, title = _series(left), right
                 else:
                     artist, title = left, right
             else:
@@ -315,11 +459,15 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                 elif not series and not im and om and _series(om.group("series")):
                     series = _series(om.group("series"))
                     category, is_ost = "Game", True
-                    title = _strip_track_number(om.group("rest")) or om.group("rest")
+                    rest = _tidy(_NOISE.sub(" ", om.group("rest"))) or om.group("rest")
+                    title = _strip_track_number(rest) or rest
                 elif im and not series and im.group("series").strip():
                     series = _series(im.group("series"))
                     _set_theme(im)
                     rest = _NOISE.sub(" ", im.group("rest"))
+                    sm = _SONG_THEN_SERIES.match(series)
+                    if sm and not _tidy(rest):  # 'Inkya Impulse (インキャインパルス) Asobi Asobase Ending'
+                        series, rest = _tidy(sm.group("series")), sm.group("title")
                     rest = re.sub(r"[(\[【]\s*[)\]】]", " ", rest)  # brackets emptied by noise removal
                     rest = _tidy(re.sub(r"^\s*[(\[【](.*)[)\]】]\s*$", r"\1", _tidy(rest)))
                     if rest and not _is_noise_only(rest):
@@ -342,7 +490,11 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
         artist = channel_artist
 
     title = _tidy(_TRAIL_NOISE.sub("", title)) or _tidy(title) or _tidy(raw)
-    confident =bool(title_found and title and (artist or series))
+    nl = _NATIVE_LATIN.match(title)
+    if nl and not is_latin_text(nl.group("native")) and is_latin_text(nl.group("latin")) \
+            and _same_reading(nl.group("latin"), nl.group("native")):
+        title = nl.group("latin").strip()  # 'オトノケ(Otonoke)' -> 'Otonoke' (romaji first)
+    confident = bool(title_found and title and (artist or series))
     return ParsedTitle(title=title, artist=artist, series=series, variant=variant, category=category,
                        confident=confident, theme_kind=kind, theme_number=number, title_found=title_found,
                        is_ost=is_ost)

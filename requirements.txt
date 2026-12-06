@@ -7,5 +7,6 @@ yt-dlp
 mutagen
 pillow
 rapidfuzz
+pykakasi
 pytest
 httpx

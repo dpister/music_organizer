@@ -41,3 +41,12 @@ def test_finalize(artist, title, variant, exp_artist, exp_title):
 ])
 def test_names_that_look_like_separators(raw, expected):
     assert normalize_artist_field(raw) == expected
+
+
+def test_ampersand_group_merges_with_separately_listed_members():
+    from music_organizer.metadata.artists import merge_ampersand_groups
+    assert merge_ampersand_groups(["SawanoHiroyuki[nZk]", "Tielle & Gemie", "Tielle", "Gemie"]) == \
+        ["SawanoHiroyuki[nZk]", "Tielle", "Gemie"]
+    assert merge_ampersand_groups(["SawanoHiroyuki[nZk]", "Tielle & Gemie", "Gemie"]) == \
+        ["SawanoHiroyuki[nZk]", "Tielle & Gemie"]
+    assert merge_ampersand_groups(["MYTH & ROID"]) == ["MYTH & ROID"]

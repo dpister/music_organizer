@@ -47,7 +47,24 @@ def _create_engine() -> Engine:
             with _engine.begin() as conn:
                 conn.exec_driver_sql("UPDATE track SET needs_review = CASE WHEN db_status = 'matched' "
                                      "AND db_dirty = 0 THEN 0 ELSE 1 END")
+        _migrate_hints(_engine)
     return _engine
+
+
+def _migrate_hints(engine: Engine) -> None:
+    """Hints (💡) replaced unlocked manual edits ("guesses"): a field you last edited by hand without locking it
+    becomes a hint, once (hinted_fields is NULL until then)."""
+    import json  # noqa: PLC0415
+    with engine.begin() as conn:
+        todo = conn.exec_driver_sql("SELECT id, locked_fields FROM track WHERE hinted_fields IS NULL").fetchall()
+        for track_id, locked in todo:
+            locked = set(json.loads(locked) if isinstance(locked, str) else locked or [])
+            last: dict[str, str] = {}
+            for field, origin in conn.exec_driver_sql(
+                    "SELECT field, origin FROM changelog WHERE track_id = ? ORDER BY id", (track_id,)):
+                last[field] = origin
+            hinted = sorted(f for f, o in last.items() if o == "manual" and f not in locked)
+            conn.exec_driver_sql("UPDATE track SET hinted_fields = ? WHERE id = ?", (json.dumps(hinted), track_id))
 
 
 def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:

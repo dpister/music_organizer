@@ -42,8 +42,10 @@ class Config:
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
+    # "common" (the name the song videos use, English when tied: Pop Team Epic, Tonikaku Kawaii),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
-    anime_name_language: str = "romaji"
+    anime_name_language: str = "common"
+    name_rules_version: int = 2
     # Netscape-format cookies.txt exported from your browser (used for playlists + downloads).
     cookies_file: str = ""
     # Alternative: "firefox" or "chrome" to read cookies straight from the browser.
@@ -76,6 +78,10 @@ def load_config() -> Config:
         return Config()
     raw = json.loads(path.read_text(encoding="utf-8"))
     known = {f.name for f in fields(Config)}
+    if raw.get("name_rules_version", 1) < 2:  # anime names: "the more common name" replaced the romaji default
+        if raw.get("anime_name_language", "romaji") == "romaji":
+            raw["anime_name_language"] = "common"
+        raw["name_rules_version"] = 2
     return Config(**{k: v for k, v in raw.items() if k in known})
 
 
