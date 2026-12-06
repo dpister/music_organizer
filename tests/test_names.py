@@ -157,7 +157,7 @@ def test_guess_is_corrected_by_database_but_lock_is_not(env, session, monkeypatc
 
 
 def test_store_title_replaces_a_japanese_title(env, session, monkeypatch):
-    """Rule N3/M5: the Western store's title of the same recording, as the store writes it."""
+    """The Western store's title of the same recording, as the store writes it."""
     from music_organizer.services import anime_info
     t = Track(title="サイサキ", artist="Reol")
     session.add(t)

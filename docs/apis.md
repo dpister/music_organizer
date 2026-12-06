@@ -1,0 +1,84 @@
+# Online services (APIs)
+
+Every online service the app talks to: what it is used for, how fast it may be called, and what is sent.
+How the answers are used is in [matching-rules.md](matching-rules.md).
+
+## One door: `metadata/http.py`
+- Every call goes through `http.get_json` / `http.get_bytes`. yt-dlp makes its own requests, so
+  `http.acquire("youtube")` is called before each yt-dlp call.
+- Never call a service directly. A new service needs an entry in `LIMITS` and a row in this file.
+- Tests never go online: lookups are switched off (`anime_lookup=False`, `music_db_lookup=False`) and providers
+  are monkeypatched.
+
+## Services
+
+| Service | Key in `LIMITS` | Used for | Endpoint | Account / key |
+|---|---|---|---|---|
+| Deezer | `deezer` | Song search (first choice); "is this channel an artist?" (exact name, ≥ 1000 fans); Western store title | `api.deezer.com/search`, `/search/artist` | none |
+| iTunes (US) | `itunes` | Song search; Western store title | `itunes.apple.com/search` | none |
+| iTunes Japan | `itunes` | Song search for Japanese-script names (`country=JP`) | same | none |
+| MusicBrainz | `musicbrainz` | Song search; an artist's recordings; Latin names of artists (aliases) | `musicbrainz.org/ws/2/recording`, `/artist` | none |
+| AcoustID | `acoustid` | Audio fingerprint → MusicBrainz recordings (downloaded songs only) | `api.acoustid.org/v2/lookup` (POST) | free API key (Settings); needs `fpcalc` |
+| AnisongDB | `anisongdb` | Anime themes of a series; "which anime is this song from?" by song title or artist | `anisongdb.com/api/search_request` (POST) | none |
+| AnimeThemes | `animethemes` | Anime themes (OP/ED lists) of a series | `api.animethemes.moe/search` | none |
+| Anime News Network | `ann` | Anime themes from the encyclopedia (XML) | `animenewsnetwork.com/encyclopedia/api.xml` | none |
+| Jikan (MyAnimeList) | `jikan` | Anime themes of a series | `api.jikan.moe/v4/anime` | none |
+| AniList | `anilist` | Official anime names, AniList id, season number (prequel chain), "is this an anime at all?" | `graphql.anilist.co` (POST, GraphQL) | none |
+| YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download | yt-dlp | optional cookies (Settings) |
+| Cover images | `images` | Cover downloads: YouTube thumbnails (`i.ytimg.com`), Cover Art Archive, Deezer and Apple image servers | image URLs | none |
+
+Order of use:
+- **Music databases:** Deezer → iTunes → MusicBrainz; Japanese-script names also go to iTunes Japan and
+  MusicBrainz (`metadata/musicdb.py`, `PROVIDERS` / `NATIVE_PROVIDERS`).
+- **Anime databases:** AnisongDB → AnimeThemes → Anime News Network → Jikan, each retried with AniList's official
+  names when the spelling finds nothing (`metadata/anime.py`).
+
+## Limits
+
+The app's own limits, as set in `LIMITS`. They are at or below what each service publishes; where a service
+publishes nothing, the limit is a conservative one of ours.
+
+| Service | Gap between calls | Per minute | Per day (our budget) | Based on |
+|---|---|---|---|---|
+| Deezer | 0.15 s | 300 | 20 000 | Deezer: 50 requests / 5 s |
+| iTunes (US + Japan together) | 3 s | 20 | 2 000 | Apple: about 20 requests / minute |
+| MusicBrainz | 1.1 s | 50 | 10 000 | MusicBrainz: 1 request / second |
+| AcoustID | 0.34 s | 180 | 10 000 | AcoustID: 3 requests / second |
+| AnimeThemes | 0.7 s | 80 | 5 000 | AnimeThemes: 90 requests / minute |
+| Jikan | 0.5 s | 55 | 5 000 | Jikan: 3 / second, 60 / minute |
+| AniList | 2.1 s | 28 | 5 000 | AniList: 90 / minute, 30 while degraded |
+| Anime News Network | 1 s | 50 | 2 000 | ours (none published) |
+| AnisongDB | 1 s | 40 | 3 000 | ours (none published) |
+| YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (polite, avoids blocks) |
+| Cover images | 0.2 s | 200 | 20 000 | ours |
+| any other name | 1 s | 30 | 1 000 | default |
+
+- The per-minute limit is a rolling 60 seconds; the daily budget resets at midnight (local date).
+- A call waits until the gap and the per-minute limit allow it. It is never dropped for being too fast.
+- AniList and iTunes are the slow ones: they set the pace of a full database check (a few seconds per song).
+
+## When a service fails
+- **Daily budget used up:** `LimitReached`. The service is skipped until the next day; the check goes on with
+  the other services.
+- **429 (too many requests) or 503:** retried up to 3 times. The wait is what the service asks for in
+  `Retry-After` (at most 65 s), otherwise 1.5 s, 3 s, 4.5 s.
+- **Still failing** (a 5xx or 429 answer, a timeout, no connection): the service is paused for 5 minutes
+  (`ProviderDown`), so one outage doesn't slow down every song. Cover image downloads don't pause anything.
+- **404 / 400** are answers ("no such entry"), not failures: nothing is paused.
+- A request times out after 8 seconds.
+- `http.is_down(provider)` says whether a service is paused or out of budget.
+- **Effect on a check:** if no music database can be reached, the song is "unavailable" and keeps its previous
+  names. If only AnisongDB can't be reached, the anime found by an earlier check stays.
+
+## Counting
+- Every call is counted per service: today and all time, in `data/api_usage.json`.
+- **Settings → Online services** shows today's calls against the budget, the last minute against the per-minute
+  limit, and marks a paused service.
+
+## What is sent
+- The search terms: song titles, artist names, anime names, video ids and URLs. For AcoustID, the audio
+  fingerprint and length of a downloaded file, plus your AcoustID API key.
+- The User-Agent `MusicOrganizer/0.1 ( https://github.com/dpister/music_organizer )`. It names the project
+  repository, never an email address.
+- Cookies (Settings) are only used by yt-dlp, for YouTube.
+- Nothing else: no library contents, file paths or account data.

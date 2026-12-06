@@ -1,7 +1,7 @@
-# 2026-12-01 — dry run of the new rules (M1–M11, N1–N7)
+# 2026-12-01 — dry run of the new rules
 
-All 183 songs of the anime playlist checked again on a copy of the library, every check starting from the video
-(M1). Your earlier unlocked edits counted as hints.
+All 183 songs of the anime playlist checked again on a copy of the library, every check starting from the video.
+Your earlier unlocked edits counted as hints.
 
 Result: 116 matched and green, 4 matched but orange, 28 not found, 21 doubts. 12 couldn't be checked because
 every database was unreachable at the end; they were checked again afterwards. 11 titles and 2 artists are
@@ -18,7 +18,7 @@ Still wrong or open:
 | Song | Result | Cause |
 |---|---|---|
 | Snow Halation - µ's | Title and artist swapped, doubt | The video is 33 s longer than Deezer's entry (intro), so the normal search gives a length doubt and the swapped search never runs. |
-| Petals, Cruel Clocks | Not found | The videos name no artist; the channel isn't credited by the database (M3). Fingerprint: no confident recording. |
+| Petals, Cruel Clocks | Not found | The videos name no artist; the channel isn't credited by the database. Fingerprint: no confident recording. |
 | STAND UP! | Doubt | Found, but the entry doesn't fit (see the song's note). |
 | Miku (Anamanaguchi) | No anime | AnisongDB returns nothing for "Miku" / "Anamanaguchi" today. |
 | すぱそにっ❤ | Title "Supasoni", no anime | The store's title; AnisongDB's "Super Soni♥" still isn't found. |

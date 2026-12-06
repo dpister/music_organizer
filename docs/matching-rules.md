@@ -3,26 +3,23 @@
 How the app decides which real song a video is, and where names come from. What the resulting fields should
 look like is in [naming-rules.md](naming-rules.md).
 
-Status: **under review.** Part 1 describes what the code does (`services/matching.py`, `services/naming.py`,
-`metadata/musicdb.py`, `metadata/anime.py`, `services/anime_info.py`). Part 2 points to the diagnosed failures.
-Part 3 lists what is still open.
+The code is in `services/matching.py`, `services/naming.py`, `metadata/musicdb.py`, `metadata/anime.py` and
+`services/anime_info.py`. The online services and their limits are in [apis.md](apis.md). Diagnosed failures of
+check runs are kept in [failures/](failures/), one file per run.
 
----
-
-## Part 1 — Current rules
-
-### Who decides a field
+## Who decides a field
 Every name field (title, artist, series, Info, category, variant) is in one of three states:
-- **Automatic:** written by the app. Thrown away at the start of every database check (M1).
+- **Automatic:** written by the app. Thrown away at the start of every database check
+  ([Start from the video](#order-of-a-database-check-job_check_db--check_track)).
 - **Hint (💡):** you typed it. It is searched with, and a database match may correct it. A corrected hint stays
   a hint: hint "lisa" → match "LiSA - Gurenge" makes "LiSA" a hint, "Gurenge" automatic.
 - **Locked (🔒):** taken as absolutely true, never changed automatically.
 
 🗑 forgets the hint/lock and puts back what an import of the video gives today.
 
-### Trust
+## Trust
 A song's name is **trusted** only when one of these is true:
-- A database entry agrees on title, artist, variant **and** length, **and** it fits the video (M2, below).
+- A database entry agrees on title, artist, variant **and** length, **and** it [fits the video](#fits-the-video).
 - The audio fingerprint identifies the recording.
 - You approve it ("DB approved"). This means "no database entry is needed": an entry the song still has
   (matched, doubtful or outdated) is discarded first, exactly like "Not in DB".
@@ -33,10 +30,12 @@ A song's name is **trusted** only when one of these is true:
 it gave goes back to what the video says (hints and locks stay). "↶ Forget 'wrong entry' marks" undoes it for the
 selected songs ("↺ Reset names to the video" keeps the marks).
 
-### Order of a database check (`job_check_db` → `check_track`)
-1. **Start from the video (M1):** every automatic field is put back to what the video says (as on import:
+## Order of a database check (`job_check_db` → `check_track`)
+1. **Start from the video:** every automatic field is put back to what the video says (as on import:
    parser + anime theme lookup). Hints and locked fields stay. Names written by an earlier match are never their
-   own evidence. (An approved song is left as it is.) If the databases can't be reached, the old names come back.
+   own evidence; a video that names no artist gives an empty artist, not the last check's credit. (An approved
+   song is left as it is.) If the databases can't be reached, the old names come back; if only the anime song
+   search (AnisongDB) can't be reached, the anime found before stays.
 2. **Audio fingerprint**, for downloaded songs only (AcoustID → MusicBrainz recordings).
 3. **Name search:** title + first artist, plus their alternative names, on Deezer → iTunes → MusicBrainz.
    Japanese-script names also go to iTunes Japan and MusicBrainz.
@@ -49,13 +48,14 @@ selected songs ("↺ Reset names to the video" keeps the marks).
 7. **Anime theme fallback:** if the name came from an anime theme database and no music database has the song,
    it counts as found, with the length unverified.
 
-Steps 3–6 only accept an entry that fits the video (**M2**); one that doesn't is a doubt, and the search goes on.
+Steps 3–6 only accept an entry that [fits the video](#fits-the-video); one that doesn't is a doubt, and the
+search goes on. This is deliberately strict: fewer wrong green songs, more to approve.
 
 The history keeps one entry per changed field per check (not the reset and the refill separately).
 
 After the check:
 - **Match:** the database's names replace automatic fields (and correct hints). Then voices and the channel
-  artist are credited (naming rules N1, N2), names are romanized, anime info is filled in, and the database cover
+  artist are credited ([naming rules](naming-rules.md#artist)), names are romanized, anime info is filled in, and the database cover
   is used.
 - **Doubt whose names fit the video** (only the length or version is unsure, e.g. a TV-size entry for a full
   video): the entry is the **best guess**. Its names are filled in exactly like a match (not its cover), and the
@@ -65,20 +65,20 @@ After the check:
   the song with title and artist the other way round, those names are used and the music databases are searched
   once more ("Chitty Chitty Bang Bang - QUEENDOM" → "Chiki Chiki Banban" by QUEENDOM).
 
-### Fits the video (M2, M3)
+## Fits the video
 An entry found by name (`entry_fits` / `data_conflicts`) must not contradict the video:
 - **Title:** if the video names a song, one spelling of the entry's title must fit it (same reading in any
   script, or written in the video title).
 - **Artist:** if the video names artists, one of the entry's artists must be among them, written in the video
   title, or be the uploading channel (compared by reading: "Hiiragi Magnetite" = 柊マグネタイト).
-- **No artist named (M3):** if the video names neither an artist nor an anime that fits, an entry found by its
+- **No artist named:** if the video names neither an artist nor an anime that fits, an entry found by its
   title alone doesn't count ("Bad Apple!!": hundreds of covers share the title). The channel counts as the
   artist when the entry credits it.
-- Voice synths (GUMI, 重音テトSV, …) named in the video are never conflicting artists (M4).
+- Voice synths (GUMI, 重音テトSV, …) named in the video are never conflicting artists.
 - Your hints and locked names count as what the video says.
 - Found through the description: the description counts as the video.
 
-### Data step (how far the names can be trusted)
+## Data step (how far the names can be trusted)
 After each check the song's title, artist, series and Info are judged the same way and shown as the **Data** step:
 - **Green:** a database entry fits the video, and every name is readable.
 - **Orange (*Data?*):** anything else (counts as *Needs fixing*, tab *Data to check*):
@@ -88,10 +88,10 @@ After each check the song's title, artist, series and Info are judged the same w
 - **Approve data** marks it as fine; the approval is dropped when a later check judges differently.
   "DB approved" also approves the data.
 
-### Name comparison (`best_match`)
+## Name comparison (`best_match`)
 - Title ≥ 85 % alike (token set); artist ≥ 75 % alike; alternative names count.
 - **No artist known:** the title must be the same (≥ 95 %) and the length within 3 s. A title shorter than
-  6 letters never matches this way. (M3 above then still requires the video to name the artist or anime.)
+  6 letters never matches this way. (*Fits the video* then still requires the video to name the artist or anime.)
 - **Variants:** nightcore and sped-up must be 68–93 % of the original's length; slowed 107–150 %;
   extended ≥ 97 %; everything else within ±7 s (or ±5 %).
   Remix, cover, live, acoustic, instrumental and extended need an entry of the same version.
@@ -99,13 +99,13 @@ After each check the song's title, artist, series and Info are judged the same w
 - A length that doesn't fit makes the song **doubt** ("Unsure"), with the reason in the note. When several
   searches give a doubt, one whose names fit the video wins over one the video contradicts.
 
-### Audio fingerprint
+## Audio fingerprint
 - AcoustID's confidence must be ≥ 85 %.
 - One fingerprint often matches several recordings (the original, covers, re-releases). They are ranked by:
   1. same variant as the song;
   2. the video title names its title;
   3. the video names one of its artists;
-  4. **it credits more of the artists the video names (M10):** Lagtrain credited to Inabakumori + Kaai Yuki
+  4. **it credits more of the artists the video names:** Lagtrain credited to Inabakumori + Kaai Yuki
      wins over Inabakumori alone;
   (A Japanese title for a video written in Latin letters ranks like a named title: "恋愛サーキュレーション" by the
   original singers, 453 confirmations, wins over Myun's cover called "Renai Circulation" with 1. The video's
@@ -119,25 +119,25 @@ After each check the song's title, artist, series and Info are judged the same w
   - **Matched** if the database title is Japanese, the video writes it in Latin letters, and the artist agrees
     or the video names none ("僕の戦争" for "My War").
   - **Doubt** if the video names a different title, or a different artist (a cover?). A voice synth is not a
-    different artist (M4).
+    different artist.
   - **Doubt** if the variant differs.
 - A recording disputed by the fingerprint can't be confirmed afterwards by a name search.
 
-### Voice synths (M4)
+## Voice synths
 Voices (`metadata/voices.py`: Vocaloid, UTAU, Synthesizer V, CeVIO, VOICEROID, VOICEVOX…) named in the video
-are taken as correct: they are credited (naming rule N1) but never count as the producer or as a conflicting
+are taken as correct: they are credited ([naming rules](naming-rules.md#artist)) but never count as the producer or as a conflicting
 artist. The producer comes from the database or the channel (by reading). A song whose credit has only voices
 gets the channel as its producer ("【GUMI】 GAME OVER" by channel 混乱P).
 
-### Channel as artist (N2, M3)
+## Channel as artist
 The uploading channel counts as an artist only when it is confirmed: a YouTube Music "X - Topic" channel, or a
 name Deezer knows as an artist (exact name, ≥ 1000 fans). Labels and distributors (UNIVERSAL MUSIC JAPAN,
 Crunchyroll, Aniplex, …) never count. A confirmed channel is added to the credit (not for covers).
 
-### Anime info (`enrich_anime`, songs in the Anime category)
+## Anime info (`enrich_anime`, songs in the Anime category)
 1. AnisongDB is asked "which anime has this song?": by song title, then by artist (Latin names only). An entry
    counts if two of these agree: title, artist, the series we already have (+ OP/ED kind).
-   - **Loose rule (M6):** the artist agrees and the title is roughly alike (≥ 60 %) and at least 20 points closer
+   - **Loose rule:** the artist agrees and the title is roughly alike (≥ 60 %) and at least 20 points closer
      than any other song of that artist — only when no Latin title is known ("Saisaki" must match "Saisaki",
      never Reol's other song "Kissaki"). A small っ at the end of a word isn't read as "tsu" (すぱそにっ).
    - Nothing found: title and artist are tried swapped.
@@ -151,16 +151,16 @@ Crunchyroll, Aniplex, …) never count. A confirmed channel is added to the cred
      the video names another anime ("Blumenkranz" → Kill la Kill, also for the dj-Jo remix; "QUEENDOM" is also
      a Love Live! song, but the video says Ya Boy Kongming).
 2. Nothing found: a soundtrack album ("… Original Soundtrack") or the series we have is resolved through AniList.
-3. **One name per anime (M8):** the series is only written when AniList confirms it (its id is stored with the
+3. **One name per anime:** the series is only written when AniList confirms it (its id is stored with the
    song). Never another database's spelling: if AniList doesn't answer, the series stays as it is. Every song of
-   the same AniList id gets the same name (naming rule N5). An ambiguous short name ("Kiseijuu") is resolved
+   the same AniList id gets the same name ([naming rules](naming-rules.md#series-the-anime--game)). An ambiguous short name ("Kiseijuu") is resolved
    through another library song that already has an AniList id.
    A series from the video that AniList doesn't know at all ("Sayuri - Odd Eye「Mikazuki no Koukai」": an album) is
    removed (unless hinted or locked); if AniList can't be reached it stays.
 4. The AniList prequel chain gives the season (see [naming-rules.md](naming-rules.md#info-field-theme)).
-5. **Insert songs (M7):** the anime is always added; the Info stays blank (naming rule N6).
+5. **Insert songs:** the anime is always added; the Info stays blank.
 
-### Romaji sources (M5)
+## Romaji sources
 Used for confirmed songs, in this order (never for hinted or locked fields):
 1. Names you chose (Names page).
 2. **The Western stores:** the title iTunes US / Deezer use for the same recording: same artist, same version,
@@ -174,21 +174,3 @@ Used for confirmed songs, in this order (never for hinted or locked fields):
    the artist's own name (澤野弘之 → Hiroyuki Sawano), never a different name (deadman 死人 ≠ Noah Ryan Murphy).
 
 A pykakasi reading itself is never written into a field.
-
-### Limits
-Every online call goes through `metadata/http.py`, with per-provider limits. A full check takes a few seconds per
-song; AniList (30 calls a minute) and iTunes (20 a minute) are the slow ones.
-
----
-
-## Part 2 — Known failures
-
-Diagnosed failures are kept in [failures/](failures/), one file per check run.
-
----
-
-## Part 3 — Open
-
-Nothing open. Decided 2026-12-06: M2 stays strict (any contradiction makes an entry a doubt: fewer wrong green
-songs, more to approve). M3: a channel counts as an artist only as a "- Topic" channel or a Deezer artist with
-≥ 1000 fans.

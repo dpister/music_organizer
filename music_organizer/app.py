@@ -131,7 +131,7 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
                 continue
             ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}".strip(" -"))
             chosen = track.db_id if accept and track.db_status == "doubt" else ""
-            # Rule M1: start from what the video says (hints and locked fields stay), never from the last answer.
+            # Start from what the video says (hints and locked fields stay), never from the last answer.
             first_log = last_log_id(s)
             before = start_from_video(s, track, c)
             status = check_track(s, track, c, accept=chosen)
@@ -139,6 +139,9 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
                 track.data_approved = True  # you chose this entry: its names are yours too
             if status == "unavailable":
                 restore(track, before)  # databases unreachable: keep the previous names
+            elif before["series"] and not track.series and http.is_down("anisongdb"):
+                # the song search ('which anime is this song from?') was unreachable: keep the anime found before
+                track.series, track.theme = before["series"], before["theme"]
             log_net_changes(s, track, before, first_log)
             counts[status] = counts.get(status, 0) + 1
             if status != "matched" and track.cover_source == "database":

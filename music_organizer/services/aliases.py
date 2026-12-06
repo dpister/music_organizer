@@ -39,7 +39,7 @@ def junk_artist_name(name: str) -> bool:
 
 
 def same_artist_name(name: str, other: str) -> bool:
-    """Naming rule N4: a mixed name ('deadman 死人') may only become its own Latin part ('deadman'), never another
+    """A mixed name ('deadman 死人') may only become its own Latin part ('deadman'), never another
     name of the person ('Noah Ryan Murphy'). Other names: always fine."""
     if not (has_japanese(name) and re.search(r"[A-Za-z]", name)):
         return True
@@ -60,7 +60,7 @@ def add(session: Session, kind: str, canonical: str, names: list[str], source: s
         if not k or len(name) > 200:
             continue
         if kind == "artist" and source != "manual" and not same_artist_name(name, canonical):
-            continue  # a mixed name never goes under another name of the person (N4)
+            continue  # a mixed name never goes under another name of the person
         if session.exec(select(Alias).where(Alias.kind == kind, Alias.name_key == k)).first():
             continue
         session.add(Alias(kind=kind, canonical=canonical, name=name, name_key=k, source=source))

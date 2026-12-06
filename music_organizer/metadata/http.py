@@ -151,6 +151,15 @@ def usage_report() -> list[dict]:
         return out
 
 
+def is_down(provider: str) -> bool:
+    """Is the provider paused after a failure, or today's budget used up?"""
+    lim = _limit(provider)
+    with _lock:
+        _load_usage()
+        used = lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day
+    return used or _down_until.get(provider, 0) > time.monotonic()
+
+
 def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None) -> dict:
     return json.loads(get_bytes(url, provider, min_interval, data, "application/json").decode("utf-8"))
 

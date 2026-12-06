@@ -40,7 +40,7 @@ def test_theme_labels():
     assert anime.theme_label("OP", 1, 4) == "Season 4 OP1"
     assert anime.theme_label("ED", None, 1) == "ED"
     assert anime.theme_label("", None, 2, is_ost=True) == "Season 2 OST"
-    assert anime.theme_label("IN", None) == ""  # an insert-song listing doesn't place the song (rule N6)
+    assert anime.theme_label("IN", None) == ""  # an insert-song listing doesn't place the song
     assert anime.parse_theme_label("Season 2 OP1") == ("OP", 1, 2, False)
 
 
@@ -147,12 +147,12 @@ def test_check_fills_series_info_and_romaji_from_anime_db(env, session, anisong,
     monkeypatch.setattr(anime, "series_info", lambda name, language="romaji", anilist_id=None: anime.SeriesInfo(
         "Kimetsu No Yaiba", None, [], 101922, "TV", names))
     assert check_track(session, t, env) == "matched"
-    # No video names either name: the tie goes to the English one (rule N5)
+    # No video names either name: the tie goes to the English one
     assert (t.title, t.series, t.theme, t.series_id) == ("Gurenge", "Demon Slayer: Kimetsu No Yaiba", "OP1", 101922)
 
 
 def test_one_common_name_per_anime(env, session):
-    """Rule N5/M8: the name the library's videos of this anime use; every song of it gets the same name."""
+    """The name the library's videos of this anime use; every song of it gets the same name."""
     from music_organizer.services.anime_info import _same_name_everywhere, common_series_name
     names = {"romaji": "Poputepipikku", "english": "Pop Team Epic"}
     a = Track(title="POP TEAM EPIC", series="Poputepipikku", series_id=7, category="Anime")

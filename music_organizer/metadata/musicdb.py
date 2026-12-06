@@ -15,7 +15,7 @@ from functools import lru_cache
 
 from rapidfuzz import fuzz
 
-from music_organizer.metadata.artists import split_artists
+from music_organizer.metadata.artists import character_mask, split_artists
 from music_organizer.metadata.http import get_json
 from music_organizer.metadata.title_parser import VARIANT_LABELS, detect_variant
 
@@ -153,12 +153,14 @@ def musicbrainz_search(title: str, artist: str, limit: int = 10) -> list[DbCandi
         rel = releases[0]["id"] if releases else None
         cover = (f"https://coverartarchive.org/release-group/{rg}/front-500" if rg
                  else f"https://coverartarchive.org/release/{rel}/front-500" if rel else "")
+        credit = [c for c in r.get("artist-credit") or [] if c.get("name")]
+        credit = [c for c, keep in zip(credit, character_mask([c.get("joinphrase", "") for c in credit])) if keep]
         out.append(DbCandidate(
             provider="MusicBrainz", id=f"musicbrainz:{r['id']}", url=f"https://musicbrainz.org/recording/{r['id']}",
             title=r.get("title") or "", artist="".join(
                 c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit") or []),
-            artists=[_mb_latin_name(c) for c in r.get("artist-credit") or [] if c.get("name")],
-            native_artists=[c["name"] for c in r.get("artist-credit") or [] if c.get("name")],
+            artists=[_mb_latin_name(c) for c in credit],
+            native_artists=[c["name"] for c in credit],
             duration=r["length"] / 1000 if r.get("length") else None,
             album=releases[0].get("title", "") if releases else "", year=dates[0][:4] if dates else "",
             cover_url=cover,

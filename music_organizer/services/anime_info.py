@@ -67,7 +67,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     found = anime.find_song(titles, artists, track.series, kind, lang, number, season) if (titles or artists) else None
     swapped = False
     if found is None and titles and artists:
-        # 'Snow Halation - µ's': the video may write title and artist the other way round (rule M6)
+        # 'Snow Halation - µ's': the video may write title and artist the other way round
         found = anime.find_song(artists, titles, track.series, kind, lang, number, season)
         swapped = found is not None
     series, series_id, names = "", None, {}
@@ -84,7 +84,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
             _set(session, track, "artist", singer)
     if found:
         season = found.season
-        if found.series_id:  # AniList confirmed the anime: its name (never another database's spelling, M8)
+        if found.series_id:  # AniList confirmed the anime: its name (never another database's spelling)
             series, series_id, names = found.series, found.series_id, found.series_names
         if found.kind:
             kind, number, is_ost = found.kind, found.number, False
@@ -118,7 +118,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
 
 def _library_series_id(session: Session, track: Track, name: str) -> int | None:
     """A short, ambiguous name ('Kiseijuu') is resolved through another song of the library that already knows its
-    anime (rule M8): same series name, or a known alternative name of it."""
+    anime: same series name, or a known alternative name of it."""
     from sqlmodel import select  # noqa: PLC0415
     names = {aliases.key(n) for n in aliases.names(session, "series", name)}
     short = romaji.fold(name)
@@ -133,7 +133,7 @@ def _library_series_id(session: Session, track: Track, name: str) -> int | None:
 
 
 def common_series_name(session: Session, series_id: int, names: dict, fallback: str, src, language: str) -> str:
-    """Rule N5: one name per anime, the more common one.
+    """One name per anime, the more common one.
     1. Your choice on the Names page.
     2. Setting "common": the name the song videos of this anime in the library use (their titles are written by
        the community: "POP TEAM EPIC", "Tonikaku Kawaii"); a tie goes to the English name.
@@ -199,7 +199,7 @@ def romanize(session: Session, track: Track, src=None, candidate: musicdb.DbCand
         if new != parts and _set(session, track, "artist", join_artists(new)):
             changed.append("artist")
     if romaji.has_japanese(track.title) and not track.is_locked("title") and not track.is_hinted("title"):
-        # Romaji sources in order (rule M5): your names (Names page), the Western stores (same recording), the
+        # Romaji sources in order: your names (Names page), the Western stores (same recording), the
         # anime song database (enrich_anime), Latin text in the video title, other known spellings.
         title = track.title
         latin = aliases.canonical(session, "title", title, manual_only=True)
@@ -232,7 +232,7 @@ STORE_SEARCHES = _store_searches  # tests replace this (no network)
 
 
 def store_title(session: Session, track: Track, duration: float | None, video_text: str = "") -> str:
-    """Rule N3/M5: the Latin title a Western store (iTunes US, Deezer) uses for the same recording: same artist,
+    """The Latin title a Western store (iTunes US, Deezer) uses for the same recording: same artist,
     same version, length within 2 s, and a title that reads like the Japanese one ('ラグトレイン' -> 'Lagtrain',
     'サイサキ' -> 'SAISAKI') or that the video writes next to it ('悲しみがとまらない I CAN'T STOP THE LONELINESS').
     Taken as the store writes it. '' if no store has it."""

@@ -16,6 +16,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   yt-dlp calls). Each provider has a `Limit` in `LIMITS` (min gap, per minute, per day; the published limit or a
   conservative one); calls are counted (data/api_usage.json, Settings page) and the daily budget is enforced
   (`LimitReached` → skip the provider). Never call a service directly, and add a `Limit` for any new provider.
+  Details: [docs/apis.md](docs/apis.md).
   Retries on 429/503; a failing provider is skipped for 5 min. The User-Agent names the project repo, never the
   user's email.
 
@@ -43,15 +44,18 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 - Long work runs in a single background worker (`services/jobs.py`); song jobs use `submit_tracks` + `track_scope`
   so rows show "Checking…" and refresh themselves until done.
 
-## Naming and matching rules
+## Rules and API docs
 The rules live in `docs/` (read them before changing any naming or matching code, and update them with it):
 - [docs/naming-rules.md](docs/naming-rules.md): what title, artist, series, Info, category and variant should
   look like (romaji first, artist lists, clean series names, seasons in Info).
 - [docs/matching-rules.md](docs/matching-rules.md): how a video is identified: trust, check order, length and
   variant rules, fingerprint choice, anime info, romaji sources.
 
-Both are under review: Part 1 is what the code does, Part 3 lists what is still open. Diagnosed failures of check
-runs go in `docs/failures/` (one file per run), not in the rules.
+- [docs/apis.md](docs/apis.md): every online service: what it is used for, its limits, what is sent. Update it
+  with any change to `metadata/http.py` or a provider.
+
+The rules describe what the code does. Diagnosed failures of check runs go in `docs/failures/` (one file per
+run), not in the rules.
 
 ## Layout
 `app.py` routes · `config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·

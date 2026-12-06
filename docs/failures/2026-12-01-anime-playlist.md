@@ -1,8 +1,8 @@
 # 2026-12-01 — full anime playlist check
 
 Results of re-checking every song of the anime playlist (183 songs) with the database. Each row is a song
-that came out wrong, with its diagnosed cause. Rule references point to Part 3 of
-[naming-rules.md](../naming-rules.md) (N…) and [matching-rules.md](../matching-rules.md) (M…).
+that came out wrong, with its diagnosed cause. The rules are in [naming-rules.md](../naming-rules.md) and
+[matching-rules.md](../matching-rules.md).
 
 ## Names
 

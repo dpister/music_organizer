@@ -150,7 +150,7 @@ def title_case(name: str) -> str:
 
 def theme_label(kind: str, number: int | None, season: int | None = None, is_ost: bool = False) -> str:
     """Info field: 'OP1', 'Season 2 ED', 'Season 3 OST'. Blank when the song can't be placed with certainty:
-    an insert-song listing only says the song was played in some episode (rule N6)."""
+    an insert-song listing only says the song was played in some episode."""
     kind = "" if kind == "IN" else kind
     base = f"{kind}{number or ''}" if kind else "OST" if is_ost else ""
     if season and season > 1:

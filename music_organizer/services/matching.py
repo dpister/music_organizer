@@ -102,7 +102,7 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
         known = aliases.canonical(session, "artist", name)
         if known and not aliases.same_artist_name(name, known) \
                 and not aliases.canonical(session, "artist", name, manual_only=True):
-            known = None  # 'deadman 死人' is never 'Noah Ryan Murphy' (naming rule N4)
+            known = None  # 'deadman 死人' is never 'Noah Ryan Murphy'
         if known and (aliases.is_latin(known) or not aliases.is_latin(name)):
             if aliases.canonical(session, "artist", known, manual_only=True):
                 return known  # your choice on the Names page
@@ -570,7 +570,7 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     song = romaji.fold(_base_title(clean_db_title(c.title)))
     parts = [p for p in parts if romaji.fold(p) != song or any(romaji.fold(a) == song for a in c.artists)]
     db_artists = merge_ampersand_groups(_localized_artists(session, parts, c.artists, track.id))
-    # Remixes: the database's credit as it is (rule N7), no remixer added back from the title
+    # Remixes: the database's credit as it is, no remixer added back from the title
     artist, _ = finalize(join_artists(db_artists), track.title, "original")
     if artist and artist != track.artist:
         set_field(session, track, "artist", artist, origin="database")
@@ -616,7 +616,7 @@ def _video_names(src) -> tuple[str, str, list[str], str, str]:
 
 def data_conflicts(session: Session, track: Track, src, how: str = "", title: str | None = None,
                    artists: list[str] | None = None) -> list[str]:
-    """What the video contradicts (rule M2: a match must fit the video). Empty list = everything fits.
+    """What the video contradicts (a match must fit the video). Empty list = everything fits.
 
     Without title/artists: the song's own title / artist / series are judged; fields you locked or gave as a hint
     are yours and not judged. With title/artists: a database entry's names are judged before it is accepted; your
@@ -664,7 +664,7 @@ def data_conflicts(session: Session, track: Track, src, how: str = "", title: st
             out.append(f"the video names {', '.join(ref_artists)}, not {', '.join(parts)}")
         elif not ref_artists and not in_video and how not in ("fingerprint", "anime") and not series_fits:
             # 'Bad Apple!!', 'Petals': a title alone (hundreds of covers share it). Title + anime is specific
-            # enough ('Steins;Gate Opening - Hacking to the Gate'). (Rule M3)
+            # enough ('Steins;Gate Opening - Hacking to the Gate').
             out.append(f"the video names no artist: {', '.join(parts)} was found by the title alone")
 
     if not entry and v_series and track.series and not trusted("series") and not series_fits:
@@ -673,7 +673,7 @@ def data_conflicts(session: Session, track: Track, src, how: str = "", title: st
 
 
 def entry_fits(session: Session, track: Track, src, r: musicdb.MatchResult, how: str) -> musicdb.MatchResult:
-    """Rule M2 for name matches: an entry whose title or artist the video contradicts is only a doubt."""
+    """An entry whose title or artist the video contradicts is only a doubt."""
     if r.status != "matched" or r.candidate is None:
         return r
     c = r.candidate
@@ -697,7 +697,7 @@ SERIES_SONG = _series_song  # tests replace this (no network)
 
 
 def _anime_connection(session: Session, track: Track, src, c: musicdb.DbCandidate) -> list[str]:
-    """Rule M3 with an anime: when the video names the anime but no artist ('Parasyte _ Next to you'), an entry
+    """When the video names the anime but no artist ('Parasyte _ Next to you'), an entry
     found by its title must be connected to that anime: its album names it, or the anime song database lists the
     song for it. ('Next To You' by Ben L'oncle Soul is another song of the same name.)"""
     text, _v_title, v_artists, v_series, channel = _video_names(src)
@@ -847,7 +847,7 @@ _LABELS = re.compile(r"\b(?:records?|music|entertainment|label|anime|crunchyroll
 
 
 def channel_artist(channel: str) -> str:
-    """Rule N2/M3: the uploading channel counts as an artist only when it can be confirmed to be one: a YouTube
+    """The uploading channel counts as an artist only when it can be confirmed to be one: a YouTube
     Music "X - Topic" channel, or an artist a music database knows (Deezer, exact name, real following).
     'ななひら / Nanahira' -> 'Nanahira'; 'UNIVERSAL MUSIC JAPAN' -> ''."""
     name = re.sub(r"\s*-\s*topic$", "", channel or "", flags=re.I).strip()
@@ -868,9 +868,9 @@ def channel_artist(channel: str) -> str:
 
 
 def _credit_people_and_voices(session: Session, track: Track, src, video_voices: list[str]) -> None:
-    """After a match: voices the video names are credited after the people (rule N1); a song credited only to a
-    voice gets the channel as its producer (rule M4: '【GUMI】 GAME OVER' by channel 混乱P); a confirmed artist
-    channel is credited too (rule N2: 'ななひら / Nanahira' uploading Camellia's 'Petals')."""
+    """After a match: voices the video names are credited after the people; a song credited only to a
+    voice gets the channel as its producer ('【GUMI】 GAME OVER' by channel 混乱P); a confirmed artist
+    channel is credited too ('ななひら / Nanahira' uploading Camellia's 'Petals')."""
     if track.is_locked("artist"):
         return
     current = split_artists(track.artist)

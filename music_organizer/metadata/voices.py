@@ -1,7 +1,7 @@
 """Voice synthesizers (Vocaloid, UTAU, Synthesizer V, CeVIO, VOICEROID...): the voice, not the producer.
 
 A video titled "【GUMI】 GAME OVER" names the voice; the song is by the producer (the channel, 混乱P). A voice is
-never a *conflicting* artist, and (naming rule N1) it is credited after the producer, in its Latin name.
+never a *conflicting* artist, and it is credited after the producer, in its Latin name.
 """
 from __future__ import annotations
 
@@ -70,7 +70,7 @@ def is_voice(name: str) -> bool:
 
 
 def credit(artists: list[str]) -> list[str]:
-    """Rule N1: people first (producer, singers), then the voices in their Latin name, each once.
+    """People first (producer, singers), then the voices in their Latin name, each once.
     ['重音テトSV', '柊マグネタイト'] -> ['柊マグネタイト', 'Kasane Teto']."""
     people: list[str] = []
     voice_list: list[str] = []

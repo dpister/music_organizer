@@ -254,7 +254,7 @@ def test_hint_lock_and_reset_to_the_video(env, session):
 
 
 def test_check_starts_from_the_video_and_keeps_hints(env, session, monkeypatch):
-    """Rule M1: names written by an earlier (wrong) match are discarded before searching; a hint is searched
+    """Names written by an earlier (wrong) match are discarded before searching; a hint is searched
     with, may be corrected by the match, and stays a hint."""
     from music_organizer.app import job_check_db
     from music_organizer.db.models import ChangeLog, Source

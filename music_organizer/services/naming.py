@@ -206,7 +206,7 @@ def free_fields(track: Track) -> list[str]:
 
 
 def start_from_video(session: Session, track: Track, cfg: Config) -> dict[str, str]:
-    """Rule M1: a database check starts from the song's original state. Every field the algorithm wrote is put
+    """A database check starts from the song's original state. Every field the algorithm wrote is put
     back to what the video says (as on import); hints and locked fields stay. Nothing is logged: the caller logs
     the net change after the check (see log_net_changes). Returns the values before, to restore or compare."""
     before = {f: getattr(track, f) for f in NAME_FIELDS}
@@ -219,7 +219,7 @@ def start_from_video(session: Session, track: Track, cfg: Config) -> dict[str, s
     free = free_fields(track)
     for f in free:
         value = d.values.get(f, "")
-        if value or f in ("series", "theme"):
+        if value or f != "title":  # a video that names no artist gives none (not the last check's credit)
             setattr(track, f, value)
     if "category" in free:
         track.category_source = d.category_source
@@ -292,7 +292,7 @@ def tidy_series_aliases(session: Session) -> int:
         if junk_artist_name(a.canonical):
             session.delete(a)
             changed += 1
-        elif not same_artist_name(a.name, a.canonical):  # 'deadman 死人' filed under 'Noah Ryan Murphy' (N4)
+        elif not same_artist_name(a.name, a.canonical):  # 'deadman 死人' filed under 'Noah Ryan Murphy'
             session.delete(a)
             changed += 1
     return changed

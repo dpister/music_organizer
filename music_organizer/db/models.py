@@ -25,7 +25,7 @@ class Track(SQLModel, table=True):
     title: str = ""
     artist: str = ""
     series: str = ""  # anime / game / album the song belongs to
-    series_id: int | None = None  # AniList id of the anime's first season: one name per anime (rule M8)
+    series_id: int | None = None  # AniList id of the anime's first season: one name per anime
     category: str = "Music"
     variant: str = "original"
     # What the song is for its series: "OP1", "ED2", "OST", "Insert Song"... (shown as "Info")

@@ -123,7 +123,7 @@ def test_ann_and_mal_theme_lines(line, title, artist, num, aliases):
 
 
 @pytest.mark.parametrize("raw,uploader,title,artist,series", [
-    # M9 (2026-12-01 check): swapped title/artist is left to the swapped database searches
+    # Swapped title/artist is left to the swapped database searches
     ("Snow Halation - µ's [FULL ENG/ROM LYRICS + COLOR CODED] | Love Live!", "", "μ's", "Snow Halation", "Love Live!"),
     ("I AM -by KEN ARAI ::(Parasyte:The Maxim / Kiseijuu: Sei no Kakuritsu) OST", "", "I AM", "KEN ARAI",
      "Kiseijuu: Sei no Kakuritsu"),

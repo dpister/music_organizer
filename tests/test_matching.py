@@ -360,7 +360,7 @@ def test_channel_counts_as_artist_only_when_confirmed(monkeypatch):
 
 
 def test_a_name_match_that_doesnt_fit_the_video_is_only_a_doubt(env, session, track, monkeypatch):
-    """Rule M2: 'GAME OVER' by GUMI found 'Music mode' by Amk through some search: not a match."""
+    """'GAME OVER' by GUMI found 'Music mode' by Amk through some search: not a match."""
     src = session.get(Source, track.preferred_source_id)
     src.title, src.uploader = "【GUMI】 GAME OVER", "混乱P"
     track.title, track.artist = "GAME OVER", "GUMI"

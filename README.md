@@ -1,6 +1,6 @@
 # Music Organizer
 
-A local-first music library for YouTube-sourced music including special handling for difficult to tag music, like anime songs, game OSTs, remixes and unofficial uploads.
+A local-first music library for YouTube-sourced music including special handling for music that is difficult to tag, like anime songs, game OSTs, remixes and unofficial uploads.
 Each song is stored once, kept with consistent names and covers, and saved even when its YouTube video disappears.
 
 ## Run
@@ -47,7 +47,8 @@ Export your YouTube cookies to a `cookies.txt` file and enter its path in **Sett
 - **Playlists without duplicates:** files live once in `/Library`. Each playlist is published as
   1. an `.m3u8` file (relative paths) in the library,
   2. the `Grouping` / `PLAYLISTS` tag inside each file.
-- All online services are rate limited and counted (**Settings → Online services**).
+- All online services are rate limited and counted (**Settings → Online services**). Which services, their
+  limits and what is sent: [docs/apis.md](docs/apis.md).
 
 Recommended players: **Musicolet** or **Poweramp** (Android), **MusicBee** or **foobar2000** (PC). Sync the library folder to your phone with **Syncthing**.
 

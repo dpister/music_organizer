@@ -50,3 +50,26 @@ def test_ampersand_group_merges_with_separately_listed_members():
     assert merge_ampersand_groups(["SawanoHiroyuki[nZk]", "Tielle & Gemie", "Gemie"]) == \
         ["SawanoHiroyuki[nZk]", "Tielle & Gemie"]
     assert merge_ampersand_groups(["MYTH & ROID"]) == ["MYTH & ROID"]
+
+
+@pytest.mark.parametrize("raw, expected", [
+    # character songs: the characters are credited, their voice actors aren't
+    ("桜島麻衣(CV:瀬戸麻沙美)", "桜島麻衣"),
+    ("桜島麻衣、古賀朋絵(CV:瀬戸麻沙美、東山奈央)", "桜島麻衣, 古賀朋絵"),
+    ("Mai Sakurajima (CV: Asami Seto), Tomoe Koga (CV: Nao Toyama)", "Mai Sakurajima, Tomoe Koga"),
+    ("双葉理央（CV：種﨑敦美）", "双葉理央"),
+    ("TrySail, 桜島麻衣 (CV. 瀬戸麻沙美)", "TrySail, 桜島麻衣"),
+    ("(CV: Asami Seto)", "Asami Seto"),  # nobody else is named
+    ("CVS (Remix)", "CVS (Remix)"),
+])
+def test_character_credits_drop_the_voice_actors(raw, expected):
+    assert normalize_artist_field(raw) == expected
+
+
+def test_character_mask_for_database_credits():
+    from music_organizer.metadata.artists import character_mask
+    group = ["、", "、", "(CV:", "、", "、", ")"]  # A、B、C(CV:x、y、z)
+    assert character_mask(group) == [True, True, True, False, False, False]
+    pairs = ["(CV:", ")、", "（CV：", "）"]  # A(CV:x)、B（CV：y）
+    assert character_mask(pairs) == [True, False, True, False]
+    assert character_mask([" & ", ""]) == [True, True]

@@ -56,8 +56,39 @@ def core_tokens(name: str) -> frozenset[str]:
     return frozenset(words) if len(words) >= 2 else frozenset()
 
 
+# Character songs: '桜島麻衣(CV:瀬戸麻沙美)' or '桜島麻衣、古賀朋絵(CV:瀬戸麻沙美、東山奈央)'. The characters are
+# credited; their voice actors (the names inside the CV brackets) are not.
+_CV = r"[(（\[]\s*C\.?V(?![A-Za-z])\.?\s*[.:：．]?\s*"
+_CV_GROUP = re.compile(_CV + r"([^)）\]]*)[)）\]]", re.IGNORECASE)
+_CV_OPEN = re.compile(_CV + r"$", re.IGNORECASE)
+_CLOSE = re.compile(r"[)）\]]")
+
+
+def character_mask(joinphrases: list[str]) -> list[bool]:
+    """For a database credit given as names + the joinphrase after each name (MusicBrainz, AcoustID): False for
+    the voice actors inside '(CV: …)' brackets, True for everyone else (the characters, a band next to them)."""
+    keep = [True] * len(joinphrases)
+    inside = False
+    for i, j in enumerate(joinphrases):
+        j = j or ""
+        if inside:
+            keep[i] = False
+            inside = not _CLOSE.search(j)
+        elif _CV_OPEN.search(j):
+            inside = True
+    return keep if any(keep) else [True] * len(joinphrases)
+
+
+def _split_cv(text: str, split_ampersand: bool) -> list[str]:
+    """The names outside the CV brackets; a credit that is only a CV bracket keeps its names."""
+    return (split_artists(_CV_GROUP.sub(", ", text), split_ampersand)
+            or split_artists(", ".join(m.group(1) for m in _CV_GROUP.finditer(text)), split_ampersand))
+
+
 def split_artists(text: str, split_ampersand: bool = False) -> list[str]:
     text = _HASHTAG.sub(" ", text or "")
+    if _CV_GROUP.search(text):
+        return _split_cv(text, split_ampersand)
     parts = _SPLIT.split(_BRACKET_FEAT.sub(r", \1", _JUNK.sub(" ", text)))
     if split_ampersand:
         parts = [p for part in parts for p in _SPLIT_AMP.split(part)]

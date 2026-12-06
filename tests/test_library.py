@@ -248,10 +248,10 @@ def test_a_not_found_answer_does_not_pause_the_provider(monkeypatch):
     monkeypatch.setattr(http, "_fetch", fail(404))
     with pytest.raises(urllib.error.HTTPError):
         http.get_bytes("u", "anilist")
-    assert not http._down_until.get("anilist")
+    assert not http._down_until.get("anilist") and not http.is_down("anilist")
     monkeypatch.setattr(http, "_fetch", fail(500))
     with pytest.raises(urllib.error.HTTPError):
         http.get_bytes("u", "anilist")
-    assert http._down_until.get("anilist")
+    assert http._down_until.get("anilist") and http.is_down("anilist")
     http.reset()
     assert http._retry_after(urllib.error.HTTPError("u", 429, "x", {"Retry-After": "60"}, None), 1.5) == 60
