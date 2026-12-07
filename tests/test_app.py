@@ -200,7 +200,7 @@ def test_library_state_counts_and_tab_membership_update_live(env, session):
         state = client.get("/library-state?status=nodb").json()
         assert state["counts"]["nodb"] == 0 and state["ids"] == []
         assert state["counts"][""] == 1
-        assert "only happen" not in client.get("/").text and "listens" in client.get("/").text
+        assert "only happen" not in client.get("/").text and "recognised" in client.get("/").text
 
 
 def test_db_approve_removes_a_found_entry(env, session):
@@ -423,7 +423,7 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
         for label in ("♻ Reset Song", "➕ Add own DB Entry", "➖ Remove DB Entry", "↶ Forget wrong DB Entries",
                       "✕ Remove Data approval", "↺ Fill in Data automatically", "✕ Remove DB approval"):
             assert label in html
-        box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Bulk editing</legend>")]
+        box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Edit data</legend>")]
         order = [box.index(x) for x in ("Use found DB Entry", "Search Databases", "Add own DB Entry",
                                         "Approve without DB Entry", "Remove DB approval", "Remove DB Entry",
                                         "Mark wrong DB Entry", "Forget wrong DB Entries",

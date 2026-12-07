@@ -1,7 +1,7 @@
 <td class="editing">
   <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML"
         onsubmit="const i = this.elements.value; if (!i.value.trim() &amp;&amp; i.dataset.current) i.value = i.dataset.current">
-    {# A box to type in that also lists the labels already in the library (the datalists of the Bulk editing box).
+    {# A box to type in that also lists the labels already in the library (the datalists of the Edit data box).
        The browser doesn't offer what you typed before (autocomplete off). #}
     {% if field == 'variant' %}
       {# starts empty, so the list shows every variant; left empty, the variant stays as it is #}

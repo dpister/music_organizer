@@ -240,14 +240,14 @@ dialog.dialog h3 { margin-top: 0; }
 table.library { table-layout: fixed; }
 table.library col.c-sel { width: 40px; }
 table.library col.c-cover { width: 56px; }
-table.library col.c-title { width: 14.5%; }
+table.library col.c-title { width: 13%; }
 table.library col.c-artist, table.library col.c-series { width: 8.5%; }
 table.library col.c-info { width: 4.5%; }
 table.library col.c-category { width: 5.5%; }
 table.library col.c-variant { width: 6%; }
 table.library col.c-state { width: 354px; }
 table.library col.c-file { width: 8.5%; }
-table.library col.c-pls { width: 5%; }
+table.library col.c-pls { width: 7.5%; }
 table.library col.c-details { width: 60px; }
 table.library th, table.library td { padding: 8px 8px; overflow-wrap: anywhere; }
 table.library td.editable:nth-of-type(3), table.library td.fname { min-width: 0; }
@@ -415,3 +415,18 @@ main > p:first-child { margin-top: 0; }
 .wrongentries .entrypreview { margin-top: 2px; }
 form.addsource { margin-top: 16px; }
 details.videodesc { margin-top: 8px; }
+/* Library: the "Playlists" header stays on one line */
+table.library th:nth-child(11) { white-space: nowrap; overflow-wrap: normal; }
+/* Selection bar: the recheck button sits on the same middle line as the text left of it */
+.selhead { min-height: 32px; }
+.selhead .recheck { display: flex; align-items: center; }
+.selhead .recheck button, .selhead #selclear { margin: 0; }
+.selhead #selinfo { line-height: 1; }
+/* Library: headers start where their cells start (Playlists is centred, a plain variant has no pill) */
+table.library th:nth-child(11) { text-align: center; }
+table.library .variant.v-original { padding-left: 0; }
+.help { margin-top: 14px; line-height: 1.7; }
+/* Help text: the flag and the emoji are no taller than the words */
+.help .step { font-size: 10px; padding: 0 6px; line-height: 1.5; vertical-align: 1px; }
+.help .emo { font-size: 11px; }
+.filterchips { margin-top: 18px; }

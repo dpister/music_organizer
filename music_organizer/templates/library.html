@@ -39,30 +39,11 @@
 {% endif %}
 
 <p class="help">
-  {% if status == 'data' %}
-  <strong>Data to check:</strong> songs whose names aren't confirmed yet: no database entry fits the video (another
-  title, artist or series, or no artist at all), or a name is only in Japanese script. Hover over or click the orange <span class="step todo">Data?</span> to see what
-  doesn't fit. If the names are right anyway, choose <strong>{{ L.data_approve }}</strong>; if they're wrong, fix the cells
-  or use <strong>{{ L.db_wrong }}</strong>.
-  {% elif status == 'fix' %}
-  <strong>Needs fixing:</strong> songs whose video is gone, that have no cover, that no database knows (and you
-  haven't approved), or whose names aren't confirmed (Data to check). Fix wrong names by clicking the cells, then click <strong>Recheck changed songs</strong>; the original
-  YouTube title is shown in grey under each title.
-  {% else %}
-  The <strong>State</strong> of a song has five parts: <span class="step ok">Video</span> <span class="step ok">Database</span>
-  <span class="step ok">Data</span> <span class="step ok">Cover</span> <span class="step ok">File</span>.
-  <em>Data</em> shows how far the title, artist, series and Info can be trusted: green when a database entry
-  fits the video and every name is readable (no Japanese-only names), orange (<em>Data?</em>) otherwise.
-  Orange parts still need you. Click a part for its actions; the same actions are in the Actions box below.
-  Click any cell to edit it: 💡 saves a <em>hint</em> (searched with, a database may correct it), 🔒 locks it
-  (taken as true), 🗑 goes back to what the video says. Every database check starts again from the video; only
-  hints and locked fields are kept.
-  {% endif %}
-  <br><strong>Tip:</strong> before a song is downloaded, it can only be checked by its name. After the download, its
-  database check also <em>listens</em> to it (audio fingerprint, AcoustID; set it up in <a href="/settings">Settings</a>).
-  That check is much more reliable: it confirms songs whose names didn't match, and it tells covers and
-  sped-up/slowed versions apart. So songs still marked <em>Not in DB</em> or <em>Unsure</em> are worth downloading
-  and checking again.
+  Every song is looked up in music and anime databases; if no entry is found, the best alternative is used (using
+  the YouTube video title, thumbnail, and description).<br>
+  An orange flag like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
+  Click a cell to edit it: <span class="emo">💡</span> saves a hint for the search, <span class="emo">🔒</span> locks it so it never changes.<br>
+  Download songs for a better search: their audio can then be recognised too.
 </p>
 
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">
@@ -123,7 +104,7 @@
       </div>
     </fieldset>
     <fieldset class="box" disabled>
-      <legend>Bulk editing</legend>
+      <legend>Edit data</legend>
       <div class="bulkgrid">
         {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game'), ('theme', 'Info'),
                             ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
@@ -141,7 +122,6 @@
         </div>
         {% endfor %}
       </div>
-      <div class="muted small">Click a box to see the labels already in your library; typing filters them. Or type something new.</div>
     </fieldset>
   </div>
 </form>
