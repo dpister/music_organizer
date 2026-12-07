@@ -33,21 +33,61 @@
 <datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
 
 <table class="tracks pltracks">
+  <tbody id="pl-rows" data-order-url="/playlists/{{ pl.id }}/order">
   {% for r in rows %}{% set t = r.t %}
-  <tr class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}">
-    <td class="muted">{{ loop.index }}</td>
+  <tr class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}" data-id="{{ t.id }}">
+    <td class="grip" title="Hold and drag to move this song">⠿</td>
+    <td class="muted plnum">{{ loop.index }}</td>
     <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}" alt="" loading="lazy">{% endif %}</td>
     <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a></td>
     <td>{{ t.artist }}</td>
     <td><span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span></td>
-    <td class="nowrap">{% if r.dead %}<span class="pill bad">video gone</span>{% endif %}{% if r.has_file %}<span class="pill good">file</span>{% else %}<span class="pill">no file</span>{% endif %}</td>
+    <td class="pipeline">{% include "_state_flags.html" %}</td>
     <td class="rowbtns">
-      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/up"><button title="Move up">↑</button></form>
-      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/down"><button title="Move down">↓</button></form>
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist">✕</button></form>
     </td>
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}
+  </tbody>
 </table>
+<script>
+  // Drag a song by its handle (⠿) to another place; the new order is saved when you let go.
+  (() => {
+    const body = document.getElementById('pl-rows');
+    let drag = null, before = '';
+    const order = () => [...body.querySelectorAll('tr[data-id]')].map(tr => tr.dataset.id);
+    body.addEventListener('mousedown', e => { const g = e.target.closest('.grip'); if (g) g.closest('tr').draggable = true; });
+    document.addEventListener('mouseup', () => body.querySelectorAll('tr[draggable]').forEach(tr => { if (tr !== drag) tr.removeAttribute('draggable'); }));
+    body.addEventListener('dragstart', e => {
+      drag = e.target.closest('tr[data-id]');
+      if (!drag) return;
+      before = order().join();
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', drag.dataset.id);
+      setTimeout(() => drag && drag.classList.add('dragging'));
+    });
+    body.addEventListener('dragover', e => {
+      if (!drag) return;
+      e.preventDefault();
+      const tr = e.target.closest('tr[data-id]');
+      if (!tr || tr === drag) return;
+      const box = tr.getBoundingClientRect();
+      body.insertBefore(drag, e.clientY < box.top + box.height / 2 ? tr : tr.nextSibling);
+    });
+    body.addEventListener('drop', e => e.preventDefault());
+    body.addEventListener('dragend', async () => {
+      if (!drag) return;
+      drag.classList.remove('dragging');
+      drag.removeAttribute('draggable');
+      drag = null;
+      body.querySelectorAll('.plnum').forEach((td, i) => td.textContent = i + 1);
+      if (order().join() === before) return;
+      const data = new URLSearchParams();
+      order().forEach(id => data.append('ids', id));
+      const r = await fetch(body.dataset.orderUrl, {method: 'POST', body: data}).catch(() => null);
+      if (!r || !r.ok) { alert('The new order could not be saved.'); location.reload(); }
+    });
+  })();
+</script>
 {% include "_delete_dialog.html" %}
 {% endblock %}

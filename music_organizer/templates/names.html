@@ -10,7 +10,10 @@
   {% for k in kinds %}<a class="tab {% if kind == k %}on{% endif %}" href="/names?kind={{ k }}">{{ {'artist': 'Artists', 'title': 'Song titles', 'series': 'Anime / series'}[k] }}</a>{% endfor %}
   <form class="search" method="get" action="/names">
     <input type="hidden" name="kind" value="{{ kind }}">
-    <input type="search" name="q" value="{{ q }}" placeholder="Search names…"><button>Search</button>
+    <span class="search-icon" aria-hidden="true">🔍</span>
+    <input type="search" name="q" value="{{ q }}" placeholder="Search names…" autocomplete="off" aria-label="Search"
+           hx-get="/names" hx-trigger="input changed delay:300ms, search" hx-target="#name-rows" hx-select="#name-rows"
+           hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
   </form>
 </div>
 
@@ -24,6 +27,7 @@
 
 <table class="plain names">
   <thead><tr><th>Library name</th><th>Also known as</th></tr></thead>
+  <tbody id="name-rows">
   {% for canon, items in groups.items() %}
   <tr>
     <td><strong>{{ canon }}</strong></td>
@@ -47,6 +51,7 @@
       </form>
     </div></td>
   </tr>
-  {% else %}<tr><td class="muted" colspan="2">No names yet. They are collected while songs are detected and checked.</td></tr>{% endfor %}
+  {% else %}<tr><td class="muted" colspan="2">{% if q %}Nothing here.{% else %}No names yet. They are collected while songs are detected and checked.{% endif %}</td></tr>{% endfor %}
+  </tbody>
 </table>
 {% endblock %}

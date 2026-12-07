@@ -90,6 +90,7 @@
       {% elif t.cover_path %}<summary class="step ok alt" title="The video's thumbnail (automatic: a matched database entry brings its cover)">Thumbnail ▾</summary>
       {% else %}<summary class="step todo" title="No cover">No cover ▾</summary>{% endif %}
       <div class="menu-list">
+        {% if t.cover_path %}<a class="menu-link" href="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" target="_blank" rel="noopener">↗ View cover</a>{% endif %}
         {{ act(t.id, 'cover-auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.') }}
         {{ act(t.id, 'cover-thumbnail', L.cover_thumbnail, 'The video\'s thumbnail, as your choice: a database match doesn\'t replace it') }}
         <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">

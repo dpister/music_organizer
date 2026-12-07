@@ -1,0 +1,40 @@
+{# The five states of a song (Video, Database, Data, Cover, File) as flags: the same names, colours and
+   explanations as the State column of the library (_track_row.html), without its menus. A flag with something to
+   open is a link: the video, the database entry, the cover, the file in the file explorer. Needs r (track_view). #}
+{% set cover_url = '/covers/' ~ r.t.id ~ '?v=' ~ (r.t.updated_at.timestamp()|int) %}
+{% set t = r.t %}
+{% set matched = t.db_status == 'matched' and not t.db_dirty %}
+{% set entry = has_entry(t) %}
+<div class="steps">
+  {% if r.dead %}<span class="step bad" title="The YouTube video is gone: {{ r.src.unavailable_reason }}">Video gone</span>
+  {% elif r.src %}<a class="step ok" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The YouTube video is available. Click to open it">Video</a>
+  {% else %}<span class="step todo" title="No upload linked yet">No video</span>{% endif %}
+
+  {% if r.db_queued %}<span class="step wait">Checking…</span>
+  {% elif t.user_approved and not entry %}<span class="step ok alt" title="No database entry; approved by you">DB approved</span>
+  {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<span class="step todo" title="{{ 'Name changed since the last check' if t.db_dirty and t.db_status else 'Not checked yet' }}">Check DB</span>
+  {% elif matched and t.db_url %}<a class="step ok" href="{{ t.db_url }}" target="_blank" rel="noopener" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}. Click to open the entry">Database</a>
+  {% elif matched %}<span class="step ok" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}">Database</span>
+  {% elif t.user_approved %}<span class="step ok alt" title="Approved by you">DB approved</span>
+  {% elif t.db_status == 'doubt' and t.db_url %}<a class="step todo" href="{{ t.db_url }}" target="_blank" rel="noopener" title="{{ t.db_note }} Click to open the entry">Unsure</a>
+  {% elif t.db_status == 'doubt' %}<span class="step todo" title="{{ t.db_note }}">Unsure</span>
+  {% else %}<span class="step todo" title="{{ t.db_note }}">Not in DB</span>{% endif %}
+
+  {% set data_note = t.data_note or 'Not judged yet: check the database' %}
+  {% if r.db_queued %}<span class="step wait">Checking…</span>
+  {% elif t.data_status == 'confident' %}<span class="step ok" title="{{ data_note }}">Data</span>
+  {% elif t.data_approved or t.user_approved %}<span class="step ok alt" title="Approved by you. {{ data_note }}">Data</span>
+  {% else %}<span class="step todo" title="{{ data_note }}">Data?</span>{% endif %}
+
+  {% if r.cover_queued %}<span class="step wait">Loading…</span>
+  {% elif t.cover_path and t.cover_source == 'database' %}<a class="step ok" href="{{ cover_url }}" target="_blank" title="Official cover from {{ t.db_source or 'a database' }}. Click to view it">Cover</a>
+  {% elif t.cover_path and t.cover_source == 'manual' %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="Uploaded by you. Click to view it">My cover</a>
+  {% elif t.cover_path and t.cover_source == 'thumbnail' %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="The video's thumbnail, chosen by you. Click to view it">My thumbnail</a>
+  {% elif t.cover_path %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="The video's thumbnail. Click to view it">Thumbnail</a>
+  {% else %}<span class="step todo" title="No cover">No cover</span>{% endif %}
+
+  {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/act/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">File</button>
+  {% elif r.queued %}<span class="step wait">Queued…</span>
+  {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">File</span>
+  {% else %}<span class="step todo" title="Not downloaded yet">No file</span>{% endif %}
+</div>

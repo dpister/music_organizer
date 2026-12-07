@@ -134,13 +134,12 @@ def remove_from_playlist(session: Session, playlist_id: int, track_id: int) -> N
         session.delete(entry)
 
 
-def move_in_playlist(session: Session, playlist_id: int, track_id: int, delta: int) -> None:
+def reorder_playlist(session: Session, playlist_id: int, track_ids: list[int]) -> None:
+    """The playlist's songs in the given order. Songs not named (added meanwhile) keep their order, at the end;
+    ids that aren't in the playlist are ignored."""
     entries = [e for e, _ in playlist_tracks(session, playlist_id)]
-    idx = next((i for i, e in enumerate(entries) if e.track_id == track_id), None)
-    if idx is None:
-        return
-    new_idx = max(0, min(len(entries) - 1, idx + delta))
-    entries.insert(new_idx, entries.pop(idx))
+    place = {tid: i for i, tid in enumerate(dict.fromkeys(track_ids))}
+    entries.sort(key=lambda e: place.get(e.track_id, len(place)))  # stable: the rest stays as it was
     for pos, e in enumerate(entries, start=1):
         e.position = pos
         session.add(e)

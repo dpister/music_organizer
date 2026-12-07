@@ -32,7 +32,7 @@ from music_organizer.services import jobs, search
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
-    move_in_playlist, playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist,
+    playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
@@ -1184,13 +1184,19 @@ def playlist_delete(playlist_id: int, session: SessionDep):
     return RedirectResponse("/playlists", status_code=303)
 
 
+@app.post("/playlists/{playlist_id}/order")
+def playlist_order(playlist_id: int, session: SessionDep, ids: Annotated[list[int], Form()]):
+    """The order after dragging a song on the playlist page."""
+    session.get(Playlist, playlist_id) or _404()
+    reorder_playlist(session, playlist_id, ids)
+    session.commit()
+    request_export()
+    return JSONResponse({"ok": True})
+
+
 @app.post("/playlists/{playlist_id}/tracks/{track_id}/{action}")
 def playlist_track_action(playlist_id: int, track_id: int, action: str, session: SessionDep):
-    if action == "up":
-        move_in_playlist(session, playlist_id, track_id, -1)
-    elif action == "down":
-        move_in_playlist(session, playlist_id, track_id, 1)
-    elif action == "remove":
+    if action == "remove":
         remove_from_playlist(session, playlist_id, track_id)
     session.commit()
     request_export()

@@ -639,3 +639,33 @@ def test_not_in_db_goes_back_to_check_db_when_it_might_be_found(matched_song, se
     t.db_dirty = t.db_stale = False
     t.user_approved = True
     assert not might_be_found_now(session, t)  # approved without DB entry: left alone
+
+
+def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
+    from music_organizer.db.models import Playlist, PlaylistEntry
+    pl = Playlist(name="Mix")
+    session.add(pl)
+    tracks = [Track(title=n, artist="X") for n in ("One", "Two", "Three")]
+    session.add_all(tracks)
+    session.flush()
+    for i, t in enumerate(tracks, start=1):
+        session.add(PlaylistEntry(playlist_id=pl.id, track_id=t.id, position=i))
+    session.commit()
+    one, two, three = (t.id for t in tracks)
+
+    def order() -> list[int]:
+        session.expire_all()
+        return [e.track_id for e in session.exec(
+            select(PlaylistEntry).where(PlaylistEntry.playlist_id == pl.id).order_by(PlaylistEntry.position))]
+
+    with TestClient(app) as client:
+        page = client.get(f"/playlists/{pl.id}").text
+        for flag in ("No video", "Check DB", "Data?", "No cover", "No file"):  # all five states of a new song
+            assert f">{flag}</span>" in page, flag
+        assert 'class="grip"' in page and "Move up" not in page
+        assert client.post(f"/playlists/{pl.id}/order", data={"ids": [three, one, two]}).status_code == 200
+        assert order() == [three, one, two]
+        # a song the page didn't know yet stays at the end; unknown ids are ignored
+        assert client.post(f"/playlists/{pl.id}/order", data={"ids": [two, 9999, three]}).status_code == 200
+        assert order() == [two, three, one]
+        assert client.post("/playlists/9999/order", data={"ids": [one]}).status_code == 404
