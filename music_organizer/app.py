@@ -15,7 +15,6 @@ from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
-from sqlalchemy import or_
 from sqlmodel import Session, select
 
 from music_organizer.config import AUDIO_FORMATS, Config, get_data_dir, load_config, save_config
@@ -29,7 +28,7 @@ from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
-from music_organizer.services import jobs
+from music_organizer.services import jobs, search
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
@@ -435,15 +434,16 @@ def library_rows(session: Session, c: Config, q: str, playlist: int | None, stat
                  dir: str) -> tuple[list[dict], list[tuple[str, str, int]]]:
     """(rows of the current tab, in display order; [(tab key, label, count)])."""
     stmt = select(Track)
-    if q:
-        like = f"%{q}%"
-        stmt = stmt.where(or_(Track.title.ilike(like), Track.artist.ilike(like), Track.series.ilike(like)))
     if playlist:
         stmt = stmt.join(PlaylistEntry, PlaylistEntry.track_id == Track.id).where(PlaylistEntry.playlist_id == playlist)
         stmt = stmt.order_by(PlaylistEntry.position)
     else:
         stmt = stmt.order_by(Track.category, Track.series, Track.artist, Track.title)
-    all_rows = [track_view(session, c, t) for t in session.exec(stmt.limit(3000))]
+    if q.strip():  # not only exact spellings, best matches first (services/search.py)
+        tracks = search.filter_tracks(session, q, list(session.exec(stmt)))[:3000]
+    else:
+        tracks = session.exec(stmt.limit(3000))
+    all_rows = [track_view(session, c, t) for t in tracks]
     tabs = [(key, label, sum(1 for r in all_rows if pred(r))) for key, (label, pred) in STATUS_TABS.items()]
     rows = [r for r in all_rows if STATUS_TABS.get(status, STATUS_TABS[""])[1](r)]
     if sort in SORT_KEYS:  # click a column header: ascending, click again: descending
@@ -1238,10 +1238,12 @@ def jobs_panel(request: Request, session: SessionDep):
 @app.get("/names", response_class=HTMLResponse)
 def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = ""):
     stmt = select(Alias).where(Alias.kind == kind)
-    if q:
-        stmt = stmt.where(or_(Alias.canonical.ilike(f"%{q}%"), Alias.name.ilike(f"%{q}%")))
+    rows = list(session.exec(stmt.order_by(Alias.canonical, Alias.name)))
+    if q.strip():  # not only exact spellings, best matches first (services/search.py)
+        scored = [(search.score(q, [a.canonical, a.name]), a) for a in rows]
+        rows = [a for s, a in sorted(scored, key=lambda x: -x[0]) if s]
     groups: dict[str, list[Alias]] = {}
-    for a in session.exec(stmt.order_by(Alias.canonical, Alias.name).limit(5000)):
+    for a in rows[:5000]:
         groups.setdefault(a.canonical, []).append(a)
     return render(request, "names.html", kind=kind, q=q, groups=groups, kinds=alias_service.KINDS)
 

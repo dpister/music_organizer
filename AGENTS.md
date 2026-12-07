@@ -71,7 +71,7 @@ run), not in the rules.
 ## Layout
 `app.py` routes · `config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·
 `metadata/` (title parser, artists, romaji, anime + music databases, tagger, covers) · `services/` (edits, library,
-naming, matching, anime_info, aliases, jobs) · `export/` · `templates/` · `docs/` (naming + matching rules)
+naming, matching, anime_info, aliases, jobs, search: the search boxes, which also find other spellings and typos) · `export/` · `templates/` · `docs/` (naming + matching rules)
 
 ## Conventions
 - User data lives in `data/` (git-ignored). Tests use a temp data dir and never hit the network
