@@ -1,6 +1,7 @@
 """Music Organizer web UI. Run:  .venv\\Scripts\\python -m music_organizer"""
 from __future__ import annotations
 
+import html
 import json
 import subprocess
 import sys
@@ -36,7 +37,7 @@ from music_organizer.services.library import (
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
-    approve, check_track, forget_wrong_entries, has_entry, judge_unjudged, mark_not_found, might_be_found_now,
+    approve, check_track, forget_wrong_entries, forget_wrong_entry, has_entry, judge_unjudged, mark_not_found, might_be_found_now,
     redetect_cover,
     remove_cover, remove_entry, unapprove, use_thumbnail,
 )
@@ -688,6 +689,15 @@ SONG_ACTIONS = {"accept", "remove", "wrong", "forget", "fill-data", "reset-song"
                 "cover-none"}
 
 
+@app.post("/tracks/{track_id}/forget-entry")
+def detail_forget_entry(track_id: int, session: SessionDep, entry: Annotated[str, Form()]):
+    """Song page: one wrong DB entry may be found again."""
+    track = session.get(Track, track_id) or _404()
+    forget_wrong_entry(session, track, entry)
+    after_track_change(session, track)
+    return _back(track_id)
+
+
 @app.post("/tracks/{track_id}/do/{action}")
 def detail_action(track_id: int, action: str, session: SessionDep):
     """The buttons of the song page that have no route of their own (same actions as the row menus)."""
@@ -946,6 +956,25 @@ def save_fields(request: Request, track_id: int, session: SessionDep,
         return _back(track_id, str(e))
     after_track_change(session, track)
     return _back(track_id)
+
+
+@app.get("/tracks/{track_id}/entry-preview", response_class=HTMLResponse)
+def entry_preview(track_id: int, session: SessionDep, entry: str):
+    """What a database entry of this song is, in words. Entries from before previews were kept are read from the
+    database once (song page, as it opens); nothing is shown if the database can't be asked."""
+    track = session.get(Track, track_id) or _404()
+    text = (track.db_previews or {}).get(entry, "")
+    if not text and cfg().music_db_lookup and entry in {track.db_id, *(track.db_rejected or [])}:
+        try:
+            found = musicdb.fetch_entry(entry)
+        except Exception:  # unreachable, daily limit reached: try again at the next visit
+            found = None
+        if found:
+            text = musicdb.preview(found)
+            track.db_previews = {**(track.db_previews or {}), entry: text}
+            session.add(track)
+            session.commit()
+    return HTMLResponse(html.escape(text))
 
 
 @app.post("/tracks/{track_id}/lock")

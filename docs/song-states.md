@@ -14,6 +14,15 @@ Actions box and on the song page. The Actions box has one line per part, with th
 row's menu. A row's menu only shows the actions that apply to that song; the Actions box always shows all of
 them and skips the selected songs an action doesn't apply to.
 
+The song page has the same five parts with the same menus in its **State** box, in one line
+(`templates/_pipeline.html`, shared with the row). An action there does exactly what it does in the row; the page
+is loaded again afterwards, and keeps reloading while a check or download of the song is running.
+
+The song page also says what the found entry and each wrong entry is, in words ("Title · Artist · Album (2019) ·
+4:12", `Track.db_previews`). The words are kept at each search. An entry from before that is read from its
+database once, when the page opens (`/tracks/{id}/entry-preview`, one counted call per entry); nothing is shown if
+the database can't be asked. Entries of the anime song databases have no preview.
+
 ## The parts and their states
 
 ### Video
@@ -150,7 +159,8 @@ The same as *Remove DB Entry*, plus: the entry is added to the wrong DB entries 
 
 ### ↶ Forget wrong DB Entries
 The list is emptied. Nothing else changes, but the last search left those entries out, so the state becomes
-Check DB.
+Check DB. On the song page, each entry of the list also has its own "↶ Forget" (only that one is taken off the
+list; the effect is the same).
 
 ## Data actions
 

@@ -1,0 +1,19 @@
+{# The script of the state menus (_pipeline.html), shared by the library and the details page. #}
+<script>
+  document.body.addEventListener('app-alert', e => alert(e.detail.value));
+  // State menus float on top of the page (fixed position, so the scrollable table can't clip them).
+  function closeMenus(except) { document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; }); }
+  document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));
+  document.addEventListener('toggle', e => {
+    const d = e.target;
+    if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('menu') || !d.open) return;
+    closeMenus(d);
+    const s = d.querySelector('summary').getBoundingClientRect(), m = d.querySelector('.menu-list');
+    m.style.left = '0px'; m.style.top = '0px';
+    const w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.max(8, Math.min(s.left, innerWidth - w - 8)) + 'px';
+    m.style.top = (s.bottom + 4 + h > innerHeight ? Math.max(8, s.top - h - 4) : s.bottom + 4) + 'px';
+  }, true);
+  addEventListener('scroll', () => closeMenus(), true);
+  addEventListener('resize', () => closeMenus());
+</script>

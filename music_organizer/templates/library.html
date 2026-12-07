@@ -166,6 +166,7 @@
 </table>
 </div>
 
+{% include "_menus.html" %}
 <script>
   const bar = document.getElementById('bulk');
   const sels = () => [...document.querySelectorAll('.sel')];
@@ -203,28 +204,12 @@
     if (!r.ok) { alert((await r.json()).error || 'Upload failed'); e.target.value = ''; return; }
     location.reload();
   });
-  document.body.addEventListener('app-alert', e => alert(e.detail.value));
   // An open cell editor closes without saving when you click next to it or press Escape.
   const cancelEdits = (except) => document.querySelectorAll('#track-rows td.editing').forEach(td => {
     if (td !== except) td.querySelector('button[title="Cancel"]').click();
   });
   document.addEventListener('mousedown', e => cancelEdits(e.target.closest('td.editing')));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelEdits(); });
-  // State menus float on top of the table (fixed position, so the scrollable table can't clip them).
-  const closeMenus = (except) => document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; });
-  document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));
-  document.addEventListener('toggle', e => {
-    const d = e.target;
-    if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('menu') || !d.open) return;
-    closeMenus(d);
-    const s = d.querySelector('summary').getBoundingClientRect(), m = d.querySelector('.menu-list');
-    m.style.left = '0px'; m.style.top = '0px';
-    const w = m.offsetWidth, h = m.offsetHeight;
-    m.style.left = Math.max(8, Math.min(s.left, innerWidth - w - 8)) + 'px';
-    m.style.top = (s.bottom + 4 + h > innerHeight ? Math.max(8, s.top - h - 4) : s.bottom + 4) + 'px';
-  }, true);
-  addEventListener('scroll', () => closeMenus(), true);
-
   // Playlist tick boxes: remember that something changed, refresh when the menu closes.
   document.addEventListener('change', e => {
     const menu = e.target.closest('details.plmenu, details.bulkpl');
@@ -282,6 +267,5 @@
     } finally { refreshing = false; }
   }
   setInterval(syncLibrary, 3000);
-  addEventListener('resize', () => closeMenus());
 </script>
 {% endblock %}

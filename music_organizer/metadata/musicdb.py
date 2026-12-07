@@ -248,6 +248,13 @@ def fetch_entry(entry_id: str, country: str = "US") -> DbCandidate | None:
     return None
 
 
+def preview(c: DbCandidate) -> str:
+    """An entry in words, to recognise it without opening it: 'Title · Artist · Album (2019) · 4:12'."""
+    album = f"{c.album} ({c.year})" if c.album and c.year else c.album or c.year
+    length = f"{int(c.duration // 60)}:{int(c.duration % 60):02d}" if c.duration else ""
+    return " · ".join(p for p in (c.title, c.artist, album, length) if p)
+
+
 def entry_url(entry_id: str) -> str:
     """A link to open an entry by its id ('' for entries without one, e.g. an anime database name)."""
     provider, _, key = entry_id.partition(":")

@@ -17,7 +17,7 @@
       <form method="post" action="/tracks/{{ t.id }}/do/cover-thumbnail"><button title="The video's thumbnail, as your choice: a database match doesn't replace it">{{ L.cover_thumbnail }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/do/cover-none"><button title="No cover at all; a database search never adds one">{{ L.cover_none }}</button></form>
     </div>
-    {% if r.has_file %}<audio controls preload="none" src="/audio/{{ t.id }}"></audio>
+    {% if r.has_file %}<audio controls controlslist="nodownload noplaybackrate" preload="none" src="/audio/{{ t.id }}"></audio>
     <p class="muted small">{{ r.file.path }}</p>{% endif %}
   </div>
 
@@ -44,8 +44,6 @@
     </div>
 
     <div class="row actions">
-      <form method="post" action="/tracks/{{ t.id }}/lock"><input type="hidden" name="locked" value="{{ 'false' if t.locked else 'true' }}">
-        <button>{{ 'Unfreeze track' if t.locked else 'Freeze whole track' }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/do/reset-song" onsubmit="return confirm('Reset this song completely? Its database entry, wrong-entry marks, hints, locks, approvals and own cover are forgotten.')">
         <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
@@ -55,8 +53,18 @@
     <p class="muted small aka">{% for k, v in aka.items() if v %}<strong>{{ k }}</strong> also known as: {{ v|join(', ') }}<br>{% endfor %}
       <a href="/names">Edit alternative names</a></p>
     {% endif %}
+    <h3>State</h3>
+    <div class="dbbox statebox" id="state">
+      {% set detail = true %}
+      {% include "_pipeline.html" %}
+    </div>
+
     <h3>Database</h3>
     <div class="dbbox">
+      {% macro preview(e) -%}{# the entry in words; an entry without one yet is read from its database as the page opens #}
+        {% if (t.db_previews or {}).get(e) %}<div class="entrypreview">{{ t.db_previews[e] }}</div>
+        {% elif entry_url(e) %}<div class="entrypreview" hx-get="/tracks/{{ t.id }}/entry-preview?entry={{ e|urlencode }}" hx-trigger="load"></div>{% endif %}
+      {%- endmacro %}
       {% if t.db_stale and t.db_dirty %}<p><strong>Something changed since the last search</strong> (a download, another video, forgotten wrong entries): the song may be found now. Search again.</p>
       {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
       {% if t.user_approved %}<p>✓ Approved by you without a database entry.</p>{% endif %}
@@ -67,6 +75,7 @@
         but it doesn't fit: {{ t.db_note }}</p>
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Check again later.</p>
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
+      {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
         'youtube': 'YouTube thumbnail', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
       {% set entry = has_entry(t) %}
@@ -88,10 +97,15 @@
       <h4>Wrong DB entries</h4>
       {% if t.db_rejected %}
       <ul class="wrongentries">
-        {% for e in t.db_rejected %}<li>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}</li>{% endfor %}
+        {% for e in t.db_rejected %}<li>
+          <span>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}
+            {{ preview(e) }}</span>
+          <form method="post" action="/tracks/{{ t.id }}/forget-entry"><input type="hidden" name="entry" value="{{ e }}">
+            <button title="Forget only this one: it may be found again at the next search">↶ Forget</button></form>
+        </li>{% endfor %}
       </ul>
       <p class="muted small">You marked these as wrong: they are never matched to this song again.</p>
-      <form method="post" action="/tracks/{{ t.id }}/do/forget"><button title="They may be found again at the next search">{{ L.db_forget }}</button></form>
+      {% if t.db_rejected|length > 1 %}<form method="post" action="/tracks/{{ t.id }}/do/forget"><button title="All of them may be found again at the next search">{{ L.db_forget }}</button></form>{% endif %}
       {% else %}<p class="muted small">None. An entry you mark as wrong is listed here and never matched to this song again.</p>{% endif %}
     </div>
 
@@ -122,7 +136,7 @@
       {% else %}<span class="muted">No playlists yet.</span>{% endfor %}
     </div>
 
-    <h3>Sources (uploads of this song)</h3>
+    <h3 id="sources">Sources (uploads of this song)</h3>
     <table class="sources">
       <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
       {% for s in sources %}
@@ -141,12 +155,12 @@
       </tr>
       {% endfor %}
     </table>
-    <form method="post" action="/tracks/{{ t.id }}/sources" class="row">
+    <form method="post" action="/tracks/{{ t.id }}/sources" class="row addsource">
       <input name="url" placeholder="Paste a YouTube / SoundCloud / Bandcamp link to use instead" required size="60">
       <button>Add &amp; use</button>
     </form>
     {% if sources and sources[0].description %}
-    <details><summary>Original video description (snapshot)</summary><pre class="desc">{{ sources[0].description }}</pre></details>
+    <details class="videodesc"><summary>Original video description (snapshot)</summary><pre class="desc">{{ sources[0].description }}</pre></details>
     {% endif %}
 
     <h3>History</h3>
@@ -162,4 +176,13 @@
     </table>
   </div>
 </div>
+{% include "_menus.html" %}
+<script>
+  // State box: an action of a menu changes more than the box, so the whole page is loaded again.
+  // (Not after "Show in file explorer", which changes nothing.)
+  const typing = () => document.querySelector('details.menu[open]') || [...document.querySelectorAll('.fields [data-orig]')].some(i => i.value !== i.dataset.orig);
+  document.getElementById('state').addEventListener('htmx:afterRequest', e => { if (!e.detail.elt.hasAttribute('data-stay')) location.reload(); });
+  {% if r.pending %}// work in progress (a check, a download): look again until it is done, unless you are busy on the page
+  setInterval(() => { if (!document.hidden && !typing()) location.reload(); }, 2000);{% endif %}
+</script>
 {% endblock %}

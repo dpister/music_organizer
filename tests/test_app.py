@@ -740,3 +740,69 @@ def test_services_page_status_and_check_now(env, session, monkeypatch):
     monkeypatch.setattr(http, "_open", lambda request, timeout: b"")
     assert http.check("deezer") is True and not http.is_down("deezer")
     http.reset()
+
+
+def test_song_page_forgets_one_wrong_entry(env, session):
+    t = Track(title="Lemon", artist="Kenshi Yonezu", db_status="not_found", db_rejected=["deezer:1", "deezer:2"])
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}").text
+        assert page.count("↶ Forget</button>") == 2 and 'controlslist="nodownload noplaybackrate"' not in page  # no file
+        client.post(f"/tracks/{t.id}/forget-entry", data={"entry": "deezer:1"})
+        client.post(f"/tracks/{t.id}/forget-entry", data={"entry": "not on the list"})
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert t.db_rejected == ["deezer:2"] and t.db_dirty and t.db_stale  # "Check DB": it may be found now
+
+
+def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
+    t = Track(title="Lemon", artist="Kenshi Yonezu", db_status="not_found", db_rejected=["deezer:1"])
+    session.add(t)
+    session.commit()
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}").text
+        box = page.split('id="state"')[1].split("<h3>Database</h3>")[0]
+        row = client.get(f"/tracks/{t.id}/row").text
+    # the same five states and the same actions as the row of the library
+    for part in (box, row):
+        assert part.count('<details class="menu">') == 4 and "No file" not in part  # Video, Database, Data, Cover
+        assert f'hx-post="/tracks/{t.id}/act/db-search"' in part and f'hx-post="/tracks/{t.id}/act/cover-auto"' in part
+    assert box.index("No video") < box.index("Not in DB") < box.index("Data?") < box.index("No cover") < box.index("Download")
+    # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
+    assert 'hx-target="closest tr"' in row and 'name="back"' in row
+    assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 8
+    assert "closeMenus" in page and "location.reload()" in page
+
+
+def test_song_page_says_what_the_database_entries_are(env, session, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    from music_organizer.services import matching
+
+    t = Track(title="Lemon", artist="Kenshi Yonezu", db_status="matched", db_source="Deezer", db_id="deezer:5",
+              db_rejected=["deezer:1", "deezer:2"])
+    found = musicdb.DbCandidate("Deezer", "deezer:5", "https://d/5", "Lemon", "Kenshi Yonezu", 255.0, "BOOTLEG", "2017")
+    matching.remember_entry(t, found)
+    t.db_previews = {**t.db_previews, "deezer:1": "Lemon (Live) · Someone · 5:01", "gone": "no longer an entry"}
+    matching.remember_entry(t, found)  # only the found entry and the wrong ones are kept
+    assert set(t.db_previews) == {"deezer:5", "deezer:1"}
+    session.add(t)
+    session.commit()
+    asked = []
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry: asked.append(entry) or musicdb.DbCandidate(
+        "Deezer", entry, "", "Lemon <Remix>", "DJ", 61.0))
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}").text
+        assert "Lemon · Kenshi Yonezu · BOOTLEG (2017) · 4:15" in page and "Lemon (Live) · Someone · 5:01" in page
+        assert "Freeze" not in page
+        # an entry from before previews were kept is read from its database as the page opens, once
+        url = f"/tracks/{t.id}/entry-preview?entry=deezer%3A2"
+        assert f'hx-get="{url}"' in page and page.count("entry-preview?") == 1
+        assert client.get(url).text == "" and not asked  # tests are offline (music_db_lookup off)
+        save_config(replace(env, music_db_lookup=True))  # the database is faked: no network
+        assert client.get(url).text == "Lemon &lt;Remix&gt; · DJ · 1:01"
+        assert client.get(url).text == "Lemon &lt;Remix&gt; · DJ · 1:01" and asked == ["deezer:2"]
+        assert client.get(f"/tracks/{t.id}/entry-preview?entry=deezer%3A99").text == ""  # not an entry of this song

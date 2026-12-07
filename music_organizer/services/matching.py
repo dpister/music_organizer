@@ -582,6 +582,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             _apply_entry(session, track, cfg, src, musicdb.MatchResult("doubt", c, doubt.note), True, cover=False)
             guessed = True
         track.db_status, track.db_source, track.db_id, track.db_url = "doubt", c.provider, c.id, c.url
+        remember_entry(track, c)
         track.db_note, track.db_cover_url = doubt.note, ""
     elif track.name_source in ANIME_SONG_SOURCES and failures < attempts:
         # Song title + artist came from an anime theme database, but no music database has it.
@@ -622,6 +623,7 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     c = result.candidate
     parts = split_artists(track.artist)
     track.db_source, track.db_id, track.db_url = c.provider, c.id, c.url
+    remember_entry(track, c)
     track.db_note = result.note
     track.db_cover_url = c.cover_url if cover else ""
     video_voices = [a for a in split_artists(track.artist) if voices.is_voice(a)]
@@ -907,6 +909,13 @@ def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
     session.add(track)
 
 
+def remember_entry(track: Track, c: musicdb.DbCandidate) -> None:
+    """Keep what an entry is in words (song page). Only the found entry and the wrong ones are kept."""
+    if c.id:
+        keep = {track.db_id, c.id, *(track.db_rejected or [])}
+        track.db_previews = {k: v for k, v in {**(track.db_previews or {}), c.id: musicdb.preview(c)}.items() if k in keep}
+
+
 def has_entry(track: Track) -> bool:
     """A database entry is attached to the song: matched, unsure, or outdated (the name changed since)."""
     return bool(track.db_id) or track.db_status in ("matched", "doubt")
@@ -931,6 +940,14 @@ def forget_wrong_entries(session: Session, track: Track) -> None:
     last check no longer holds (it left them out): the Database state says "Check DB"."""
     if track.db_rejected:
         track.db_rejected = []
+        track.db_dirty = track.db_stale = True
+        session.add(track)
+
+
+def forget_wrong_entry(session: Session, track: Track, entry_id: str) -> None:
+    """One of the wrong DB entries may be found again (song page). The same effect as forgetting all of them."""
+    if entry_id in (track.db_rejected or []):
+        track.db_rejected = [e for e in track.db_rejected if e != entry_id]
         track.db_dirty = track.db_stale = True
         session.add(track)
 

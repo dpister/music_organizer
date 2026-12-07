@@ -391,3 +391,27 @@ button.htmx-request .busy { display: inline; }
 /* every page starts at the same height: its heading in a .pagehead as tall as one with a button (Playlists) */
 .pagehead { min-height: 33px; }
 main > p:first-child { margin-top: 0; }
+
+/* song page: the Database / Data boxes */
+.dbbox > .row, .dbbox > form { margin: 14px 0; }
+.dbbox > p { margin: 10px 0; }
+.dbbox h4 { margin: 22px 0 6px; }
+.dbbox > :first-child { margin-top: 2px; }
+.dbbox > :last-child { margin-bottom: 2px; }
+.wrongentries { list-style: none; padding-left: 0; margin: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.wrongentries li { display: flex; align-items: center; gap: 12px; }
+.wrongentries form { margin: 0; }
+.wrongentries button { padding: 2px 8px; font-size: 12px; }
+
+/* Details page: the five states of the song in one line, with the menus of the library */
+.statebox .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 110px)); gap: 4px; }
+.dbbox.statebox > .steps { margin: 2px 0; }
+.statebox .steps { grid-template-columns: repeat(5, minmax(0, 132px)); gap: 6px; }
+.statebox .steps .step { font-size: 13px; padding: 5px 10px; border-radius: 14px; }
+.entrypreview { color: var(--g200); font-size: 13px; }
+.entrypreview:empty { display: none; }
+.dbbox > .entrypreview { margin: 10px 0; padding: 8px 10px; border: 1px solid var(--g800); border-radius: 6px; background: var(--g950); }
+.wrongentries li { align-items: flex-start; justify-content: space-between; }
+.wrongentries .entrypreview { margin-top: 2px; }
+form.addsource { margin-top: 16px; }
+details.videodesc { margin-top: 8px; }

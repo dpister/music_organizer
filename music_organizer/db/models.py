@@ -63,6 +63,9 @@ class Track(SQLModel, table=True):
     db_stale: bool = False
     # Entries the user said are wrong ("Mark as not found"): never matched again.
     db_rejected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # What the entries above and the found entry are, in words ('Title · Artist · Album (2019) · 4:12'), by entry
+    # id: shown on the song page. Kept at each search; read from the database once for older entries.
+    db_previews: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
     # Explicit approval by the user. needs_review = not (database match or user_approved).
     user_approved: bool = False
     # How far the text data (title, artist, series, Info) can be trusted, judged at each database check:
