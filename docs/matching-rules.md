@@ -101,8 +101,9 @@ After each check the song's title, artist, series and Info are judged the same w
 - **No artist known:** the title must be the same (≥ 95 %) and the length within 3 s. A title shorter than
   6 letters never matches this way. (*Fits the video* then still requires the video to name the artist or anime.)
 - **Variants:** nightcore and sped-up must be 68–93 % of the original's length; slowed 107–150 %;
-  extended ≥ 97 %; everything else within ±7 s (or ±5 %).
-  Remix, cover, live, acoustic, instrumental and extended need an entry of the same version.
+  extended ≥ 97 %; an edit 40–160 %; everything else within ±7 s (or ±5 %).
+  Remix, cover, live, instrumental (also acoustic versions) and extended need an entry of the same version;
+  the others, edits included, match the original's entry.
 - **TV size** isn't a variant: the length check picks the database's "TV version" entry.
 - A length that doesn't fit makes the song **doubt** ("Unsure"), with the reason in the note. When several
   searches give a doubt, one whose names fit the video wins over one the video contradicts.
@@ -110,7 +111,7 @@ After each check the song's title, artist, series and Info are judged the same w
 ## Audio fingerprint
 - AcoustID's confidence must be ≥ 85 %.
 - One fingerprint often matches several recordings (the original, covers, re-releases). They are ranked by:
-  1. same variant as the song;
+  1. same variant as the song (for an edit, the original recording counts too);
   2. the video title names its title;
   3. the video names one of its artists;
   4. **it credits more of the artists the video names:** Lagtrain credited to Inabakumori + Kaai Yuki

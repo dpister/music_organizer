@@ -100,6 +100,28 @@ def test_pick_theme_prefers_title_then_number():
     assert _pick_theme(themes, "OP", 1, "Totally different song") is None
 
 
+def test_variants_edit_acoustic_8d():
+    from music_organizer.metadata.title_parser import VARIANTS, edit_kind, variant_suffix
+    assert "8d" not in VARIANTS and "acoustic" not in VARIANTS
+    assert detect_variant("Song (8D Audio)") == "original"
+    assert detect_variant("Song (Acoustic Version)") == "instrumental"  # acoustic is filed under Instrumental
+    assert detect_variant("Song (No Opera Edit)") == "edit"
+    assert detect_variant("Song - Short Edit") == "edit"
+    for official in ("MTC (radio edit)", "Song (Single Edit)", "Song (Anime Edit)", "Edited by someone"):
+        assert detect_variant(official) == "original", official
+    assert detect_variant("Song (Zedd Remix) [Fan Edit]") == "remix"  # first match wins
+    # the kind of edit is part of the title, like a remixer's name
+    p = parse_title("Taku Iwasaki - Libera me from hell (No Opera Edit)")
+    assert (p.title, p.artist, p.variant) == ("Libera me from hell (No Opera Edit)", "Taku Iwasaki", "edit")
+    assert edit_kind("Libera me from hell (No Opera Edit)") == "No Opera Edit"
+    assert edit_kind("Song - Short Edit") == "Short Edit"
+    assert edit_kind("Song (Edit)") == "" and edit_kind("Song") == ""
+    from music_organizer.metadata.title_parser import without_edit_kind
+    assert without_edit_kind("Libera me from hell (No Opera Edit)") == "Libera me from hell"
+    assert without_edit_kind("Song - Short Edit") == "Song" and without_edit_kind("Song") == "Song"
+    assert variant_suffix("edit", "Song (No Opera Edit)") == "" and variant_suffix("edit", "Song") == " (Edit)"
+
+
 def test_live_in_song_name_is_not_a_live_variant():
     assert detect_variant("Live and Learn") == "original"
     assert detect_variant("Song (Live at Budokan)") == "live"

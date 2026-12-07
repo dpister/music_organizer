@@ -263,8 +263,10 @@ NATIVE_PROVIDERS = [itunes_japan_search, musicbrainz_search]
 # ---------------- matching rules ----------------
 
 # Versions that databases list as their own entries: only an entry of the same version can match.
-# (Nightcore / sped up / slowed / 8D aren't in databases: those match the original + a length-ratio check.)
-OWN_ENTRY_VARIANTS = {"remix", "cover", "live", "acoustic", "instrumental", "extended"}
+# (Nightcore / sped up / slowed / edits aren't in databases: those match the original + a length-ratio check.)
+OWN_ENTRY_VARIANTS = {"remix", "cover", "live", "instrumental", "extended"}
+# An edit cuts parts out or repeats them: any length from 40 % to 160 % of the original's.
+EDIT_LENGTH = (0.4, 1.6)
 
 def _norm(s: str) -> str:
     s = unicodedata.normalize("NFKC", s or "").lower()
@@ -288,6 +290,8 @@ def length_check(variant: str, yt: float | None, db: float | None) -> tuple[bool
         ok = 1.07 <= r <= 1.5
     elif variant == "extended":
         ok = r >= 0.97
+    elif variant == "edit":
+        ok = EDIT_LENGTH[0] <= r <= EDIT_LENGTH[1]
     else:
         ok = abs(yt - db) <= max(7.0, 0.05 * db)
     if ok:

@@ -151,14 +151,15 @@ details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
 .menu-note { font-size: 11px; color: var(--muted); padding: 0 8px 4px; max-width: 260px; }
 .menu-upload { margin: 0; }
 
-.names td { vertical-align: top; }
+.names td { vertical-align: middle; }
 .namechip { display: inline; margin: 0; }
-.names .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); margin: 0 4px 4px 0; }
+.names .chip { display: inline-flex; align-items: center; gap: 2px; padding: 2px 4px 2px 10px; border: 1px solid var(--line); margin: 0; font-size: 15px; }
 .namechip .x { border: none; background: transparent; padding: 0 4px; color: var(--muted); font-size: 11px; }
 .namechip .x:hover { color: var(--bad); }
 .namechip .x[title^="Use"]:hover { color: var(--accent); }
+.namechip .x.star { font-size: 20px; line-height: 1; padding: 0 5px; vertical-align: -1px; cursor: pointer; }
 .names td.chips { display: table-cell; width: 100%; }
-.chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 4px; width: 100%; }
+.chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; }
 .addalias { margin-left: auto; white-space: nowrap; display: inline-flex; gap: 2px; }
 .addalias input { padding: 2px 6px; font-size: 12px; }
 .addalias button { padding: 2px 8px; font-size: 12px; }

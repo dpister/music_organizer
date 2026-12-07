@@ -19,9 +19,16 @@ How the app *finds* those names is in [matching-rules.md](matching-rules.md).
   CODED]", track numbers, producer credits ("(Produced by HYDE)"), version notes ("-TV version-") or uploader
   tags in curly braces ("{kjworldlyrics}").
 - Featured artists written in the title ("(feat. X)") move to the artist list.
-- Variants that aren't part of the name (nightcore, slowed, sped up, 8D, extended, instrumental) are removed from
+- Variants that aren't part of the name (nightcore, slowed, sped up, extended, instrumental) are removed from
   the title and added back in the file name as a uniform suffix: "Lemon (Slowed + Reverb)".
-  Remix, cover, live and acoustic keep their own wording, because it names the remixer or coverer.
+  Remix, cover, live and edit keep their own wording, because it names the remixer, the coverer or the kind of
+  edit: "Shelter (Zedd Remix)", "Libera me from hell (No Opera Edit)". When the title doesn't say it, the file
+  name gets "(Remix)", "(Edit)"…
+- **Edit:** a fan's edit of a song (parts cut out or repeated). Detected by the word "edit" in the video title,
+  or set by you; the kind of edit is whatever the title says before "Edit". When a database entry (the original)
+  fills in the title, "(No Opera Edit)" is carried over from the title the song had. Edits that record labels
+  release ("Radio Edit", "Single Edit", "Album Edit") and the anime's cut ("Anime Edit") are not this variant.
+- Acoustic versions are filed under Instrumental. "8D" is not a variant.
 - **Western store title:** a Japanese-script title is replaced by the title a Western store (iTunes US, Deezer)
   uses for the same recording, exactly as the store writes it, capitalization and English subtitle included:
   "Lagtrain", "Kura Kura", "SAISAKI", "Kanashimi ga Tomaranai I CAN'T STOP THE LONELINESS". Other romaji sources
@@ -67,7 +74,7 @@ How the app *finds* those names is in [matching-rules.md](matching-rules.md).
 ## Series (the anime / game)
 - Clean: no "TV anime", "OP/", "Opening", "FULL", quotes, or Japanese duplicates next to a Latin name.
 - **Every word capitalized** ("Owari No Seraph", "Dr. Stone"). Words that already mix case stay ("DxD"), as do
-  Roman numerals.
+  Roman numerals and words that start with a number ("Initial D 1st Stage").
 - The **first season's** name from AniList. The season is never part of the series name; it goes into Info.
 - **One name per anime:** every song with the same AniList id has the same name. Which one (setting
   *Anime names*, default "Most common"):

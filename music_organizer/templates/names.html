@@ -32,7 +32,7 @@
       <span class="chip" title="from {{ a.source or 'unknown' }}">{{ a.name }}
         <form method="post" action="/names/{{ a.id }}/prefer" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
-          <button class="x" title="Use this name in the library (songs with any of these names switch to it)">★</button>
+          <button class="x star" title="Use this name in the library (songs with any of these names switch to it)">★</button>
         </form>
         <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">

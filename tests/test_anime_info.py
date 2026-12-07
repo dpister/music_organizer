@@ -11,6 +11,13 @@ from music_organizer.services.matching import check_track
 
 # ---------- clean series names + seasons ----------
 
+def test_title_case_leaves_words_that_start_with_a_number():
+    assert anime.title_case("initial d 1st stage") == "Initial D 1st Stage"
+    assert anime.title_case("Initial D 1st Stage") == "Initial D 1st Stage"
+    assert anime.title_case("3-gatsu no lion") == "3-gatsu No Lion"
+    assert anime.title_case('"oshi no ko" (tv)') == '"Oshi No Ko" (Tv)'
+
+
 @pytest.mark.parametrize("raw, name, season", [
     ("TV anime『Kabaneri of the Iron Fortress』", "Kabaneri Of The Iron Fortress", None),
     ("OVERLORD III ED/", "Overlord", 3),

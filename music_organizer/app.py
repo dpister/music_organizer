@@ -27,7 +27,7 @@ from music_organizer.metadata.covers import normalize_cover, save_cover
 from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
-from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
+from music_organizer.metadata.title_parser import OLD_VARIANTS, VARIANT_LABELS, VARIANTS
 from music_organizer.services import jobs, search
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
@@ -1303,8 +1303,8 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             if t is None:
                 continue
             ctx.progress(i - 1, len(track_ids), t.title)
-            if t.variant not in VARIANTS:  # e.g. the old "tv_size", which is no longer a variant
-                t.variant = "original"
+            if t.variant not in VARIANTS:  # no longer a variant: "acoustic" is Instrumental now, "8d" nothing
+                t.variant = OLD_VARIANTS.get(t.variant, "original")
                 t.db_dirty = True
             artist, title = finalize(t.artist, t.title, t.variant)
             if title != t.title and not t.is_locked("title"):

@@ -24,10 +24,22 @@ def cand(title, artist="LiSA", duration=236.0, provider="Deezer", **kw):
     ("slowed_reverb", 236 * 1.25, 236, True),
     ("original", 236 * 1.25, 236, False),
     ("extended", 300, 236, True),
+    ("edit", 222, 288, True),              # an edit: parts cut out or repeated, loose length
+    ("edit", 236 * 1.5, 236, True),
+    ("edit", 60, 236, False),
     ("original", None, 236, True),         # no length known: can't verify, not a reason to reject
 ])
 def test_length_check(variant, yt, db, ok):
     assert length_check(variant, yt, db)[0] is ok
+
+
+def test_edit_matches_the_original_with_a_loose_length():
+    r = best_match("Libera me from hell (No Opera Edit)", "Taku Iwasaki", "edit", 222,
+                   [cand("Libera me from hell", "Taku Iwasaki", 288.0)])
+    assert r.status == "matched"
+    r = best_match("Libera me from hell", "Taku Iwasaki", "original", 222,
+                   [cand("Libera me from hell", "Taku Iwasaki", 288.0)])
+    assert r.status == "doubt"  # not marked as an edit: the length doesn't fit
 
 
 def test_undetected_nightcore_is_flagged_not_matched():

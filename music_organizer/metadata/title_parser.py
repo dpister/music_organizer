@@ -12,17 +12,20 @@ from dataclasses import dataclass, field
 
 VARIANTS = (
     "original", "nightcore", "sped_up", "slowed", "slowed_reverb", "remix", "cover",
-    "extended", "live", "8d", "instrumental", "acoustic",
+    "extended", "live", "instrumental", "edit",
 )
 VARIANT_LABELS = {
     "original": "Original", "nightcore": "Nightcore", "sped_up": "Sped Up", "slowed": "Slowed",
     "slowed_reverb": "Slowed + Reverb", "remix": "Remix", "cover": "Cover", "extended": "Extended",
-    "live": "Live", "8d": "8D Audio", "instrumental": "Instrumental", "acoustic": "Acoustic",
+    "live": "Live", "instrumental": "Instrumental", "edit": "Edit",
 }
+# Variants that were merged into another one (songs still carrying them are moved by the clean-up job; any other
+# unknown variant, like the removed "8d", becomes "original").
+OLD_VARIANTS = {"acoustic": "instrumental"}
 # Variants whose marker is removed from the title and re-added as a uniform suffix,
 # e.g. "Lemon (slowed+reverb)" -> title "Lemon", file "… - Lemon (Slowed + Reverb)".
-# Remix/cover/live/acoustic keep their own wording (it names the remixer / coverer).
-SUFFIX_VARIANTS = {"nightcore", "sped_up", "slowed", "slowed_reverb", "8d", "extended", "instrumental"}
+# Remix/cover/live/edit keep their own wording (it names the remixer / coverer / the kind of edit).
+SUFFIX_VARIANTS = {"nightcore", "sped_up", "slowed", "slowed_reverb", "extended", "instrumental"}
 # "TV size" is NOT a variant: it describes how the video was cut, not a different version of the song. It is removed
 # from titles like other noise, and the length check matches the upload to a database's "TV version" entry.
 
@@ -32,13 +35,16 @@ _VARIANT_PATTERNS: list[tuple[str, str]] = [
     ("nightcore", r"\bnightcore\b"),
     ("sped_up", r"\b(?:sped|speed)[\s-]*up\b"),
     ("slowed", r"\bslowed(?:\s*down)?\b"),
-    ("8d", r"\b8d(?:\s*audio)?\b"),
     ("remix", r"\b(?:remix|rmx|bootleg|mashup)\b"),
     ("cover", r"\bcover(?:ed)?\b|歌ってみた|弾いてみた"),
     ("live", r"[(\[【]\s*live\b[^)\]】]*[)\]】]|\blive\s+(?:at|in|from|ver\.?|version)\b"),
-    ("acoustic", r"[(\[【][^)\]】]*\bacoustic\b[^)\]】]*[)\]】]|\bacoustic\s+(?:ver\.?|version)\b"),
-    ("instrumental", r"\binstrumental\b|\boff[\s-]*vocal\b|\bkaraoke\b|\bno\s+vocals?\b"),
+    # acoustic versions are filed under Instrumental (one variant for both)
+    ("instrumental", r"\binstrumental\b|\boff[\s-]*vocal\b|\bkaraoke\b|\bno\s+vocals?\b"
+                     r"|[(\[【][^)\]】]*\bacoustic\b[^)\]】]*[)\]】]|\bacoustic\s+(?:ver\.?|version)\b"),
     ("extended", r"\bextended(?:\s*(?:mix|version|ver\.?))?\b"),
+    # A fan's edit of a song ("(No Opera Edit)"). Not the edits record labels release under that name ("Radio
+    # Edit"): databases list those as the song itself. Not "(Anime Edit)" either: that is the anime's cut.
+    ("edit", r"(?<!radio\s)(?<!single\s)(?<!album\s)(?<!video\s)(?<!anime\s)(?<!clean\s)(?<!tv\s)\bedit\b"),
 ]
 _VARIANT_RES = [(v, re.compile(p, re.IGNORECASE)) for v, p in _VARIANT_PATTERNS]
 _SUFFIX_STRIP_RES = [r for v, r in _VARIANT_RES if v in SUFFIX_VARIANTS]
@@ -185,10 +191,28 @@ def detect_variant(text: str) -> str:
     return "original"
 
 
+_EDIT_BRACKET = re.compile(r"[(\[【]\s*([^()\[\]【】]*\bedit)\s*[)\]】]", re.IGNORECASE)
+_EDIT_TRAILING = re.compile(r"(?:^|[-–—|:)\]】]\s*)((?:[\w']+\s+){1,3}edit)\s*$", re.IGNORECASE)
+
+
+def edit_kind(text: str) -> str:
+    """What kind of edit a title describes, as it is written into the song's title (like a remix names its
+    remixer): 'Song (No Opera Edit)' -> 'No Opera Edit'. '' if the title doesn't say."""
+    m = _EDIT_BRACKET.search(text or "") or _EDIT_TRAILING.search(text or "")
+    kind = re.sub(r"\s+", " ", m.group(1)).strip() if m else ""
+    return "" if kind.lower() == "edit" else kind
+
+
+def without_edit_kind(title: str) -> str:
+    """'Song (No Opera Edit)' -> 'Song': the name databases have the song under."""
+    base = _tidy(_EDIT_TRAILING.sub(" ", _EDIT_BRACKET.sub(" ", title or "")))
+    return base or title
+
+
 def variant_suffix(variant: str, title: str = "") -> str:
     if variant in SUFFIX_VARIANTS:
         return f" ({VARIANT_LABELS[variant]})"
-    # Remix/cover/live/acoustic normally say so in the title ("(Zedd Remix)"); if not, add it.
+    # Remix/cover/live/edit normally say so in the title ("(Zedd Remix)"); if not, add it.
     if variant in VARIANT_LABELS and variant != "original" and variant.replace("_", " ") not in title.lower():
         return f" ({VARIANT_LABELS[variant]})"
     return ""

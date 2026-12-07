@@ -21,7 +21,7 @@ from music_organizer.services import aliases, anime_info
 from music_organizer.services.edits import set_field
 from music_organizer.metadata import fingerprint, http, romaji, voices
 from music_organizer.metadata.anime import clean_series_name
-from music_organizer.metadata.title_parser import parse_title
+from music_organizer.metadata.title_parser import edit_kind, parse_title, without_edit_kind
 from music_organizer.services.library import absolute_path, audio_file_for, file_exists, preferred_source
 from music_organizer.sources.ytdlp import fetch_video_info
 
@@ -31,13 +31,16 @@ ANIME_SONG_SOURCES = ("AnimeThemes", "MyAnimeList", "Anime News Network")
 def _search_queries(session: Session, track: Track) -> tuple[list[str], list[str], list[tuple]]:
     """All known spellings of the title and artists, and the (provider, title, artist) searches to run."""
     parts = split_artists(track.artist)
-    title_names = aliases.names(session, "title", track.title)
+    # An edit is searched by the name of the song it was made from: 'Song (No Opera Edit)' -> 'Song'
+    title = without_edit_kind(track.title) if track.variant == "edit" else track.title
+    title_names = list(dict.fromkeys([*aliases.names(session, "title", title),
+                                      *aliases.names(session, "title", track.title)]))
     artist_names = [n for a in parts for n in aliases.names(session, "artist", a)]
-    queries = [(prov, track.title, parts[0] if parts else "") for prov in musicdb.PROVIDERS]
+    queries = [(prov, title, parts[0] if parts else "") for prov in musicdb.PROVIDERS]
     native_title = next((t for t in title_names if aliases.has_japanese(t)), "")
     native_artist = next((a for a in artist_names if aliases.has_japanese(a)), "")
     if native_title or native_artist:  # e.g. "全力☆Summer!" / "米津玄師": search the Japanese stores too
-        q = (native_title or track.title, native_artist or (parts[0] if parts else ""))
+        q = (native_title or title, native_artist or (parts[0] if parts else ""))
         queries += [(prov, *q) for prov in musicdb.NATIVE_PROVIDERS]
     return title_names, artist_names, queries
 
@@ -270,7 +273,9 @@ def _fingerprint_match(session: Session, track: Track, cfg: Config, rejected: se
         best = max(score for score, _ in matches)
         return musicdb.MatchResult("error", note=f"Fingerprint: no confident match (best {best:.0%})")
     label = musicdb.VARIANT_LABELS
-    same = [(score, c) for score, c in good if musicdb.detect_variant(c.title) == track.variant]
+    # (an edit is made from the original recording: that one counts as the same version)
+    same = [(score, c) for score, c in good if musicdb.detect_variant(c.title)
+            in ((track.variant, "original") if track.variant == "edit" else (track.variant,))]
     if not same:  # The audio IS that recording, but our variant label disagrees: let the user decide.
         c = good[0][1]
         c_variant = musicdb.detect_variant(c.title)
@@ -640,6 +645,10 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     # "feat. X" moves to the artists. Romaji first: a Latin title is not replaced by a Japanese-script one
     # (that one is remembered as an alternative name instead).
     db_featured, db_title = finalize("", clean_db_title(c.title), track.variant)
+    if track.variant == "edit" and db_title and "edit" not in db_title.lower():
+        # The entry is the original: the kind of edit stays in the title, as a remix keeps its remixer
+        kind = edit_kind(track.title) or (edit_kind(src.title) if src is not None else "")
+        db_title = f"{db_title} ({kind})" if kind else db_title
     if db_title and db_title != track.title and not track.is_locked("title"):
         if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
             aliases.add(session, "title", db_title, [track.title], c.provider)

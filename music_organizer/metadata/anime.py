@@ -132,7 +132,8 @@ def clean_series_name(name: str) -> str:
 
 def title_case(name: str) -> str:
     """Every word starts with a capital: 'owari no seraph' -> 'Owari No Seraph', 'OVERLORD' -> 'Overlord',
-    'Dr. STONE' -> 'Dr. Stone'. Mixed-case words ('DxD', 'Re:ZERO' parts like 'Re') and Roman numerals stay."""
+    'Dr. STONE' -> 'Dr. Stone'. A word that starts with a number or sign stays ('Initial D 1st Stage'), and so do
+    mixed-case words ('DxD', 'Re:ZERO' parts like 'Re') and Roman numerals."""
     shouting = name.isupper()  # '[OSHI NO KO]': every word, short ones too
 
     def word(w: str) -> str:
@@ -140,8 +141,9 @@ def title_case(name: str) -> str:
         if not letters or not all(ord(c) < 0x250 for c in letters):
             return w
         if w.islower():
-            i = next(i for i, c in enumerate(w) if c.isalpha())
-            return w[:i] + w[i].upper() + w[i + 1:]
+            # only a word that starts with its letter: '1st' and '3rd' stay, '(tv)' and '"oshi' are capitalized
+            i = len(w) - len(w.lstrip("([{\"'“‘「『"))
+            return w[:i] + w[i:i + 1].upper() + w[i + 1:]
         if w.isupper() and (len(letters) >= 4 or shouting) and not re.fullmatch(r"[IVXLC]+", "".join(letters)):
             return "-".join(p[:1] + p[1:].lower() if p else p for p in w.split("-"))
         return w
