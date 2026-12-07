@@ -147,7 +147,12 @@
 </form>
 
 <div class="tablewrap">
-<table class="tracks">
+<table class="tracks library">
+  {# fixed columns (static/style.css): the table always fits the page, long names wrap #}
+  <colgroup>
+    <col class="c-sel"><col class="c-cover"><col class="c-title"><col class="c-artist"><col class="c-series"><col class="c-info">
+    <col class="c-category"><col class="c-variant"><col class="c-state"><col class="c-file"><col class="c-pls"><col class="c-details">
+  </colgroup>
   <thead><tr>
     <th><input type="checkbox" id="selall" title="Select all"></th>
     <th></th>{{ th('title', 'Title') }}{{ th('artist', 'Artist') }}{{ th('series', 'Series / Game') }}
@@ -199,6 +204,12 @@
     location.reload();
   });
   document.body.addEventListener('app-alert', e => alert(e.detail.value));
+  // An open cell editor closes without saving when you click next to it or press Escape.
+  const cancelEdits = (except) => document.querySelectorAll('#track-rows td.editing').forEach(td => {
+    if (td !== except) td.querySelector('button[title="Cancel"]').click();
+  });
+  document.addEventListener('mousedown', e => cancelEdits(e.target.closest('td.editing')));
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelEdits(); });
   // State menus float on top of the table (fixed position, so the scrollable table can't clip them).
   const closeMenus = (except) => document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; });
   document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));

@@ -21,9 +21,9 @@ code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
 .top { display: flex; align-items: center; gap: 24px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .brand { font-weight: 700; font-size: 16px; color: var(--text); }
 .top nav { display: flex; gap: 16px; flex-wrap: wrap; }
-main { padding: 20px; padding-right: 340px; max-width: 1700px; }
+main { padding: 20px; padding-right: 316px; max-width: 1700px; }
 @media (max-width: 1100px) { main { padding-right: 20px; } .jobs { position: static !important; width: auto !important; margin: 0 20px 20px; } }
-.jobs { position: fixed; right: 16px; top: 64px; width: 300px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 80px); overflow: auto; }
+.jobs { position: fixed; right: 16px; top: 64px; width: 284px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 80px); overflow: auto; }
 .job { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .job.failed { border-color: var(--bad); }
 .job.running { border-color: var(--accent); }
@@ -224,3 +224,37 @@ dialog.dialog h3 { margin-top: 0; }
 .fieldform label { font-weight: 600; }
 .fieldform .row input, .fieldform .row select { flex: 1; }
 .fieldform button, .markbtns button, td.editing button { padding: 4px 7px; }
+
+/* library table: fixed columns, so it fits the page without scrolling sideways (long names wrap instead).
+   Fixed: checkbox, cover, State, Details (510px); the names share 61% of the width. */
+table.library { table-layout: fixed; }
+table.library col.c-sel { width: 40px; }
+table.library col.c-cover { width: 56px; }
+table.library col.c-title { width: 14.5%; }
+table.library col.c-artist, table.library col.c-series { width: 8.5%; }
+table.library col.c-info { width: 4.5%; }
+table.library col.c-category { width: 5.5%; }
+table.library col.c-variant { width: 6%; }
+table.library col.c-state { width: 354px; }
+table.library col.c-file { width: 8.5%; }
+table.library col.c-pls { width: 5%; }
+table.library col.c-details { width: 60px; }
+table.library th, table.library td { padding: 8px 8px; overflow-wrap: anywhere; }
+table.library td.editable:nth-of-type(3), table.library td.fname { min-width: 0; }
+table.library td.fname { font-size: 11.5px; line-height: 1.35; }
+table.library .orig { max-width: none; }
+table.library td:last-child { font-size: 12px; }
+/* editing a narrow cell: the box opens over its neighbours */
+table.library td.editing { overflow: visible; }
+table.library td.editing form { position: relative; z-index: 3; width: max-content; min-width: 100%; flex-wrap: nowrap;
+  background: var(--panel); border: 1px solid var(--accent); border-radius: 8px; padding: 6px; margin: -7px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+table.library td.editing input, table.library td.editing select { width: 200px; flex: 1 0 200px; }
+table.library td.editing form:has(.err) { flex-wrap: wrap; }  /* the message goes on its own line, under the buttons */
+table.library td.editing .err { width: 0; min-width: 100%; }
+/* bigger things to click: the checkboxes, the playlist + */
+.pipeline .steps { grid-template-columns: repeat(3, 110px); }
+.steps details.menu > summary, .steps button.step { cursor: pointer; }
+.steps details.menu > summary:hover { box-shadow: 0 0 0 1px currentColor; }
+table.library input[type=checkbox] { width: 20px; height: 20px; margin: 0 auto; display: block; cursor: pointer; accent-color: var(--accent); }
+summary.plus { width: 26px; height: 26px; line-height: 24px; font-size: 15px; }

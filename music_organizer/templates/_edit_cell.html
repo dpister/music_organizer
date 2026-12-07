@@ -1,14 +1,15 @@
 <td class="editing">
-  <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML">
+  <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML"
+        onsubmit="const i = this.elements.value; if (!i.value.trim() &amp;&amp; i.dataset.current) i.value = i.dataset.current">
+    {# A box to type in that also lists the labels already in the library (the datalists of the Bulk editing box).
+       The browser doesn't offer what you typed before (autocomplete off). #}
     {% if field == 'variant' %}
-      <select name="value" autofocus>
-        {% for v in VARIANTS %}<option value="{{ v }}" {% if v == value %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}
-      </select>
-    {% elif field == 'category' %}
-      <input name="value" value="{{ value }}" list="cats" autofocus>
-      <datalist id="cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+      {# starts empty, so the list shows every variant; left empty, the variant stays as it is #}
+      {% set current = VARIANT_LABELS.get(value, value) %}
+      <input name="value" value="{{ value if error else '' }}" placeholder="{{ current if not error else '' }}" data-current="{{ t.variant }}"
+             list="labels-variant" autocomplete="off" autofocus>
     {% else %}
-      <input name="value" value="{{ value }}" autofocus onfocus="this.select()">
+      <input name="value" value="{{ value }}" list="labels-{{ field }}" autocomplete="off" autofocus onfocus="this.select()">
     {% endif %}
     {% include "_mark_buttons.html" %}
     <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">✕</button>

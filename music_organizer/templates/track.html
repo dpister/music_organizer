@@ -33,7 +33,7 @@
           {% if field == 'variant' %}
           <select id="f-{{ field }}" name="value" data-orig="{{ t.variant }}">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
           {% else %}
-          <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %}>
+          <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %} autocomplete="off">
           {% endif %}
           {% include "_mark_buttons.html" %}
           <button type="button" title="Cancel: undo your typing" onclick="const i=this.form.elements.value; i.value=i.dataset.orig">✕</button>
