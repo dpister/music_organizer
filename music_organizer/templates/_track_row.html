@@ -29,8 +29,9 @@
       </div>
     </details>
     {% set matched = t.db_status == 'matched' and not t.db_dirty %}
-    {% set has_entry = t.db_id or t.db_status in ('matched', 'doubt') %}
-    {% set db_tip = ('Name changed since the last check' if t.db_dirty and t.db_status
+    {% set has_entry = has_entry(t) %}
+    {% set db_tip = ('Not found by the last search, but something changed since (a download, another video, forgotten wrong entries): it may be found now' if t.db_stale and t.db_dirty
+                     else 'Name changed since the last check' if t.db_dirty and t.db_status
                      else 'Not checked yet' if not t.db_status
                      else 'Found in ' ~ t.db_source ~ ('. ' ~ t.db_note if t.db_note else '') if matched
                      else 'No database entry; approved by you' if t.user_approved
@@ -48,13 +49,18 @@
       <div class="menu-list">
         {% if t.db_status == 'doubt' and not t.db_dirty %}<div class="menu-note">{{ t.db_note }}</div>{% endif %}
         {% if t.db_url %}<a class="menu-link" href="{{ t.db_url }}" target="_blank" rel="noopener">↗ Open {{ t.db_source }} entry</a>{% endif %}
-        {% if t.db_status == 'doubt' and t.db_id %}{{ act(t.id, 'db-accept', '✓ Use this entry',
+        {# same order as the Database line of the Actions box; only what applies to this song is shown #}
+        {% if t.db_status == 'doubt' and t.db_id %}{{ act(t.id, 'db-accept', L.db_accept,
                'The entry is right (length / version / names as the database has them): fill the song from it') }}{% endif %}
-        {{ act(t.id, 'db-search', '🔎 Search database') }}
-        {{ act(t.id, 'approve', '✓ DB approved (no entry needed)',
-               'Discards the found entry (like Not in DB) and approves the names as they are' if has_entry
-               else 'No database has it, but the name is correct') }}
-        {{ act(t.id, 'db-notfound', '✕ Not in DB', 'The found entry is wrong: it is never matched again, the names go back to what the video says (hints and locks stay), and the song goes back to review') }}
+        {% if not t.user_approved %}{{ act(t.id, 'db-search', L.db_search, 'Search the music databases again, starting from what the video says (your hints and locked fields stay)') }}{% endif %}
+        <button type="button" hx-post="/tracks/{{ t.id }}/act/db-own" hx-prompt="{{ OWN_ENTRY_HELP }}" hx-target="closest tr" hx-swap="outerHTML" title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
+        {% if t.user_approved %}{{ act(t.id, 'unapprove', L.db_unapprove, 'Take back your approval: the song can be searched again') }}
+        {% else %}{{ act(t.id, 'approve', L.db_approve,
+               'No entry is needed. The found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval' if has_entry
+               else 'No entry is needed. Searches do nothing until you remove the approval') }}{% endif %}
+        {% if has_entry %}{{ act(t.id, 'db-remove', L.db_remove, 'Take the entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again') }}
+        {{ act(t.id, 'db-notfound', L.db_wrong, 'The found entry is wrong: it is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail') }}{% endif %}
+        {% if t.db_rejected %}{{ act(t.id, 'db-forget', L.db_forget, t.db_rejected|length ~ ' marked as wrong: ' ~ t.db_rejected|join(', ') ~ '. They may be found again at the next search') }}{% endif %}
       </div>
     </details>
     {% endif %}
@@ -68,31 +74,29 @@
       {% else %}<summary class="step todo" title="{{ data_note }}">Data? ▾</summary>{% endif %}
       <div class="menu-list">
         <div class="menu-note">{% if t.data_status == 'conflict' %}Conflicting data: {% endif %}{{ data_note }}{% if t.data_approved or t.user_approved %} (approved by you){% endif %}</div>
-        {% if t.data_approved %}{{ act(t.id, 'data-unapprove', '↺ Withdraw data approval') }}
-        {% else %}{{ act(t.id, 'data-approve', '✓ Approve data', 'Title, artist, series and Info are right as they are') }}{% endif %}
-        {% if t.db_status == 'doubt' and t.db_id and not t.db_dirty %}{{ act(t.id, 'db-accept', '✓ Use the database entry',
-               'The unsure entry is right: fill the song from it and approve') }}
-        {{ act(t.id, 'db-notfound', '✕ Wrong entry', 'Back to what the video says; the entry is never matched again') }}{% endif %}
-        {{ act(t.id, 'db-search', '🔎 Check database again') }}
+        {{ act(t.id, 'data-auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.') }}
+        {% if t.data_approved %}{{ act(t.id, 'data-unapprove', L.data_unapprove, 'Take back your approval of the names') }}
+        {% elif t.data_conflict %}{{ act(t.id, 'data-approve', L.data_approve, 'Title, artist, series and Info are right as they are') }}{% endif %}
       </div>
     </details>
     {% endif %}
     {# 4. Cover #}
-    {% if r.cover_queued %}<span class="step wait">Searching…</span>
+    {% if r.cover_queued %}<span class="step wait">Loading…</span>
     {% else %}
     <details class="menu">
       {% if t.cover_path and t.cover_source == 'database' %}<summary class="step ok" title="Official cover from {{ t.db_source or 'a database' }}">Cover ▾</summary>
       {% elif t.cover_path and t.cover_source == 'manual' %}<summary class="step ok alt" title="Uploaded by you">My cover ▾</summary>
-      {% elif t.cover_path %}<summary class="step ok alt" title="YouTube thumbnail">Thumbnail ▾</summary>
+      {% elif t.cover_path and t.cover_source == 'thumbnail' %}<summary class="step ok alt" title="The video's thumbnail, chosen by you">My thumbnail ▾</summary>
+      {% elif t.cover_path %}<summary class="step ok alt" title="The video's thumbnail (automatic: a matched database entry brings its cover)">Thumbnail ▾</summary>
       {% else %}<summary class="step todo" title="No cover">No cover ▾</summary>{% endif %}
       <div class="menu-list">
-        {{ act(t.id, 'cover-find', '🔎 Find official cover', 'Uses the database entry; checks the database first if needed') }}
-        {{ act(t.id, 'cover-thumbnail', '▶ Use YouTube thumbnail') }}
+        {{ act(t.id, 'cover-auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.') }}
+        {{ act(t.id, 'cover-thumbnail', L.cover_thumbnail, 'The video\'s thumbnail, as your choice: a database match doesn\'t replace it') }}
         <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
           <input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">
-          <label class="menu-link">⬆ Upload my own…<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>
+          <label class="menu-link" title="Your cover is never replaced by a database search">{{ L.cover_upload }}<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>
         </form>
-        {{ act(t.id, 'cover-none', '✕ No cover') }}
+        {{ act(t.id, 'cover-none', L.cover_none, 'No cover at all; a database search never adds one') }}
       </div>
     </details>
     {% endif %}

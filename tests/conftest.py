@@ -40,6 +40,7 @@ def _no_artist_lookups(monkeypatch):
     """Channel-as-artist confirmation asks Deezer: never in tests (a test can patch it back)."""
     from music_organizer.metadata import musicdb
     monkeypatch.setattr(musicdb, "deezer_artist_known", lambda name, min_fans=1000: False)
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": None)  # an entry read by its id
     from music_organizer.services import anime_info
     monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [])
     from music_organizer.services import matching

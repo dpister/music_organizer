@@ -1,3 +1,4 @@
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import select
 
@@ -68,9 +69,12 @@ def test_step_menus_order_and_options(env, session):
         order = [row.index(x) for x in ("No video ▾", "Not in DB ▾", "Data? ▾", "No cover ▾", "Download</button>")]
         assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
         assert "Song approved" not in row and "Review ▾" not in row
-        for option in ("Search database", "DB approved (no entry needed)", "✕ Not in DB", "Approve data",
-                       "Find official cover", "Use YouTube thumbnail", "Upload my own", "✕ No cover"):
+        assert "✕ Mark wrong DB Entry" not in row and "➖ Remove DB Entry" not in row  # it has no entry
+        for option in ("🔎 Search Databases", "➕ Add own DB Entry", "✓ Approve without DB Entry", "✓ Approve Data",
+                       "↺ Fill in Data automatically", "↺ Automatic Cover",
+                       "▶ Use YouTube thumbnail", "⬆ Upload my own Cover", "✕ No cover"):
             assert option in row
+        assert "Find official cover" not in html and "Re-detect cover" not in client.get(f"/tracks/{t.id}").text
         assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
         assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/approve")
@@ -150,11 +154,14 @@ def test_sort_cycles_back_and_recheck_count_is_live(env, session):
         html = client.get("/?sort=title&dir=desc").text
         assert '<a href="/?">Title' in html  # third click: normal order again
         assert "<button>Search</button>" not in html and "search-icon" in html
-        assert "Recheck changed songs (1)" in client.get("/recheck-button").text
-        t.db_status = "matched"
-        session.add(t)
+        assert "Recheck changed songs (0)" in client.get("/recheck-button").text  # never checked isn't "changed"
+        client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})
+        assert "Recheck changed songs (1)" in client.get("/recheck-button").text  # your edit is
+        from music_organizer.app import fill_data
+        session.expire_all()
+        fill_data(session, session.get(Track, t.id), env)  # "Fill in Data automatically" overwrites the hint
         session.commit()
-        assert "Recheck changed songs (0)" in client.get("/recheck-button").text
+        assert "Recheck changed songs (0)" in client.get("/recheck-button").text  # the edit is gone
 
 
 def test_playlist_default_category_only_replaces_guesses(env, session):
@@ -196,9 +203,9 @@ def test_library_state_counts_and_tab_membership_update_live(env, session):
         assert "only happen" not in client.get("/").text and "listens" in client.get("/").text
 
 
-def test_db_approve_discards_a_found_entry(env, session):
-    """'DB approved' on a song with a (possibly outdated) database entry: the entry is dropped like 'Not in DB'
-    and the song is approved - it doesn't fall back to 'Check DB'."""
+def test_db_approve_removes_a_found_entry(env, session):
+    """'Approve without DB Entry' on a song with a (possibly outdated) database entry: the entry is removed like
+    'Remove DB Entry' (not marked as wrong) and the song is approved - it doesn't fall back to 'Check DB'."""
     t = Track(title="Song", db_status="matched", db_source="Deezer", db_id="deezer:1", db_dirty=True,
               data_status="conflict", data_note="The video names X")
     session.add(t)
@@ -208,7 +215,7 @@ def test_db_approve_discards_a_found_entry(env, session):
         assert "DB approved ▾" in row and "Check DB" not in row and "Data?" not in row
     session.expire_all()
     t = session.get(Track, t.id)
-    assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "not_found", "", ["deezer:1"])
+    assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "", "", [])
 
 
 def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
@@ -221,7 +228,7 @@ def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
         assert 'Data to check <span class="count" data-tab="data">1</span>' in html
         assert "Data? ▾" in html and "Conflicting data: The video names A, not B" in html
         row = client.post(f"/tracks/{t.id}/act/data-approve").text
-        assert "Data? ▾" not in row and "Withdraw data approval" in row
+        assert "Data? ▾" not in row and "Remove Data approval" in row
         assert client.get("/library-state").json()["counts"]["data"] == 0
 
 
@@ -295,3 +302,340 @@ def test_check_starts_from_the_video_and_keeps_hints(env, session, monkeypatch):
     log = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id)))
     assert sorted((c.field, c.old_value, c.new_value) for c in log) == [
         ("artist", "Amk", "Konran-P"), ("title", "Music mode", "GAME OVER")]  # one entry per field
+
+
+# ---------- song states: what each action does to the other states (docs/song-states.md) ----------
+
+class _Ctx:
+    job_id = 0
+
+    def progress(self, *a):
+        pass
+
+
+@pytest.fixture
+def matched_song(env, session, monkeypatch):
+    """A song a database matched: the entry's names and cover, one hint, one lock, one entry marked as wrong."""
+    from music_organizer.db.models import Source
+    from music_organizer.services import matching
+    monkeypatch.setattr(matching, "apply_cover",
+                        lambda tr, urls, source: setattr(tr, "cover_source", source) or True)
+    from music_organizer import app as app_module
+    monkeypatch.setattr(app_module, "request_export", lambda: None)  # no background job outliving the test
+    t = Track(title="Gurenge", artist="LiSA", series="Demon Slayer", db_status="matched", db_source="Deezer",
+              db_id="deezer:1", db_url="u", db_cover_url="c", data_status="confident", cover_source="database",
+              cover_path="covers/1.jpg", hinted_fields=["series"], locked_fields=["year"], year="2019",
+              db_rejected=["deezer:7"])
+    session.add(t)
+    session.commit()
+    src = Source(track_id=t.id, external_id="abc", url="u", title="lisa - gurenge (Official Video)", uploader="x")
+    session.add(src)
+    session.commit()
+    t.preferred_source_id = src.id
+    session.add(t)
+    session.commit()
+    return t
+
+
+def _state(session, track_id):
+    session.expire_all()
+    t = session.get(Track, track_id)
+    return t, (t.db_status, t.db_id, t.user_approved, t.data_status, t.data_approved, t.cover_source)
+
+
+def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_song, session):
+    with TestClient(app) as client:
+        row = client.post(f"/tracks/{matched_song.id}/act/db-remove").text
+        assert "Check DB ▾" in row and "Data? ▾" in row and "Thumbnail ▾" in row
+        assert "➖ Remove DB Entry" not in row and "✕ Mark wrong DB Entry" not in row  # nothing left to remove
+    t, state = _state(session, matched_song.id)
+    assert state == ("", "", False, "", False, "youtube")
+    assert (t.title, t.artist, t.series) == ("gurenge", "lisa", "Demon Slayer")  # the video's names; the hint stays
+    assert t.db_rejected == ["deezer:7"] and t.hinted_fields == ["series"]
+    assert t.year == "2019"  # locked by you; a year the entry gave would have left with it
+
+
+def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
+    with TestClient(app) as client:
+        row = client.post(f"/tracks/{matched_song.id}/act/db-notfound").text
+        assert "Not in DB ▾" in row and "↶ Forget wrong DB Entries" in row
+        page = client.get(f"/tracks/{matched_song.id}").text
+        assert "Wrong DB entries" in page and "https://www.deezer.com/track/1" in page and "deezer:7" in page
+        row = client.post(f"/tracks/{matched_song.id}/act/db-forget").text
+        assert "Check DB ▾" in row and "↶ Forget wrong DB Entries" not in row
+    t, state = _state(session, matched_song.id)
+    assert state == ("not_found", "", False, "unverified", False, "youtube")
+    assert t.title == "gurenge" and t.db_rejected == [] and t.db_dirty
+
+
+def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_song, session, env, monkeypatch):
+    from music_organizer.app import job_fill_data
+    from music_organizer.metadata import musicdb
+    from music_organizer.services.edits import set_field
+    set_field(session, matched_song, "artist", "Aimer", origin="manual", lock=False)  # a hint
+    set_field(session, matched_song, "title", "Red Lotus", origin="manual", lock=True)  # locked
+    matched_song.db_note = "identified by its sound (AcoustID, 98% sure)"
+    session.commit()
+    # the entry can't be read: nothing changes
+    assert "Not done" in job_fill_data(_Ctx(), [matched_song.id])
+    t, state = _state(session, matched_song.id)
+    assert (t.artist, t.hinted_fields) == ("Aimer", ["series", "artist"]) and state[0] == "matched"
+    # with an entry: the entry's names (nothing is searched)
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: 1 / 0])
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": musicdb.DbCandidate(
+        "Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c"))
+    job_fill_data(_Ctx(), [t.id])
+    t, state = _state(session, t.id)
+    assert state[:2] == ("matched", "deezer:1") and state[5] == "database" and "AcoustID" in t.db_note
+    assert (t.title, t.artist, t.series) == ("Red Lotus", "LiSA", "")
+    assert t.hinted_fields == [] and t.locked_fields == ["year", "title"] and not t.db_edited
+    # without an entry: what an import of the video gives
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/act/db-remove")
+    t = session.get(Track, t.id)
+    set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
+    session.commit()
+    job_fill_data(_Ctx(), [t.id])
+    t, state = _state(session, t.id)
+    assert (t.title, t.artist, t.hinted_fields, state[0]) == ("Red Lotus", "lisa", [], "")
+    # "Not in DB" + a hint is "Check DB"; with the hint overwritten it is "Not in DB" again
+    t.db_status = "not_found"
+    set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
+    session.commit()
+    assert t.db_dirty
+    job_fill_data(_Ctx(), [t.id])
+    t, state = _state(session, t.id)
+    assert (t.artist, t.hinted_fields, t.db_dirty) == ("lisa", [], False)
+
+
+def test_reset_song_is_like_a_fresh_import(matched_song, session):
+    from music_organizer.app import job_reset
+    matched_song.cover_source, matched_song.locked, matched_song.user_approved = "manual", True, True
+    session.add(matched_song)
+    session.commit()
+    job_reset(_Ctx(), [matched_song.id])
+    t, state = _state(session, matched_song.id)
+    assert state == ("", "", False, "", False, "youtube")
+    assert (t.title, t.artist, t.series) == ("gurenge", "lisa", "")
+    assert (t.db_rejected, t.hinted_fields, t.locked_fields, t.locked, t.year) == ([], [], [], False, "")
+    with TestClient(app) as client:
+        html = client.get("/").text
+        for label in ("♻ Reset Song", "➕ Add own DB Entry", "➖ Remove DB Entry", "↶ Forget wrong DB Entries",
+                      "✕ Remove Data approval", "↺ Fill in Data automatically", "✕ Remove DB approval"):
+            assert label in html
+        box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Bulk editing</legend>")]
+        order = [box.index(x) for x in ("Use found DB Entry", "Search Databases", "Add own DB Entry",
+                                        "Approve without DB Entry", "Remove DB approval", "Remove DB Entry",
+                                        "Mark wrong DB Entry", "Forget wrong DB Entries",
+                                        "Fill in Data automatically", "Approve Data", "Remove Data approval",
+                                        "Automatic Cover", "Use YouTube thumbnail",
+                                        "Upload my own Cover", "No cover", "Download", "Reset Song")]
+        assert order == sorted(order)
+
+
+def test_approved_without_entry_is_left_alone_by_searches(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    save_config(replace(env, music_db_lookup=True))
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "PROVIDERS",
+                        [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:2", "u", "Gurenge", "LiSA", cover_url="c")]])
+    with TestClient(app) as client:
+        row = client.post(f"/tracks/{matched_song.id}/act/approve").text
+        assert "DB approved ▾" in row and "✕ Remove DB approval" in row
+        assert "✓ Approve Data" not in row and "🔎 Search Databases" not in row
+        t, state = _state(session, matched_song.id)
+        # the entry is removed, not marked as wrong; names and cover as without an entry
+        assert state == ("", "", True, "", False, "youtube") and t.db_rejected == ["deezer:7"]
+        assert t.title == "gurenge"
+        job_check_db(_Ctx(), [t.id])  # a search does nothing
+        client.post("/tracks/bulk", data={"ids": [t.id], "action": "check"})
+        assert _state(session, t.id)[1] == state
+        client.post(f"/tracks/{t.id}/act/unapprove")
+    job_check_db(_Ctx(), [t.id])
+    t, state = _state(session, t.id)
+    assert state == ("matched", "deezer:2", False, "confident", False, "database")
+
+
+def test_add_own_db_entry_is_checked_like_a_found_one(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    save_config(replace(env, music_db_lookup=True))
+    searched = []
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: searched.append(t) or []])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    entries = {"deezer:7": musicdb.DbCandidate("Deezer", "deezer:7", "u7", "Gurenge", "LiSA", cover_url="c"),
+               "deezer:8": musicdb.DbCandidate("Deezer", "deezer:8", "u8", "Music mode", "Amk", cover_url="c")}
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": entries.get(entry_id))
+    with TestClient(app) as client:
+        r = client.post(f"/tracks/{matched_song.id}/act/db-own", headers={"HX-Prompt": "https://example.com/x"})
+        assert "app-alert" in r.headers["HX-Trigger"]  # not a link to a song in a music database
+        r = client.post(f"/tracks/{matched_song.id}/own-entry", data={"link": "nonsense"}, follow_redirects=False)
+        assert "error=" in r.headers["location"]
+
+    # an entry the video contradicts: unsure, the names stay the video's, no database cover
+    job_check_db(_Ctx(), [matched_song.id], False, "deezer:8|US")
+    t, state = _state(session, matched_song.id)
+    assert state == ("doubt", "deezer:8", False, "unverified", False, "youtube") and not searched
+    assert (t.title, t.artist) == ("gurenge", "lisa") and "doesn't fit" in t.db_note
+    # "Use found DB Entry": you say it is right anyway
+    job_check_db(_Ctx(), [t.id], True)
+    t, state = _state(session, t.id)
+    assert state == ("matched", "deezer:8", False, "conflict", True, "database")
+    assert (t.title, t.artist) == ("Music mode", "Amk") and not searched
+
+    # an entry that fits (and that was marked as wrong before: giving it yourself takes the mark away)
+    job_check_db(_Ctx(), [t.id], False, "deezer:7|US")
+    t, state = _state(session, t.id)
+    assert state == ("matched", "deezer:7", False, "confident", False, "database")
+    assert (t.title, t.artist, t.db_rejected) == ("Gurenge", "LiSA", [])
+    # an entry that can't be read changes nothing
+    assert "Couldn't read" in job_check_db(_Ctx(), [t.id], False, "deezer:99|US")
+    assert _state(session, t.id)[1] == state
+
+
+def test_entry_links():
+    from music_organizer.metadata.musicdb import entry_from_link, entry_url
+    assert entry_from_link("https://www.deezer.com/en/track/3135556?utm=x") == ("deezer:3135556", "US")
+    assert entry_from_link("https://musicbrainz.org/recording/E9652378-6c87-454a-bd32-ce7a19f27bfa") == (
+        "musicbrainz:e9652378-6c87-454a-bd32-ce7a19f27bfa", "US")
+    assert entry_from_link("https://music.apple.com/jp/album/gurenge/1459508071?i=1459508076") == (
+        "itunes:1459508076", "JP")
+    assert entry_from_link("https://music.apple.com/us/album/gurenge/1459508071") == ("", "")  # an album
+    assert entry_from_link("https://musicbrainz.org/release/e9652378-6c87-454a-bd32-ce7a19f27bfa") == ("", "")
+    assert entry_url("musicbrainz:abc") == "https://musicbrainz.org/recording/abc" and entry_url("AnisongDB") == ""
+
+
+def test_unreachable_databases_change_nothing(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+
+    def down(title, artist):
+        raise OSError("offline")
+    save_config(replace(env, music_db_lookup=True))
+    monkeypatch.setattr(musicdb, "PROVIDERS", [down])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    job_check_db(_Ctx(), [matched_song.id])
+    t, state = _state(session, matched_song.id)
+    assert state == ("matched", "deezer:1", False, "confident", False, "database")
+    assert (t.title, t.artist, t.db_dirty) == ("Gurenge", "LiSA", False)  # being offline changes nothing
+
+
+def test_recheck_changed_is_cleared_by_a_search(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import changed_track_ids, job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    from music_organizer.services.edits import set_field
+    save_config(replace(env, music_db_lookup=True))
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda t, a: []])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    set_field(session, matched_song, "artist", "Aimer", origin="manual", lock=False)
+    session.commit()
+    assert changed_track_ids(session) == [matched_song.id]
+    job_check_db(_Ctx(), [matched_song.id])
+    session.expire_all()
+    assert changed_track_ids(session) == []
+
+
+def test_bulk_cover_actions(matched_song, session):
+    import io
+
+    from PIL import Image
+    buf = io.BytesIO()
+    Image.new("RGB", (40, 40), "red").save(buf, "PNG")
+    with TestClient(app) as client:
+        r = client.post("/tracks/bulk-cover", data={"ids": [matched_song.id]},
+                        files={"image": ("c.png", buf.getvalue(), "image/png")})
+        assert r.json() == {"songs": 1}
+        assert _state(session, matched_song.id)[1][5] == "manual"
+        assert client.post("/tracks/bulk-cover", data={"ids": [matched_song.id]},
+                           files={"image": ("c.txt", b"no image", "text/plain")}).status_code == 400
+        client.post("/tracks/bulk", data={"ids": [matched_song.id], "action": "cover-none"})
+    t, state = _state(session, matched_song.id)
+    assert state[5] == "none" and t.cover_path is None and state[0] == "matched"  # only the cover changed
+
+
+def test_own_entry_is_doubted_when_the_audio_points_elsewhere(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    from music_organizer.services import matching
+    save_config(replace(env, music_db_lookup=True))
+    own = musicdb.DbCandidate("Deezer", "deezer:5", "u", "Gurenge", "LiSA", cover_url="c")
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": own)
+    heard = [(0.97, musicdb.DbCandidate("MusicBrainz", "musicbrainz:x", "u", "Gurenge", "AmaLee"))]
+    monkeypatch.setattr(matching, "_fingerprint_lookup", lambda s, t, c: heard)
+    job_check_db(_Ctx(), [matched_song.id], False, "deezer:5|US")
+    t, state = _state(session, matched_song.id)
+    assert state[:2] == ("doubt", "deezer:5") and "AmaLee" in t.db_note  # kept, but unsure
+    heard[0] = (0.97, musicdb.DbCandidate("MusicBrainz", "musicbrainz:y", "u", "紅蓮華", "LiSA"))
+    job_check_db(_Ctx(), [t.id], False, "deezer:5|US")
+    assert _state(session, t.id)[1][:2] == ("matched", "deezer:5")
+
+
+def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(matched_song, session, env, monkeypatch):
+    from dataclasses import replace
+
+    from music_organizer.app import job_check_db
+    from music_organizer.config import save_config
+    from music_organizer.metadata import musicdb
+    save_config(replace(env, music_db_lookup=True))
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "PROVIDERS",
+                        [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c")]])
+    with TestClient(app) as client:
+        row = client.post(f"/tracks/{matched_song.id}/act/cover-thumbnail").text
+        assert "My thumbnail ▾" in row
+        job_check_db(_Ctx(), [matched_song.id])
+        assert _state(session, matched_song.id)[1][5] == "thumbnail"  # the match didn't replace your choice
+        assert "Cover ▾" in client.post(f"/tracks/{matched_song.id}/act/cover-auto").text
+        assert _state(session, matched_song.id)[1][5] == "database"
+        client.post(f"/tracks/{matched_song.id}/act/db-remove")
+        assert _state(session, matched_song.id)[1][5] == "youtube"  # automatic: it left with the entry
+
+
+def test_app_start_judges_no_song_again(matched_song, session):
+    from music_organizer.services.matching import judge_unjudged
+    matched_song.artist = "Somebody Else"  # would be a conflict with the video if it were judged again
+    session.add(matched_song)
+    session.commit()
+    assert judge_unjudged(session) == 0 and matched_song.data_status == "confident"
+
+
+def test_not_in_db_goes_back_to_check_db_when_it_might_be_found(matched_song, session, env):
+    from music_organizer.app import fill_data
+    from music_organizer.services.edits import set_field
+    from music_organizer.services.matching import forget_wrong_entries, might_be_found_now
+    t = matched_song
+    assert not might_be_found_now(session, t) and not t.db_dirty  # it has an entry: nothing to find
+    t.db_status, t.db_id = "not_found", ""
+    session.commit()
+    with TestClient(app) as client:
+        assert "Not in DB ▾" in client.get(f"/tracks/{t.id}/row").text
+        assert might_be_found_now(session, t)  # e.g. it was downloaded: the audio can be listened to
+        session.commit()
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Check DB ▾" in row and "may be found now" in row
+    # your hint is overwritten: still "Check DB", the other reason stands
+    set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
+    fill_data(session, t, env)
+    assert t.db_dirty and t.db_stale
+    t.db_dirty = t.db_stale = False
+    forget_wrong_entries(session, t)
+    assert t.db_dirty and t.db_stale
+    t.db_dirty = t.db_stale = False
+    t.user_approved = True
+    assert not might_be_found_now(session, t)  # approved without DB entry: left alone

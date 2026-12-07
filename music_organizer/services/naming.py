@@ -205,13 +205,13 @@ def free_fields(track: Track) -> list[str]:
     return [f for f in NAME_FIELDS if not track.is_locked(f) and not track.is_hinted(f)]
 
 
-def start_from_video(session: Session, track: Track, cfg: Config) -> dict[str, str]:
+def start_from_video(session: Session, track: Track, cfg: Config, force: bool = False) -> dict[str, str]:
     """A database check starts from the song's original state. Every field the algorithm wrote is put
     back to what the video says (as on import); hints and locked fields stay. Nothing is logged: the caller logs
     the net change after the check (see log_net_changes). Returns the values before, to restore or compare."""
     before = {f: getattr(track, f) for f in NAME_FIELDS}
     before["_name_source"], before["_category_source"] = track.name_source, track.category_source
-    if track.user_approved:
+    if track.user_approved and not force:
         return before  # you approved the names as they are
     d = video_detection(session, track, cfg)
     if d is None:

@@ -10,6 +10,8 @@ from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
 
 # Fields that decide which database entry a song matches.
 IDENTITY_FIELDS = ("title", "artist", "variant", "series")
+# Fields a database check searches with or works from: your edit of one is a reason to check again.
+SEARCH_FIELDS = (*IDENTITY_FIELDS, "theme")
 
 
 class EditError(ValueError):
@@ -56,9 +58,11 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
         return False
     setattr(track, field, value)
     track.updated_at = utcnow()
+    if origin == "manual" and field in SEARCH_FIELDS:
+        track.db_edited = True  # "Recheck changed songs" picks it up
     # Format-only cleanups and our own database fills don't count as "changed since the last check".
     if field in IDENTITY_FIELDS and origin not in ("database", "cleanup"):
-        track.db_dirty = True  # name changed since the last database check: "Recheck changed songs" picks it up
+        track.db_dirty = True  # name changed since the last database check: the Database state is "Check DB"
         if origin == "manual" and field in ("title", "artist"):
             track.name_source = "manual"
     session.add(track)

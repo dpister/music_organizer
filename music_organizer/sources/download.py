@@ -91,6 +91,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     f.path, f.source_id, f.format = tmp_rel, src.id, cfg.audio_format
     f.bitrate = info.get("abr")
     f.tagged_playlists = ""
+    f.fingerprint = None  # a new file: its sound is taken again at the next search
     session.add(f)
     session.flush()
     sync_track_file(session, track, cfg)

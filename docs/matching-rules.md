@@ -4,7 +4,8 @@ How the app decides which real song a video is, and where names come from. What 
 look like is in [naming-rules.md](naming-rules.md).
 
 The code is in `services/matching.py`, `services/naming.py`, `metadata/musicdb.py`, `metadata/anime.py` and
-`services/anime_info.py`. The online services and their limits are in [apis.md](apis.md). Diagnosed failures of
+`services/anime_info.py`. The online services and their limits are in [apis.md](apis.md); the states of a song and
+what every action changes are in [song-states.md](song-states.md). Diagnosed failures of
 check runs are kept in [failures/](failures/), one file per run.
 
 ## Who decides a field
@@ -21,20 +22,27 @@ Every name field (title, artist, series, Info, category, variant) is in one of t
 A song's name is **trusted** only when one of these is true:
 - A database entry agrees on title, artist, variant **and** length, **and** it [fits the video](#fits-the-video).
 - The audio fingerprint identifies the recording.
-- You approve it ("DB approved"). This means "no database entry is needed": an entry the song still has
-  (matched, doubtful or outdated) is discarded first, exactly like "Not in DB".
-- You choose an unsure entry (**Use this entry**): the check runs again and takes that entry as a match; its
-  names count as approved by you.
+- You approve it (**✓ Approve without DB Entry**). This means "no database entry is needed": an entry the song
+  still has is removed first (not marked as wrong), and searches skip the song while the approval stands.
+- You choose an unsure entry (**✓ Use found DB Entry**): that entry is read again by its id and taken as a match;
+  its names count as approved by you.
 
-**Not in DB / Wrong entry** means the entry is wrong: it is never matched again, its cover goes, and every name
-it gave goes back to what the video says (hints and locks stay). "↶ Forget 'wrong entry' marks" undoes it for the
-selected songs ("↺ Reset names to the video" keeps the marks).
+**➕ Add own DB Entry** (a Deezer track, MusicBrainz recording or Apple Music song link) is not trusted blindly:
+the entry goes through the same checks as a found one (name comparison, length and variant, fits the video), and
+the audio fingerprint of a downloaded song must not point to another recording. If it passes it is a match; if
+not it is Unsure until you use it. It is never discarded, and nothing else is searched.
+
+**✕ Mark wrong DB Entry** means the entry is wrong: it is never matched again, its cover goes, and every name
+it gave goes back to what the video says (hints and locks stay). **➖ Remove DB Entry** does the same without the
+mark. "↶ Forget wrong DB Entries" empties the list of wrong entries (shown on the song page).
+
+Every action, and what it changes in the other states of a song, is in [song-states.md](song-states.md).
 
 ## Order of a database check (`job_check_db` → `check_track`)
 1. **Start from the video:** every automatic field is put back to what the video says (as on import:
    parser + anime theme lookup). Hints and locked fields stay. Names written by an earlier match are never their
-   own evidence; a video that names no artist gives an empty artist, not the last check's credit. (An approved
-   song is left as it is.) If the databases can't be reached, the old names come back; if only the anime song
+   own evidence; a video that names no artist gives an empty artist, not the last check's credit. (A song
+   approved without DB entry is not searched at all.) If the databases can't be reached, nothing changes; if only the anime song
    search (AnisongDB) can't be reached, the anime found before stays.
 2. **Audio fingerprint**, for downloaded songs only (AcoustID → MusicBrainz recordings).
 3. **Name search:** title + first artist, plus their alternative names, on Deezer → iTunes → MusicBrainz.
@@ -59,7 +67,7 @@ After the check:
   is used.
 - **Doubt whose names fit the video** (only the length or version is unsure, e.g. a TV-size entry for a full
   video): the entry is the **best guess**. Its names are filled in exactly like a match (not its cover), and the
-  Data step is orange until you use the entry, correct the names or reject it.
+  Data state is orange until you use the entry, correct the names or mark it as wrong.
 - **Doubt the video contradicts** (another artist or title: a cover?): the song keeps what the video says.
 - **No match:** the song keeps what the video says; anime info is still filled in. If the anime database knows
   the song with title and artist the other way round, those names are used and the music databases are searched
@@ -78,15 +86,15 @@ An entry found by name (`entry_fits` / `data_conflicts`) must not contradict the
 - Your hints and locked names count as what the video says.
 - Found through the description: the description counts as the video.
 
-## Data step (how far the names can be trusted)
-After each check the song's title, artist, series and Info are judged the same way and shown as the **Data** step:
+## Data state (how far the names can be trusted)
+After each check the song's title, artist, series and Info are judged the same way and shown as the **Data** state:
 - **Green:** a database entry fits the video, and every name is readable.
 - **Orange (*Data?*):** anything else (counts as *Needs fixing*, tab *Data to check*):
   - the video says something else (another title, artist or series, or no artist at all);
   - a name is only in Japanese script (no Latin letters), unless you locked or hinted it;
   - no database confirmed the names, or not judged yet.
-- **Approve data** marks it as fine; the approval is dropped when a later check judges differently.
-  "DB approved" also approves the data.
+- **✓ Approve Data** marks it as fine ("✕ Remove Data approval" takes it back); the approval is dropped when a
+  later check judges differently. "Approve without DB Entry" also approves the data.
 
 ## Name comparison (`best_match`)
 - Title ≥ 85 % alike (token set); artist ≥ 75 % alike; alternative names count.

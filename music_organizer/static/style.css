@@ -106,6 +106,12 @@ a.chip.on { background: var(--accent); color: var(--accent-text); border-color: 
 .box { flex: 1 1 380px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .box legend { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 4px; }
 .box:disabled { opacity: .5; }
+.actrow { padding: 8px 0 2px; border-top: 1px solid var(--line); }
+.actrow:first-of-type { border-top: 0; padding-top: 0; }
+.ownentry input { flex: 1; min-width: 220px; }
+.wrongentries { margin: 4px 0; padding-left: 20px; font-size: 13px; }
+.dbbox h4 { margin: 12px 0 4px; }
+.steplabel { flex: 0 0 68px; font-size: 12px; font-weight: 700; color: var(--muted); }
 label.inline { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; }
 label.check { flex-direction: row !important; align-items: center; gap: 8px; font-weight: 400 !important; }
 textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }

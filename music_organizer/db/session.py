@@ -47,6 +47,12 @@ def _create_engine() -> Engine:
             with _engine.begin() as conn:
                 conn.exec_driver_sql("UPDATE track SET needs_review = CASE WHEN db_status = 'matched' "
                                      "AND db_dirty = 0 THEN 0 ELSE 1 END")
+        if ("track", "db_edited") in added:
+            # "Recheck changed songs" now means: edited by you since the last check. Once: songs waiting for a
+            # check that carry a hint or a lock.
+            with _engine.begin() as conn:
+                conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
+                                     "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
         _migrate_hints(_engine)
     return _engine
 

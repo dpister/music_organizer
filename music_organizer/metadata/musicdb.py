@@ -55,19 +55,20 @@ class MatchResult:
 
 # ---------------- providers ----------------
 
+def _deezer_candidate(t: dict) -> DbCandidate:
+    album = t.get("album") or {}
+    return DbCandidate(
+        provider="Deezer", id=f"deezer:{t['id']}", url=t.get("link") or f"https://www.deezer.com/track/{t['id']}",
+        title=t.get("title") or "", artist=(t.get("artist") or {}).get("name", ""),
+        duration=float(t["duration"]) if t.get("duration") else None, album=album.get("title", ""),
+        cover_url=album.get("cover_xl") or album.get("cover_big") or "",
+    )
+
+
 def deezer_search(title: str, artist: str) -> list[DbCandidate]:
     q = f"{artist} {title}".strip()
     data = get_json("https://api.deezer.com/search?" + urllib.parse.urlencode({"q": q, "limit": 15}), "deezer", 0.15)
-    out = []
-    for t in data.get("data") or []:
-        album = t.get("album") or {}
-        out.append(DbCandidate(
-            provider="Deezer", id=f"deezer:{t['id']}", url=t.get("link") or f"https://www.deezer.com/track/{t['id']}",
-            title=t.get("title") or "", artist=(t.get("artist") or {}).get("name", ""),
-            duration=float(t["duration"]) if t.get("duration") else None, album=album.get("title", ""),
-            cover_url=album.get("cover_xl") or album.get("cover_big") or "",
-        ))
-    return out
+    return [_deezer_candidate(t) for t in data.get("data") or []]
 
 
 @lru_cache(maxsize=512)
@@ -148,30 +149,43 @@ def musicbrainz_search(title: str, artist: str, limit: int = 10) -> list[DbCandi
     url = "https://musicbrainz.org/ws/2/recording?" + urllib.parse.urlencode({"query": query, "fmt": "json",
                                                                              "limit": limit})
     data = get_json(url, "musicbrainz", 1.1)  # MusicBrainz allows ~1 request/second
-    out = []
-    for r in data.get("recordings") or []:
-        releases = r.get("releases") or []
-        dates = sorted(x.get("date", "") for x in releases if x.get("date"))
-        rg = next(((x.get("release-group") or {}).get("id") for x in releases if x.get("release-group")), None)
-        rel = releases[0]["id"] if releases else None
-        cover = (f"https://coverartarchive.org/release-group/{rg}/front-500" if rg
-                 else f"https://coverartarchive.org/release/{rel}/front-500" if rel else "")
-        full = [c for c in r.get("artist-credit") or [] if c.get("name")]
-        mask = character_mask([c.get("joinphrase", "") for c in full])
-        credit = [c for c, keep in zip(full, mask) if keep]
-        voiced_by = [c for c, keep in zip(full, mask) if not keep]
-        out.append(DbCandidate(
-            provider="MusicBrainz", id=f"musicbrainz:{r['id']}", url=f"https://musicbrainz.org/recording/{r['id']}",
-            title=r.get("title") or "", artist="".join(
-                c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit") or []),
-            artists=[_mb_latin_name(c) for c in credit],
-            native_artists=[c["name"] for c in credit],
-            performers=list(dict.fromkeys(n for c in voiced_by for n in (_mb_latin_name(c), c["name"]))),
-            duration=r["length"] / 1000 if r.get("length") else None,
-            album=releases[0].get("title", "") if releases else "", year=dates[0][:4] if dates else "",
-            cover_url=cover,
-        ))
-    return out
+    return [_musicbrainz_candidate(r) for r in data.get("recordings") or []]
+
+
+def _musicbrainz_candidate(r: dict) -> DbCandidate:
+    releases = r.get("releases") or []
+    dates = sorted(x.get("date", "") for x in releases if x.get("date"))
+    rg = next(((x.get("release-group") or {}).get("id") for x in releases if x.get("release-group")), None)
+    rel = releases[0]["id"] if releases else None
+    cover = (f"https://coverartarchive.org/release-group/{rg}/front-500" if rg
+             else f"https://coverartarchive.org/release/{rel}/front-500" if rel else "")
+    full = [c for c in r.get("artist-credit") or [] if c.get("name")]
+    mask = character_mask([c.get("joinphrase", "") for c in full])
+    credit = [c for c, keep in zip(full, mask) if keep]
+    voiced_by = [c for c, keep in zip(full, mask) if not keep]
+    return DbCandidate(
+        provider="MusicBrainz", id=f"musicbrainz:{r['id']}", url=f"https://musicbrainz.org/recording/{r['id']}",
+        title=r.get("title") or "", artist="".join(
+            c.get("name", "") + c.get("joinphrase", "") for c in r.get("artist-credit") or []),
+        artists=[_mb_latin_name(c) for c in credit],
+        native_artists=[c["name"] for c in credit],
+        performers=list(dict.fromkeys(n for c in voiced_by for n in (_mb_latin_name(c), c["name"]))),
+        duration=r["length"] / 1000 if r.get("length") else None,
+        album=releases[0].get("title", "") if releases else "", year=dates[0][:4] if dates else "",
+        cover_url=cover,
+    )
+
+
+def _itunes_candidate(r: dict, country: str = "US") -> DbCandidate:
+    art = r.get("artworkUrl100") or ""
+    return DbCandidate(
+        provider="iTunes" if country == "US" else f"iTunes {country}", id=f"itunes:{r['trackId']}",
+        url=r.get("trackViewUrl") or "", title=r.get("trackName") or "", artist=r.get("artistName") or "",
+        artists=split_artists(r.get("artistName") or "", split_ampersand=True),
+        duration=r["trackTimeMillis"] / 1000 if r.get("trackTimeMillis") else None,
+        album=r.get("collectionName") or "", year=(r.get("releaseDate") or "")[:4],
+        cover_url=art.replace("100x100bb", "1000x1000bb"),
+    )
 
 
 def itunes_search(title: str, artist: str, country: str = "US") -> list[DbCandidate]:
@@ -179,24 +193,66 @@ def itunes_search(title: str, artist: str, country: str = "US") -> list[DbCandid
     url = "https://itunes.apple.com/search?" + urllib.parse.urlencode(
         {"term": term, "media": "music", "entity": "song", "limit": 15, "country": country})
     data = get_json(url, "itunes", 3.0)  # Apple allows roughly 20 requests per minute
-    out = []
-    for r in data.get("results") or []:
-        if r.get("kind") != "song":
-            continue
-        art = r.get("artworkUrl100") or ""
-        out.append(DbCandidate(
-            provider="iTunes" if country == "US" else f"iTunes {country}", id=f"itunes:{r['trackId']}",
-            url=r.get("trackViewUrl") or "", title=r.get("trackName") or "", artist=r.get("artistName") or "",
-            artists=split_artists(r.get("artistName") or "", split_ampersand=True),
-            duration=r["trackTimeMillis"] / 1000 if r.get("trackTimeMillis") else None,
-            album=r.get("collectionName") or "", year=(r.get("releaseDate") or "")[:4],
-            cover_url=art.replace("100x100bb", "1000x1000bb"),
-        ))
-    return out
+    return [_itunes_candidate(r, country) for r in data.get("results") or [] if r.get("kind") == "song"]
 
 
 def itunes_japan_search(title: str, artist: str) -> list[DbCandidate]:
     return itunes_search(title, artist, "JP")
+
+
+# ---------------- one entry, by its link or id ("Add own DB Entry", "Use found DB Entry") ----------------
+
+_LINKS = (
+    (re.compile(r"deezer\.com/(?:[a-z]{2}(?:-[a-z]{2})?/)?track/(\d+)", re.I), "deezer"),
+    (re.compile(r"musicbrainz\.org/recording/([0-9a-f]{8}-[0-9a-f-]{27})", re.I), "musicbrainz"),
+)
+_ENTRY_ID = re.compile(r"(deezer|itunes):\d+|musicbrainz:[0-9a-f]{8}-[0-9a-f-]{27}", re.I)
+
+
+def entry_from_link(link: str) -> tuple[str, str]:
+    """(entry id, iTunes store country) of a link to one song in a music database, ('', '') if it isn't one.
+    Deezer track links, MusicBrainz recording links, Apple Music / iTunes song links ('...?i=<song id>'); an id as
+    the app writes it ('deezer:123') is taken as it is."""
+    link = (link or "").strip()
+    if _ENTRY_ID.fullmatch(link):
+        return link.lower(), "US"
+    for pattern, provider in _LINKS:
+        if m := pattern.search(link):
+            return f"{provider}:{m.group(1).lower()}", "US"
+    url = urllib.parse.urlsplit(link if "//" in link else f"https://{link}")
+    if url.netloc.lower() in ("music.apple.com", "itunes.apple.com", "geo.music.apple.com"):
+        parts = [p for p in url.path.split("/") if p]
+        country = parts[0].upper() if parts and len(parts[0]) == 2 else "US"
+        song = urllib.parse.parse_qs(url.query).get("i", [""])[0]  # '/album/<name>/<album id>?i=<song id>'
+        if not song and "song" in parts and parts[-1].isdigit():
+            song = parts[-1]  # '/song/<name>/<song id>'
+        if song.isdigit():
+            return f"itunes:{song}", country
+    return "", ""
+
+
+def fetch_entry(entry_id: str, country: str = "US") -> DbCandidate | None:
+    """The database entry with this id, read directly (no search). None if the database doesn't have it."""
+    provider, _, key = entry_id.partition(":")
+    if provider == "deezer":
+        t = get_json(f"https://api.deezer.com/track/{urllib.parse.quote(key)}", "deezer", 0.15)
+        return _deezer_candidate(t) if t.get("id") else None
+    if provider == "musicbrainz":
+        r = get_json(f"https://musicbrainz.org/ws/2/recording/{urllib.parse.quote(key)}"
+                     "?inc=artist-credits+releases+release-groups&fmt=json", "musicbrainz", 1.1)
+        return _musicbrainz_candidate(r) if r.get("id") else None
+    if provider == "itunes":
+        url = "https://itunes.apple.com/lookup?" + urllib.parse.urlencode({"id": key, "country": country})
+        songs = [r for r in get_json(url, "itunes", 3.0).get("results") or [] if r.get("kind") == "song"]
+        return _itunes_candidate(songs[0], country) if songs else None
+    return None
+
+
+def entry_url(entry_id: str) -> str:
+    """A link to open an entry by its id ('' for entries without one, e.g. an anime database name)."""
+    provider, _, key = entry_id.partition(":")
+    return {"deezer": f"https://www.deezer.com/track/{key}", "musicbrainz": f"https://musicbrainz.org/recording/{key}",
+            "itunes": f"https://music.apple.com/song/{key}"}.get(provider, "") if key else ""
 
 
 # (provider, used for queries with Japanese-script names only?)

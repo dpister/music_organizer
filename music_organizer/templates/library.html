@@ -41,19 +41,19 @@
 <p class="help">
   {% if status == 'data' %}
   <strong>Data to check:</strong> songs whose names aren't confirmed yet: no database entry fits the video (another
-  title, artist or series, or no artist at all), or a name is only in Japanese script. Hover over or click the <span class="step todo">Data?</span> step to see what
-  doesn't fit. If the names are right anyway, choose <strong>Approve data</strong>; if they're wrong, fix the cells
-  or use <strong>Not in DB</strong>.
+  title, artist or series, or no artist at all), or a name is only in Japanese script. Hover over or click the orange <span class="step todo">Data?</span> to see what
+  doesn't fit. If the names are right anyway, choose <strong>{{ L.data_approve }}</strong>; if they're wrong, fix the cells
+  or use <strong>{{ L.db_wrong }}</strong>.
   {% elif status == 'fix' %}
   <strong>Needs fixing:</strong> songs whose video is gone, that have no cover, that no database knows (and you
   haven't approved), or whose names aren't confirmed (Data to check). Fix wrong names by clicking the cells, then click <strong>Recheck changed songs</strong>; the original
   YouTube title is shown in grey under each title.
   {% else %}
-  Each song goes through <span class="step ok">Video</span> → <span class="step ok">Database</span> →
-  <span class="step ok">Data</span> → <span class="step ok">Cover</span> → <span class="step ok">File</span>.
+  The <strong>State</strong> of a song has five parts: <span class="step ok">Video</span> <span class="step ok">Database</span>
+  <span class="step ok">Data</span> <span class="step ok">Cover</span> <span class="step ok">File</span>.
   <em>Data</em> shows how far the title, artist, series and Info can be trusted: green when a database entry
   fits the video and every name is readable (no Japanese-only names), orange (<em>Data?</em>) otherwise.
-  Orange steps still need you. Click a step for its options.
+  Orange parts still need you. Click a part for its actions; the same actions are in the Actions box below.
   Click any cell to edit it: 💡 saves a <em>hint</em> (searched with, a database may correct it), 🔒 locks it
   (taken as true), 🗑 goes back to what the video says. Every database check starts again from the video; only
   hints and locked fields are kept.
@@ -75,19 +75,40 @@
   <div class="boxes">
     <fieldset class="box" disabled>
       <legend>Actions</legend>
-      <div class="row">
-        <button name="action" value="download" class="primary" title="Download the selected songs">⬇ Download</button>
-        <button name="action" value="approve" title="No database entry needed, the names are correct (a found entry is discarded)">✓ DB approve</button>
-        <button name="action" value="approve-data" title="The data is right despite the conflict (Data? step)">✓ Approve data</button>
-        <button name="action" value="check" title="Search the music databases with the current names (your edits included). A match approves the name and brings the official cover.">🔎 Check database</button>
+      {# One line per state of a song, buttons in the order of the row's state menu, with the same names. #}
+      <input type="hidden" name="db_link" id="db_link">
+      <div class="row actrow">
+        <span class="steplabel">Database</span>
+        <button name="action" value="accept" title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
+        <button name="action" value="check" title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
+        <button name="action" value="own-entry" id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
+        <button name="action" value="approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
+        <button name="action" value="unapprove" title="Take back '{{ L.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
+        <button name="action" value="remove-entry" title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
+        <button name="action" value="reset" title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
+        <button name="action" value="forget-rejections" title="Undo '{{ L.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
       </div>
-      <div class="row">
-        <button name="action" value="reset-names" title="Every name field (title, artist, series, Info, category, variant) back to what the video says, as on import. Hints and approvals are dropped, locked fields stay. Then check the database.">↺ Reset names to the video</button>
-        <button name="action" value="accept" title="Songs with an unsure database entry (Unsure step): the entry is right, fill the songs from it and approve their data">✓ Use the found entry</button>
-        <button name="action" value="reset" title="Same as 'Not in DB' on each song: the found database entry is WRONG. It is never matched again, its cover is removed and the names go back to what the video says">✕ Wrong entry: not in DB</button>
-        <button name="action" value="forget-rejections" title="Undo 'Not in DB' / 'Wrong entry' for the selected songs: entries you marked as wrong may be found again at the next check">↶ Forget "wrong entry" marks</button>
+      <div class="row actrow">
+        <span class="steplabel">Data</span>
+        <button name="action" value="fill-data" title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
+        <button name="action" value="approve-data" title="Title, artist, series and Info are right as they are (songs with an orange Data? state)">{{ L.data_approve }}</button>
+        <button name="action" value="unapprove-data" title="Take back your approval of the names">{{ L.data_unapprove }}</button>
       </div>
-      <div class="row">
+      <div class="row actrow">
+        <span class="steplabel">Cover</span>
+        <button name="action" value="cover-auto" title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
+        <button name="action" value="cover-thumbnail" title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
+        <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
+        <button name="action" value="cover-none" title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
+      </div>
+      <div class="row actrow">
+        <span class="steplabel">File</span>
+        <button name="action" value="download" class="primary" title="Download the selected songs">{{ L.download }}</button>
+      </div>
+      <div class="row actrow">
+        <span class="steplabel">Other</span>
+        <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
+                onclick="return confirm('Reset the selected songs completely? Their database entries, wrong-entry marks, hints, locks, approvals and own covers are forgotten.')">{{ L.reset_song }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
           <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">+ Add to playlist ▾</summary>
@@ -131,7 +152,7 @@
     <th><input type="checkbox" id="selall" title="Select all"></th>
     <th></th>{{ th('title', 'Title') }}{{ th('artist', 'Artist') }}{{ th('series', 'Series / Game') }}
     {{ th('theme', 'Info') }}{{ th('category', 'Category') }}{{ th('variant', 'Variant') }}
-    <th>Progress</th>{{ th('file', 'File name') }}{{ th('playlists', 'Playlists') }}<th></th>
+    <th title="Video, Database, Data, Cover and File: click one for its actions">State</th>{{ th('file', 'File name') }}{{ th('playlists', 'Playlists') }}<th></th>
   </tr></thead>
   <tbody id="track-rows">
     {% for r in rows %}{% include "_track_row.html" %}{% endfor %}
@@ -160,7 +181,25 @@
     if (e.key === 'Enter') { e.preventDefault(); bar.querySelector(`button[value="${box.dataset.apply}"]`).click(); }
   }));
   updateBar();
-  // Step menus float on top of the table (fixed position, so the scrollable table can't clip them).
+  // "Add own DB Entry": one song, one link
+  document.getElementById('ownentry').addEventListener('click', e => {
+    const n = sels().filter(c => c.checked).length;
+    if (n !== 1) { e.preventDefault(); alert('Select exactly one song: one database entry is one song.'); return; }
+    const link = prompt(e.target.dataset.help);
+    if (!link || !link.trim()) { e.preventDefault(); return; }
+    document.getElementById('db_link').value = link.trim();
+  });
+  // "Upload my own Cover": one image for every selected song
+  document.getElementById('bulkcover').addEventListener('change', async e => {
+    const body = new FormData();
+    body.append('image', e.target.files[0]);
+    sels().filter(c => c.checked).forEach(c => body.append('ids', c.value));
+    const r = await fetch('/tracks/bulk-cover', {method: 'POST', body});
+    if (!r.ok) { alert((await r.json()).error || 'Upload failed'); e.target.value = ''; return; }
+    location.reload();
+  });
+  document.body.addEventListener('app-alert', e => alert(e.detail.value));
+  // State menus float on top of the table (fixed position, so the scrollable table can't clip them).
   const closeMenus = (except) => document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; });
   document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));
   document.addEventListener('toggle', e => {

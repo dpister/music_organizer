@@ -33,10 +33,18 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   a *hint* (💡 `hinted_fields`: searched with, a match may correct it and it stays a hint) or *locked* (🔒: never
   changed automatically). 🗑 (`naming.reset_field`) goes back to what an import of the video gives.
 - Every database check starts from the video (`naming.start_from_video`): automatic fields are rebuilt, hints and
-  locks stay; `log_net_changes` keeps one history entry per field. The Data step (`data_status`, judged by
+  locks stay; `log_net_changes` keeps one history entry per field. The Data state (`data_status`, judged by
   `matching.data_conflicts`) says whether the names fit the video. A doubt whose names fit the video is filled in
-  as the best guess (`_apply_entry`, Data orange); "Use this entry" re-runs the check with `accept=<db_id>`;
-  "Not in DB" (`app.reject_entry`) rejects the entry and puts the names back to the video.
+  as the best guess (`_apply_entry`, Data orange); "Use found DB Entry" re-runs the check with `accept=<db_id>`;
+  "Mark wrong DB Entry" (`app.reject_entry`) rejects the entry and puts the names back to the video.
+  "Remove DB Entry" does the same without the mark; "Add own DB Entry" (`musicdb.entry_from_link` /
+  `fetch_entry`) judges one given entry with the same checks (`check_track(own=...)`).
+- The **State** of a song has five parts (Video, Database, Data, Cover, File). Actions on one part change others:
+  every action and its side effects are in [docs/song-states.md](docs/song-states.md). Button names live in
+  `app.ACTION_LABELS`: one name and emoji per action, everywhere. A search of one song is always `app.run_check`.
+  Names and cover are either automatic or yours: "Fill in Data automatically" (`app.fill_data`) / "Automatic Cover"
+  (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
+  is unreachable.
 - Each song is stored once. Playlists are published as `.m3u8` files and a `PLAYLISTS`/Grouping tag (`export/playlists.py`).
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
@@ -50,6 +58,9 @@ The rules live in `docs/` (read them before changing any naming or matching code
   look like (romaji first, artist lists, clean series names, seasons in Info).
 - [docs/matching-rules.md](docs/matching-rules.md): how a video is identified: trust, check order, length and
   variant rules, fingerprint choice, anime info, romaji sources.
+
+- [docs/song-states.md](docs/song-states.md): the states of a song (Video, Database, Data, Cover, File), every
+  action and what it changes implicitly. Update it with any change to an action.
 
 - [docs/apis.md](docs/apis.md): every online service: what it is used for, its limits, what is sent. Update it
   with any change to `metadata/http.py` or a provider.

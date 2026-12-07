@@ -9,9 +9,14 @@
   <div class="cover-col">
     {% if t.cover_path %}<img class="cover" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="cover">{% else %}<div class="cover none">no cover</div>{% endif %}
     <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="stack">
-      <label>Replace cover <input type="file" name="image" accept="image/*" required></label>
-      <button>Upload</button>
+      <input type="file" name="image" accept="image/*" required>
+      <button title="Your cover is never replaced by a database search">{{ L.cover_upload }}</button>
     </form>
+    <div class="row">
+      <form method="post" action="/tracks/{{ t.id }}/do/cover-auto"><button title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/do/cover-thumbnail"><button title="The video's thumbnail, as your choice: a database match doesn't replace it">{{ L.cover_thumbnail }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/do/cover-none"><button title="No cover at all; a database search never adds one">{{ L.cover_none }}</button></form>
+    </div>
     {% if r.has_file %}<audio controls preload="none" src="/audio/{{ t.id }}"></audio>
     <p class="muted small">{{ r.file.path }}</p>{% endif %}
   </div>
@@ -41,9 +46,9 @@
     <div class="row actions">
       <form method="post" action="/tracks/{{ t.id }}/lock"><input type="hidden" name="locked" value="{{ 'false' if t.locked else 'true' }}">
         <button>{{ 'Unfreeze track' if t.locked else 'Freeze whole track' }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'false' if t.user_approved else 'true' }}">
-        <button title="No database has this song, but the name is correct">{{ 'Withdraw DB approval' if t.user_approved else '✓ DB approve' }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/do/reset-song" onsubmit="return confirm('Reset this song completely? Its database entry, wrong-entry marks, hints, locks, approvals and own cover are forgotten.')">
+        <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
     </div>
 
     {% if aka.values()|select|list %}
@@ -52,7 +57,9 @@
     {% endif %}
     <h3>Database</h3>
     <div class="dbbox">
-      {% if t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
+      {% if t.db_stale and t.db_dirty %}<p><strong>Something changed since the last search</strong> (a download, another video, forgotten wrong entries): the song may be found now. Search again.</p>
+      {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
+      {% if t.user_approved %}<p>✓ Approved by you without a database entry.</p>{% endif %}
       {% if not t.db_status %}<p>Not checked yet.</p>
       {% elif t.db_status == 'matched' %}<p>✓ Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
         {% if t.db_note %}<span class="muted small">{{ t.db_note }}</span>{% endif %}</p>
@@ -61,11 +68,31 @@
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Check again later.</p>
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
-        'youtube': 'YouTube thumbnail'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
+        'youtube': 'YouTube thumbnail', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
+      {% set entry = has_entry(t) %}
       <div class="row">
-        <form method="post" action="/tracks/{{ t.id }}/check"><button>🔎 Check database</button></form>
-        <form method="post" action="/tracks/{{ t.id }}/redetect-cover"><button>↻ Re-detect cover</button></form>
+        {% if t.db_status == 'doubt' and t.db_id %}<form method="post" action="/tracks/{{ t.id }}/do/accept"><button title="The entry is right: fill the song from it">{{ L.db_accept }}</button></form>{% endif %}
+        {% if not t.user_approved %}<form method="post" action="/tracks/{{ t.id }}/check"><button title="Search the music databases again, starting from what the video says">{{ L.db_search }}</button></form>{% endif %}
+        <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'false' if t.user_approved else 'true' }}">
+          <button title="{{ 'Take back your approval' if t.user_approved else 'No entry is needed. A found entry is removed (not marked as wrong) and the names go back to the video. Searches do nothing until you remove the approval' }}">{{ L.db_unapprove if t.user_approved else L.db_approve }}</button></form>
+        {% if entry %}
+        <form method="post" action="/tracks/{{ t.id }}/do/remove"><button title="Take the entry away without marking it as wrong; names back to the video">{{ L.db_remove }}</button></form>
+        <form method="post" action="/tracks/{{ t.id }}/do/wrong"><button title="The entry is wrong: never matched again; names back to the video">{{ L.db_wrong }}</button></form>
+        {% endif %}
       </div>
+      <form method="post" action="/tracks/{{ t.id }}/own-entry" class="row ownentry">
+        <input name="link" placeholder="Link of the song on Deezer, MusicBrainz or Apple Music" required>
+        <button title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
+      </form>
+      <p class="muted small">{{ OWN_ENTRY_HELP }}</p>
+      <h4>Wrong DB entries</h4>
+      {% if t.db_rejected %}
+      <ul class="wrongentries">
+        {% for e in t.db_rejected %}<li>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}</li>{% endfor %}
+      </ul>
+      <p class="muted small">You marked these as wrong: they are never matched to this song again.</p>
+      <form method="post" action="/tracks/{{ t.id }}/do/forget"><button title="They may be found again at the next search">{{ L.db_forget }}</button></form>
+      {% else %}<p class="muted small">None. An entry you mark as wrong is listed here and never matched to this song again.</p>{% endif %}
     </div>
 
     <h3>Data</h3>
@@ -77,8 +104,11 @@
       {% else %}<p>{{ t.data_note or 'Not judged yet: check the database' }}.</p>{% endif %}
       <p class="muted small">How far the title, artist, series and Info can be trusted: a database entry must fit what the
         video says. Fields you locked or gave as a hint count as what the video says.</p>
-      <form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
-        <button>{{ '↺ Withdraw data approval' if t.data_approved else '✓ Approve data' }}</button></form>
+      <div class="row">
+        <form method="post" action="/tracks/{{ t.id }}/do/fill-data"><button title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button></form>
+        {% if t.data_approved or t.data_conflict %}<form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
+          <button>{{ L.data_unapprove if t.data_approved else L.data_approve }}</button></form>{% endif %}
+      </div>
     </div>
 
     <h3>Playlists</h3>

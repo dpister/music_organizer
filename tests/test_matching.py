@@ -131,12 +131,13 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
     from music_organizer import app as app_module
     submitted = []
     monkeypatch.setattr(app_module.jobs, "submit", lambda kind, label, fn, *a: submitted.append((kind, a)) or 1)
+    set_field(session, track, "artist", "LiSA", lock=False)  # a hint: an edit by you
+    session.commit()
     with TestClient(app_module.app) as client:
         assert "Recheck changed songs (1)" in client.get("/").text
         client.post("/tracks/bulk", data={"action": "recheck-changed"})
         assert submitted[-1] == ("check", ([track.id],))
         assert "Checking…" in client.post(f"/tracks/{track.id}/act/db-search").text
-        assert "Searching…" in client.post(f"/tracks/{track.id}/act/cover-find").text
         assert "Not checked yet" in client.get(f"/tracks/{track.id}").text
 
 
@@ -231,7 +232,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
     session.commit()
     with TestClient(app_module.app) as client:
         html = client.get("/").text
-        assert "Re-detect names" not in html and "Wrong entry: not in DB" in html
+        assert "Re-detect names" not in html and "✕ Mark wrong DB Entry" in html
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
     session.expire_all()
     t = session.get(Track, track.id)
