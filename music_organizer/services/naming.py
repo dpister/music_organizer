@@ -43,7 +43,7 @@ class Detection:
 
 
 def rules_from(cfg: Config) -> ParseRules:
-    return ParseRules.from_lines(cfg.noise_words, cfg.title_replacements)
+    return ParseRules(cfg.noise_words)
 
 
 def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None = None,

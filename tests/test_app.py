@@ -669,3 +669,32 @@ def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
         assert client.post(f"/playlists/{pl.id}/order", data={"ids": [two, 9999, three]}).status_code == 200
         assert order() == [two, three, one]
         assert client.post("/playlists/9999/order", data={"ids": [one]}).status_code == 404
+
+
+def test_settings_page_keeps_what_it_does_not_show_and_edits_noise_words(env, session):
+    from music_organizer.config import load_config, save_config
+    c = load_config()
+    c.folder_template, c.music_db_lookup, c.anime_lookup, c.use_descriptions = "{category}", False, False, False
+    save_config(c)
+    with TestClient(app) as client:
+        page = client.get("/settings").text
+        for gone in ("Folder template", "Replacements", 'type="checkbox"', "Most common", "Categories",
+                     "filename_template__Music"):
+            assert gone not in page, gone
+        assert "Same as the video title" in page and "official (music) video / audio" in page  # built-in words listed
+        assert "filename_template__Anime" in page and "filename_template__Game" in page
+        assert page.index("Playlist subfolder") < page.index("Audio format")  # right below the library folder
+        assert "MyTag" in client.post("/settings/noise", data={"add": "  MyTag "}).text
+        client.post("/settings/noise", data={"add": "mytag"})  # already there
+        client.post("/settings/noise", data={"add": "Other Tag"})
+        assert load_config().noise_words == ["MyTag", "Other Tag"]
+        r = client.post("/settings", data={"library_root": c.library_root, "audio_format": "mp3", "playlist_dir": "pl",
+                                           "filename_template": c.filename_template, "categories": "Anime, Music",
+                                           "anime_name_language": "english"}, follow_redirects=False)
+        assert r.status_code == 303 and "saved=1" in r.headers["location"]
+        new = load_config()
+        # not on the page any more: unchanged by saving it
+        assert (new.folder_template, new.music_db_lookup, new.anime_lookup, new.use_descriptions) == ("{category}", False, False, False)
+        assert (new.playlist_dir, new.anime_name_language, new.noise_words) == ("pl", "english", ["MyTag", "Other Tag"])
+        assert "MyTag" not in client.post("/settings/noise", data={"remove": "MyTag"}).text
+        assert load_config().noise_words == ["Other Tag"]

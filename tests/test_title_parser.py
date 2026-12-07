@@ -76,8 +76,8 @@ def test_quoted_title_after_text_is_artist_not_noise():
 
 def test_user_rules():
     from music_organizer.metadata.title_parser import ParseRules
-    rules = ParseRules.from_lines(["AnimeChannelTag"], ["AoT => Attack on Titan", "bad line"])
-    p = parse_title("AoT Opening 1 [AnimeChannelTag] (Guren no Yumiya)", rules=rules)
+    rules = ParseRules(["AnimeChannelTag", " "])
+    p = parse_title("Attack on Titan Opening 1 [AnimeChannelTag] (Guren no Yumiya)", rules=rules)
     assert (p.series, p.title, p.theme_number) == ("Attack on Titan", "Guren no Yumiya", 1)
 
 

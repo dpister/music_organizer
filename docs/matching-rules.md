@@ -121,7 +121,8 @@ After each check the song's title, artist, series and Info are judged the same w
   "X - Y" is also read the other way round: "Monochrome no kiss - SID".)
   5. AcoustID confidence;
   6. popularity (number of AcoustID submissions).
-- What "the video says" is: the parsed video title, the channel name, and your hints and locked names.
+- What "the video says" is: the parsed video title (read as on import, without your own words to remove from
+  titles), the channel name, and your hints and locked names.
 - **Outcomes:**
   - **Matched** if the video names the title, in any script (romaji readings are compared).
   - **Matched** if the video names no song at all ("Highschool DxD Opening 1").

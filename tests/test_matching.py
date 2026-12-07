@@ -452,3 +452,15 @@ def test_title_and_anime_need_a_connection_to_the_anime(env, session, track, mon
     track.artist = ""
     assert check_track(session, track, env) == "doubt" and "nothing connects it" in track.db_note
     assert track.artist == ""  # the video's names stay (the entry contradicts it)
+
+
+def test_what_the_video_says_leaves_out_your_noise_words(env, session):
+    """The checks that judge the names read the video title as the import did: without your own words."""
+    from music_organizer.config import save_config
+    from music_organizer.db.models import Source
+    from music_organizer.services.matching import _video_names
+    src = Source(track_id=1, external_id="x", url="u", title="Kenshi Yonezu - Lemon XTAG", uploader="someone")
+    assert _video_names(src)[1] == "Lemon XTAG"
+    env.noise_words = ["xtag"]
+    save_config(env)
+    assert _video_names(src)[1] == "Lemon"

@@ -27,7 +27,7 @@ from music_organizer.metadata.covers import normalize_cover, save_cover
 from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
-from music_organizer.metadata.title_parser import OLD_VARIANTS, VARIANT_LABELS, VARIANTS
+from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
 from music_organizer.services import jobs, search
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
@@ -93,7 +93,7 @@ ACTION_LABELS = {
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure\" until you use it.")
-templates.env.globals.update(VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
+templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
                              L=ACTION_LABELS, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
@@ -1345,16 +1345,11 @@ def settings_page(request: Request, saved: bool = False, error: str = ""):
 async def save_settings(request: Request):
     form = await request.form()
     current = asdict(cfg())
-    line_lists = {"noise_words", "title_replacements"}  # one entry per line (textareas)
-    for f in fields(Config):
-        if f.name in ("anime_lookup", "music_db_lookup", "use_descriptions"):
-            current[f.name] = form.get(f.name) == "on"
-        elif f.name in form:
+    for f in fields(Config):  # settings that aren't on the page keep their value
+        if f.name in form and isinstance(current[f.name], str | list) and f.name != "noise_words":
             val = str(form[f.name]).strip()
             if f.name == "categories":
                 current[f.name] = [x.strip() for x in val.split(",") if x.strip()]
-            elif f.name in line_lists:
-                current[f.name] = [x.strip() for x in val.splitlines() if x.strip()]
             else:
                 current[f.name] = val
     current["filename_templates"] = {
@@ -1377,6 +1372,20 @@ async def save_settings(request: Request):
             (new.folder_template, new.filename_template, new.filename_templates):
         jobs.submit("rename", "Rename files to the new naming", job_rename_all)
     return RedirectResponse("/settings?saved=1", status_code=303)
+
+
+@app.post("/settings/noise", response_class=HTMLResponse)
+def settings_noise(request: Request, add: Annotated[str, Form()] = "", remove: Annotated[str, Form()] = ""):
+    """Add or remove one of your words to remove from video titles (saved at once). Returns the list."""
+    c = cfg()
+    words = [w for w in c.noise_words if w != remove] if remove else list(c.noise_words)
+    add = " ".join(add.split())
+    if add and add.lower() not in {w.lower() for w in words}:
+        words.append(add)
+    if words != c.noise_words:
+        c.noise_words = words
+        save_config(c)
+    return render(request, "_noise_words.html", c=c)
 
 
 # ---------------- utils ----------------

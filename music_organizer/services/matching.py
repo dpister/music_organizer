@@ -12,7 +12,7 @@ import re
 from rapidfuzz import fuzz
 from sqlmodel import Session, select
 
-from music_organizer.config import Config, get_data_dir
+from music_organizer.config import Config, get_data_dir, load_config
 from music_organizer.db.models import Track, utcnow
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
@@ -21,11 +21,17 @@ from music_organizer.services import aliases, anime_info
 from music_organizer.services.edits import set_field
 from music_organizer.metadata import fingerprint, http, romaji, voices
 from music_organizer.metadata.anime import clean_series_name
-from music_organizer.metadata.title_parser import edit_kind, parse_title, without_edit_kind
+from music_organizer.metadata.title_parser import ParseRules, edit_kind, parse_title, without_edit_kind
 from music_organizer.services.library import absolute_path, audio_file_for, file_exists, preferred_source
 from music_organizer.sources.ytdlp import fetch_video_info
 
 ANIME_SONG_SOURCES = ("AnimeThemes", "MyAnimeList", "Anime News Network")
+
+
+def _parse_video(title: str, uploader: str = ""):
+    """The video title read the way an import reads it: without your own words to remove from titles (Settings),
+    so "what the video says" is the same for the names and for the checks that judge them."""
+    return parse_title(title, uploader, ParseRules(load_config().noise_words))
 
 
 def _search_queries(session: Session, track: Track) -> tuple[list[str], list[str], list[tuple]]:
@@ -191,7 +197,7 @@ def _reference_names(session: Session, track: Track, src) -> tuple[list[str], li
     text = f"{src.title} {src.uploader}" if src is not None else ""
     titles, artists = [], []
     if src is not None and src.title:
-        p = parse_title(src.title)
+        p = _parse_video(src.title)
         if p.title_found:  # 'Highschool DxD Opening 1 Full' names no song: only a placeholder title
             titles.append(p.title)
         artists += split_artists(p.artist)
@@ -619,7 +625,7 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     track.db_note = result.note
     track.db_cover_url = c.cover_url if cover else ""
     video_voices = [a for a in split_artists(track.artist) if voices.is_voice(a)]
-    video_voices += [a for a in split_artists(parse_title(src.title, src.uploader).artist)
+    video_voices += [a for a in split_artists(_parse_video(src.title, src.uploader).artist)
                      if voices.is_voice(a)] if src is not None and src.title else []
     if via_text and not any(romaji.same_name(p, a, 85) for p in parts if not voices.is_voice(p)
                             for a in [*c.artists, *c.native_artists]):
@@ -677,7 +683,7 @@ def _video_names(src) -> tuple[str, str, list[str], str, str]:
     parsed series, channel)."""
     if src is None or not src.title:
         return "", "", [], "", ""
-    p = parse_title(src.title, src.uploader)
+    p = _parse_video(src.title, src.uploader)
     artists = [a for a in split_artists(p.artist) if a and not voices.is_voice(a)
                and not (p.series and romaji.same_name(a, p.series, 90))]
     return (f"{src.title} {src.uploader or ''}", p.title if p.title_found else "", artists,

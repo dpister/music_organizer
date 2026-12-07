@@ -1,0 +1,16 @@
+{# Words removed from video titles: a box to add your own, your words (✕ removes one), then the built-in ones. #}
+<div id="noise-words" class="names noisewords">
+  <div class="row noiseadd">
+    <input id="noise-add" placeholder="Add a word or phrase, e.g. a channel tag like AnimeMusicHD" autocomplete="off" size="44"
+           onkeydown="if (event.key === 'Enter') { event.preventDefault(); noiseWord('add', this.value); }">
+    <button type="button" onclick="noiseWord('add', document.getElementById('noise-add').value)" title="Add this word">+</button>
+  </div>
+  <div class="chiprow">
+    {% for w in c.noise_words %}
+    <span class="chip" title="Added by you">{{ w }}
+      <span class="namechip"><button type="button" class="x" title="Remove" data-word="{{ w }}" onclick="noiseWord('remove', this.dataset.word)">✕</button></span>
+    </span>
+    {% endfor %}
+    {% for label in BUILTIN_NOISE %}<span class="chip builtin" title="Built in: always removed">{{ label }}</span>{% endfor %}
+  </div>
+</div>

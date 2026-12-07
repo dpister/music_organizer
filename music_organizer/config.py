@@ -22,8 +22,8 @@ class Config:
     library_root: str = str(Path.home() / "Music" / "Music Organizer Library")
     # mp3 = V0 transcode (max compatibility); m4a/opus = keep YouTube's original audio.
     audio_format: str = "mp3"
-    # Folder parts separated by "/". Fields: {category} {group} {artist} {series} {variant} {year}
-    # Folder levels separated by "/". Empty = every file directly in the library folder.
+    # Folder levels separated by "/" ({category} {group} {artist} {series} {variant} {year}). Empty = every file
+    # directly in the library folder. Not on the Settings page: edit data/config.json to change it.
     folder_template: str = "{category}/{group}"
     # Default file name. Remixes: "{main_artist}" leaves the remixer out (the title says "(Zedd Remix)").
     filename_template: str = "{main_artist} - {title}{variant_suffix}"
@@ -32,17 +32,18 @@ class Config:
     filename_templates: dict[str, str] = field(default_factory=lambda: {"Game": "{series|main_artist} - {title}{variant_suffix}"})
     # Where .m3u8 files go, relative to library_root ("" = library root, most compatible).
     playlist_dir: str = ""
+    # The categories the app knows (the parser and the databases give these three). Not on the Settings page.
     categories: list[str] = field(default_factory=lambda: ["Anime", "Game", "Music"])
-    # Name-cleanup rules you can extend (Settings page):
-    noise_words: list[str] = field(default_factory=list)  # removed from YouTube titles
-    title_replacements: list[str] = field(default_factory=list)  # lines like "AoT => Attack on Titan"
+    # Words removed from YouTube titles, on top of the built-in ones (Settings page).
+    noise_words: list[str] = field(default_factory=list)
+    # The three switches below are not on the Settings page (always on there); tests turn them off.
     music_db_lookup: bool = True  # check songs against Deezer / MusicBrainz (+ use their covers)
     use_descriptions: bool = True  # read "Song: / Artist:" hints from video descriptions
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
-    # "common" (the name the song videos use, English when tied: Pop Team Epic, Tonikaku Kawaii),
+    # "common" ("Same as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
     anime_name_language: str = "common"
     name_rules_version: int = 2

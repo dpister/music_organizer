@@ -169,7 +169,7 @@ details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
 .namechip .x.star { font-size: 20px; line-height: 1; padding: 0 5px; vertical-align: -1px; cursor: pointer; }
 .names td.chips { display: table-cell; width: 100%; }
 .chiprow { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; width: 100%; }
-.addalias { margin-left: auto; white-space: nowrap; display: inline-flex; gap: 2px; }
+.addalias { margin-left: auto; white-space: nowrap; display: inline-flex; gap: 8px; }
 .addalias input { padding: 2px 6px; font-size: 12px; }
 .addalias button { padding: 2px 8px; font-size: 12px; }
 .addname { margin: 10px 0 14px; }
@@ -365,3 +365,12 @@ label.btnlike { display: inline-block; border: 1px solid var(--g700); padding: 5
 a.step:hover { text-decoration: none; }
 .steps button.step { font-family: inherit; }
 button.step.ok, button.step.ok:hover { background: transparent; border-color: var(--good); color: var(--good); }
+
+/* settings: words to remove from titles */
+.noisewords { display: flex; flex-direction: column; gap: 10px; font-weight: 400; }
+.noiseadd { flex-wrap: nowrap; }
+.noiseadd input { flex: 1; }
+.noisewords .chip.builtin { padding: 2px 10px; color: var(--g500); border-style: dashed; }
+.stack > h3 { margin: 30px 0 2px; }
+.stack > h3:first-child { margin-top: 4px; }
+.stack > button.primary { margin-top: 18px; }

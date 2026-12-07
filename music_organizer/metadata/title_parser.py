@@ -49,22 +49,33 @@ _VARIANT_PATTERNS: list[tuple[str, str]] = [
 _VARIANT_RES = [(v, re.compile(p, re.IGNORECASE)) for v, p in _VARIANT_PATTERNS]
 _SUFFIX_STRIP_RES = [r for v, r in _VARIANT_RES if v in SUFFIX_VARIANTS]
 
-# Words that carry no song information.
-_NOISE = re.compile(
-    r"""\b(?:
-        official(?:\s+(?:music|lyrics?|hd|4k))?(?:\s+(?:video|audio|mv|visuali[sz]er))?
-      | (?:music|lyrics?|lyric)\s+video | (?:with\s+|w/\s*)?lyrics? | visuali[sz]er
-      | audio | video | hq | hd | 4k | uhd | \d{3,4}p | \d{2}fps | high\s+quality | best\s+quality
-      | mv | pv | amv | mad | gmv | full(?:\s*(?:version|ver\.?|song|size))? | complete | creditless | nc
-      | eng(?:lish)?\s*subs? | (?:eng|english|romaji|rom|kanji|jp)(?:\s*/\s*(?:eng|english|romaji|rom|kanji|jp))*\s*(?:lyrics|subs?)?
-      | colou?r\s*coded
-      | subbed | sub | free\s+download | download | out\s+now | no\s+copyright | copyright\s+free | ncs(?:\s+release)?
-      | español | espanol | legendado | subtitulado | vostfr | pt-br
-      | tv\s*(?:size|ver\.?|version) | tvサイズ | (?:hd|hq|full|mv|pv)\s*ver\.?
-      | original\s+song | オリジナル曲 | 字幕 | 高音質 | 歌詞 | 公式 | フル\s*(?:ver\.?|バージョン|サイズ)
-    )\b""",
-    re.IGNORECASE | re.VERBOSE,
-)
+# Words that carry no song information: (how the Settings page shows it, pattern). Order matters (the first
+# alternative that matches wins). Your own words (Settings) are plain text and are removed before these.
+BUILTIN_NOISE: list[tuple[str, str]] = [
+    ("official (music) video / audio", r"official(?:\s+(?:music|lyrics?|hd|4k))?(?:\s+(?:video|audio|mv|visuali[sz]er))?"),
+    ("music video, lyric video", r"(?:music|lyrics?|lyric)\s+video"),
+    ("(with) lyrics", r"(?:with\s+|w/\s*)?lyrics?"),
+    ("visualizer", r"visuali[sz]er"),
+    ("audio", r"audio"), ("video", r"video"), ("HQ", r"hq"), ("HD", r"hd"), ("4K", r"4k"), ("UHD", r"uhd"),
+    ("1080p", r"\d{3,4}p"), ("60fps", r"\d{2}fps"), ("high quality", r"high\s+quality"),
+    ("best quality", r"best\s+quality"),
+    ("MV", r"mv"), ("PV", r"pv"), ("AMV", r"amv"), ("MAD", r"mad"), ("GMV", r"gmv"),
+    ("full (version / song / size)", r"full(?:\s*(?:version|ver\.?|song|size))?"),
+    ("complete", r"complete"), ("creditless", r"creditless"), ("NC", r"nc"),
+    ("eng subs", r"eng(?:lish)?\s*subs?"),
+    ("eng / romaji / kanji lyrics", r"(?:eng|english|romaji|rom|kanji|jp)(?:\s*/\s*(?:eng|english|romaji|rom|kanji|jp))*\s*(?:lyrics|subs?)?"),
+    ("color coded", r"colou?r\s*coded"),
+    ("subbed", r"subbed"), ("sub", r"sub"), ("free download", r"free\s+download"), ("download", r"download"),
+    ("out now", r"out\s+now"), ("no copyright", r"no\s+copyright"), ("copyright free", r"copyright\s+free"),
+    ("NCS (release)", r"ncs(?:\s+release)?"),
+    ("español", r"español"), ("espanol", r"espanol"), ("legendado", r"legendado"),
+    ("subtitulado", r"subtitulado"), ("vostfr", r"vostfr"), ("pt-br", r"pt-br"),
+    ("TV size / version", r"tv\s*(?:size|ver\.?|version)"), ("TVサイズ", r"tvサイズ"),
+    ("HD ver. / full ver.", r"(?:hd|hq|full|mv|pv)\s*ver\.?"),
+    ("original song", r"original\s+song"), ("オリジナル曲", r"オリジナル曲"), ("字幕", r"字幕"), ("高音質", r"高音質"),
+    ("歌詞", r"歌詞"), ("公式", r"公式"), ("フルver", r"フル\s*(?:ver\.?|バージョン|サイズ)"),
+]
+_NOISE = re.compile(r"\b(?:" + "|".join(pattern for _label, pattern in BUILTIN_NOISE) + r")\b", re.IGNORECASE)
 _BRACKETS = re.compile(r"\(([^()]*)\)|\[([^\[\]]*)\]|【([^【】]*)】|｛([^｛｝]*)｝")
 _QUOTED = re.compile(r"[「『“\"]([^」』”\"]+)[」』”\"]")
 _ANIME_MARK = re.compile(
@@ -141,25 +152,13 @@ _NIGHTCORE_PREFIX = re.compile(r"^\s*(?:\[?nightcore\]?)\s*[-:|]?\s*", re.IGNORE
 
 @dataclass
 class ParseRules:
-    """User-editable extras (Settings page)."""
+    """Your own words to remove from video titles (Settings page), on top of BUILTIN_NOISE."""
     noise_words: list[str] = field(default_factory=list)  # removed wherever they appear
-    replacements: list[tuple[str, str]] = field(default_factory=list)  # (find, replace), case-insensitive
-
-    @classmethod
-    def from_lines(cls, noise_words: list[str], replacement_lines: list[str]) -> ParseRules:
-        reps = []
-        for line in replacement_lines:
-            if "=>" in line:
-                find, repl = line.split("=>", 1)
-                if find.strip():
-                    reps.append((find.strip(), repl.strip()))
-        return cls([w.strip() for w in noise_words if w.strip()], reps)
 
     def apply(self, text: str) -> str:
-        for find, repl in self.replacements:
-            text = re.sub(re.escape(find), lambda _m: repl, text, flags=re.IGNORECASE)
-        for word in self.noise_words:
-            text = re.sub(rf"[(\[【]?\s*(?<!\w){re.escape(word)}(?!\w)\s*[)\]】]?", " ", text, flags=re.IGNORECASE)
+        for word in (w.strip() for w in self.noise_words):
+            if word:
+                text = re.sub(rf"[(\[【]?\s*(?<!\w){re.escape(word)}(?!\w)\s*[)\]】]?", " ", text, flags=re.IGNORECASE)
         return text
 
 
