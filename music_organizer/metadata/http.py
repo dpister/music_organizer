@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
-UA = "MusicOrganizer/0.1 ( https://github.com/dpister/music_organizer )"
+UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
 DOWN_PAUSE = 300
 

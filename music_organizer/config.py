@@ -19,7 +19,7 @@ def get_data_dir() -> Path:
 @dataclass
 class Config:
     # Where the one-copy-per-song library lives. Sync this folder to the phone.
-    library_root: str = str(Path.home() / "Music" / "Music Organizer Library")
+    library_root: str = str(Path.home() / "Music" / "LibSync Library")
     # mp3 = V0 transcode (max compatibility); m4a/opus = keep YouTube's original audio.
     audio_format: str = "mp3"
     # Folder levels separated by "/" ({category} {group} {artist} {series} {variant} {year}). Empty = every file

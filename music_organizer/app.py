@@ -66,7 +66,7 @@ async def lifespan(_app: FastAPI):
     http.save_usage()  # API call counts survive restarts
 
 
-app = FastAPI(title="Music Organizer", lifespan=lifespan)
+app = FastAPI(title="LibSync", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
 templates = Jinja2Templates(directory=HERE / "templates")
 # One name (and emoji) per action, used by the state menus of a row, the Actions box and the song page alike.

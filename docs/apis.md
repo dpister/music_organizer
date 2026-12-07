@@ -93,7 +93,7 @@ publishes nothing, the limit is a conservative one of ours.
 ## What is sent
 - The search terms: song titles, artist names, anime names, video ids and URLs. For AcoustID, the audio
   fingerprint and length of a downloaded file, plus your AcoustID API key.
-- The User-Agent `MusicOrganizer/0.1 ( https://github.com/dpister/music_organizer )`. It names the project
+- The User-Agent `LibSync/0.1 ( https://github.com/dpister/music_organizer )`. It names the project
   repository, never an email address.
 - Cookies (Settings) are only used by yt-dlp, for YouTube.
 - Nothing else: no library contents, file paths or account data.

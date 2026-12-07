@@ -1,4 +1,4 @@
-# Music Organizer
+# LibSync
 
 A local-first music library for YouTube-sourced music including special handling for music that is difficult to tag, like anime songs, game OSTs, remixes and unofficial uploads.
 Each song is stored once, kept with consistent names and covers, and saved even when its YouTube video disappears.
