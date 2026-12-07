@@ -3,9 +3,11 @@
 - Each provider has published (or, where none is published, conservative) limits: minimum gap between calls,
   calls per minute, calls per day. `acquire()` waits for the per-second/per-minute limits and refuses
   (LimitReached) once the daily budget is used up - the caller then skips that provider.
-- Usage is counted per provider and saved to data/api_usage.json (shown on the Settings page).
+- Usage is counted per provider and saved to data/api_usage.json (shown on the Services page).
 - Retries on 429/503 ("too many requests"), and a circuit breaker: a provider that fails is skipped for 5 minutes
   instead of slowing down every song.
+- The last known state of each provider (answered / failed, and when) is remembered from the calls the app
+  makes; `check_all()` asks every provider one small question to find out now (Services page, "Check now").
 """
 from __future__ import annotations
 
@@ -15,8 +17,9 @@ import time
 import urllib.error
 import urllib.request
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
 
 UA = "MusicOrganizer/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
@@ -48,6 +51,40 @@ LIMITS: dict[str, Limit] = {
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
 
 
+@dataclass(frozen=True)
+class Service:
+    name: str                    # as shown on the Services page
+    used_for: str
+    probe: str                   # a small request that shows the service answers ("Check now")
+    data: bytes | None = None    # POST body of the probe
+    content_type: str = "application/json"
+
+
+SERVICES: dict[str, Service] = {
+    "deezer": Service("Deezer", "Song search, covers", "https://api.deezer.com/infos"),
+    "itunes": Service("iTunes", "Song search (US and Japan), Western titles",
+                      "https://itunes.apple.com/search?term=music&media=music&limit=1"),
+    "musicbrainz": Service("MusicBrainz", "Song search, artist names",
+                           "https://musicbrainz.org/ws/2/artist?query=artist%3Atest&limit=1&fmt=json"),
+    "acoustid": Service("AcoustID", "Audio fingerprints of downloaded songs", "https://api.acoustid.org/v2/lookup"),
+    "anisongdb": Service("AnisongDB", "Anime themes; which anime a song is from",
+                         "https://anisongdb.com/api/search_request",
+                         b'{"anime_search_filter": {"search": "Cowboy Bebop", "partial_match": false}, '
+                         b'"and_logic": false, "ignore_duplicate": true, "opening_filter": true, '
+                         b'"ending_filter": false, "insert_filter": false}'),
+    "animethemes": Service("AnimeThemes", "Anime openings and endings",
+                           "https://api.animethemes.moe/anime?page%5Bsize%5D=1"),
+    "ann": Service("Anime News Network", "Anime openings and endings",
+                   "https://www.animenewsnetwork.com/encyclopedia/api.xml?title=1"),
+    "jikan": Service("Jikan (MyAnimeList)", "Anime openings and endings", "https://api.jikan.moe/v4/anime/1"),
+    "anilist": Service("AniList", "Official anime names, seasons", "https://graphql.anilist.co",
+                       b'{"query": "{Media(id:1){id}}"}'),
+    "youtube": Service("YouTube", "Playlist import, video details, downloads (yt-dlp)",
+                       "https://www.youtube.com/generate_204"),
+    "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
+}
+
+
 class ProviderDown(RuntimeError):
     pass
 
@@ -77,15 +114,15 @@ def _usage_file():
 def _load_usage() -> None:
     global _usage, _usage_path
     path = _usage_file()
-    if _usage_path == path and _usage:
-        return
-    _usage_path = path
-    try:
-        _usage = json.loads(path.read_text(encoding="utf-8"))
-    except Exception:  # noqa: BLE001 - missing or broken file: start fresh
-        _usage = {}
+    if _usage_path != path or not _usage:
+        _usage_path = path
+        try:
+            _usage = json.loads(path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001 - missing or broken file: start fresh
+            _usage = {}
     _usage.setdefault("calls", {})
     _usage.setdefault("total", {})
+    # a new day: today's counts start again (also while the app keeps running over midnight)
     if _usage.get("date") != date.today().isoformat():
         _usage["date"] = date.today().isoformat()
         _usage["calls"] = {}
@@ -135,7 +172,7 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
 
 
 def usage_report() -> list[dict]:
-    """For the Settings page: calls today / last minute vs. the limits."""
+    """For the Services page: calls today / last minute vs. the limits."""
     with _lock:
         _load_usage()
         now = time.monotonic()
@@ -148,6 +185,95 @@ def usage_report() -> list[dict]:
                 "last_minute": len(recent), "per_minute": lim.per_minute, "total": _usage["total"].get(name, 0),
                 "source": lim.source, "paused": _down_until.get(name, 0) > now,
             })
+        return out
+
+
+def _note_status(provider: str, ok: bool, note: str = "") -> None:
+    """Remember what the provider did last: answered (ok) or failed (note says how)."""
+    with _lock:
+        _load_usage()
+        _usage.setdefault("status", {})[provider] = {"ok": ok, "at": time.time(), "note": note}
+
+
+def _failure(e: Exception) -> str:
+    if isinstance(e, urllib.error.HTTPError):
+        return f"HTTP {e.code}"
+    if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)             or "timed out" in str(e).lower():
+        return "no answer (timeout)"
+    return "no connection" if isinstance(e, urllib.error.URLError | OSError) else type(e).__name__
+
+
+def _answered(e: Exception) -> bool:
+    """An error answer that still shows the service is there (404 'no such entry', 400 'bad request')."""
+    return isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+
+
+def _open(request: urllib.request.Request, timeout: float) -> bytes:
+    with urllib.request.urlopen(request, timeout=timeout) as resp:
+        return resp.read()
+
+
+def check(provider: str) -> bool | None:
+    """Ask the provider one small question, whatever its pause. An answer ends the pause, a failure starts one.
+    None if today's budget is used up (nothing is asked). "Too many requests" / "busy" (429, 503) is asked again
+    twice after a short wait, as a normal call would: MusicBrainz answers 503 now and then while it works fine."""
+    service = SERVICES[provider]
+    headers = {"User-Agent": UA, "Accept": "*/*"}
+    if service.data is not None:
+        headers["Content-Type"] = service.content_type
+    for attempt in range(3):
+        try:
+            acquire(provider)
+        except LimitReached:
+            return None
+        try:
+            _open(urllib.request.Request(service.probe, data=service.data, headers=headers), TIMEOUT)
+        except Exception as e:  # noqa: BLE001
+            if _answered(e):
+                break
+            if isinstance(e, urllib.error.HTTPError) and e.code in (429, 503) and attempt < 2:
+                time.sleep(min(3.0, _retry_after(e, 1.5 * (attempt + 1))))
+                continue
+            _down_until[provider] = time.monotonic() + DOWN_PAUSE
+            _note_status(provider, False, _failure(e))
+            return False
+        break
+    _down_until.pop(provider, None)
+    _note_status(provider, True)
+    return True
+
+
+def check_all() -> None:
+    with ThreadPoolExecutor(max_workers=len(SERVICES)) as pool:
+        list(pool.map(check, SERVICES))
+    save_usage()
+
+
+def status_report() -> list[dict]:
+    """For the Services page: every service with today's calls against its budget and its last known state:
+    'up' | 'down' | 'paused' (failed, skipped for a few minutes) | 'budget' (today's calls used up) | 'unknown'."""
+    with _lock:
+        _load_usage()
+        now, out = time.monotonic(), []
+        for key in [*SERVICES, *sorted(set(LIMITS) - set(SERVICES))]:
+            lim, service = _limit(key), SERVICES.get(key)
+            last = (_usage.get("status") or {}).get(key)
+            today = _usage["calls"].get(key, 0)
+            paused = _down_until.get(key, 0) > now
+            if lim.per_day is not None and today >= lim.per_day:
+                state = "budget"
+            elif last is None:
+                state = "unknown"
+            elif last["ok"]:
+                state = "up"
+            else:
+                state = "paused" if paused else "down"
+            at = datetime.fromtimestamp(last["at"]) if last else None
+            when = at.strftime("%d %b %Y, %H:%M") if at else ""
+            out.append({"provider": key, "name": service.name if service else key,
+                        "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
+                        "state": state, "note": (last or {}).get("note", ""), "when": when,
+                        "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0})
         return out
 
 
@@ -169,18 +295,25 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
     try:
-        return _fetch(url, provider, min_interval, data, accept, content_type)
+        body = _fetch(url, provider, min_interval, data, accept, content_type)
     except LimitReached:
         raise
     except urllib.error.HTTPError as e:
         # 404 / 400 are answers ("no such entry"), not an outage: the provider stays usable
-        if breaker and (e.code >= 500 or e.code == 429):
-            _down_until[provider] = time.monotonic() + DOWN_PAUSE
+        if _answered(e):
+            _note_status(provider, True)
+        else:
+            _note_status(provider, False, _failure(e))
+            if breaker:
+                _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
-    except Exception:
+    except Exception as e:
+        _note_status(provider, False, _failure(e))
         if breaker:
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
+    _note_status(provider, True)
+    return body
 
 
 def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, accept: str,

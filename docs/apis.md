@@ -6,7 +6,8 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 ## One door: `metadata/http.py`
 - Every call goes through `http.get_json` / `http.get_bytes`. yt-dlp makes its own requests, so
   `http.acquire("youtube")` is called before each yt-dlp call.
-- Never call a service directly. A new service needs an entry in `LIMITS` and a row in this file.
+- Never call a service directly. A new service needs an entry in `LIMITS`, one in `SERVICES` (its name, what it
+  is used for, and a small request for "Check now") and a row in this file.
 - Tests never go online: lookups are switched off (`anime_lookup=False`, `music_db_lookup=False`) and providers
   are monkeypatched.
 
@@ -67,13 +68,27 @@ publishes nothing, the limit is a conservative one of ours.
 - **404 / 400** are answers ("no such entry"), not failures: nothing is paused.
 - A request times out after 8 seconds.
 - `http.is_down(provider)` says whether a service is paused or out of budget.
+
+## Status (the Services page)
+- The last known state of each service is remembered from the calls the app makes anyway: it answered (a 404 or
+  400 is an answer too), or it failed, with the reason ("HTTP 503", "no answer (timeout)", "no connection") and
+  the time. It is kept in `data/api_usage.json`, so it survives a restart. A service the app hasn't called since
+  this was first tracked is "Unknown".
+- **Check now** (`http.check_all`) asks every service one small question (`SERVICES[...].probe`: an info or
+  status endpoint, or a minimal search), all at the same time. A 429 or 503 is asked again twice after a short
+  wait (at most 3 s), because MusicBrainz answers 503 now and then while it works fine. It ignores a running
+  pause: an answer ends the pause, a failure starts one. The question is counted like any other call, and it is
+  not asked when today's budget is used up.
+- YouTube and the cover image servers are only ever checked this way (yt-dlp makes its own requests): their
+  state is the one from the last "Check now".
 - **Effect on a check:** if no music database can be reached, the song is "unavailable" and keeps its previous
   names. If only AnisongDB can't be reached, the anime found by an earlier check stays.
 
 ## Counting
 - Every call is counted per service: today and all time, in `data/api_usage.json`.
-- **Settings → Online services** shows today's calls against the budget, the last minute against the per-minute
-  limit, and marks a paused service.
+- The **Services** page shows, per service, today's calls as a bar against the budget and the last known state;
+  below it, the table with the last minute against the per-minute limit and the all-time count.
+- The daily counts start again at midnight (local date), also while the app keeps running.
 
 ## What is sent
 - The search terms: song titles, artist names, anime names, video ids and URLs. For AcoustID, the audio

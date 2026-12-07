@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% block content %}
-<h2>Settings</h2>
-{% if saved %}<div class="banner good">Saved. If you changed the file names, existing files are renamed in the background.</div>{% endif %}
-{% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
-<form method="post" action="/settings" class="stack narrow">
+<div class="pagehead narrow">
+  <h2>Settings</h2>
+  <span id="save-state" class="small muted" role="status">Changes are saved when you leave a field</span>
+</div>
+<form id="settings" method="post" action="/settings" class="stack narrow">
   <h3>Library and file names</h3>
   <label>Library folder <span class="muted small">(contains one copy of every song; sync this folder to your phone)</span>
     <input name="library_root" value="{{ c.library_root }}"></label>
@@ -51,22 +52,26 @@
     <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}"></label>
   <label>ffmpeg folder <span class="muted small">{% if ffmpeg_ok %}(ffmpeg found ✓){% else %}(ffmpeg NOT found){% endif %}</span>
     <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)"></label>
-  <button class="primary">Save</button>
 </form>
-<h3>Online services: usage and limits</h3>
-<p class="muted small">Every call is counted and kept within each service's limits (per second / minute / day). When a
-  daily budget is used up, that service is skipped until tomorrow. A service that fails is paused for 5 minutes.</p>
-<div class="tablewrap"><table class="plain usage">
-  <thead><tr><th>Service</th><th>Today</th><th>Daily budget</th><th>Last minute</th><th>Per minute</th><th>All time</th><th>Limit based on</th></tr></thead>
-  {% for u in usage %}
-  <tr class="{% if u.per_day and u.today >= u.per_day %}dead{% endif %}">
-    <td>{{ u.provider }}{% if u.paused %} <span class="pill bad">paused</span>{% endif %}</td>
-    <td>{{ u.today }}</td><td>{{ u.per_day or '—' }}</td><td>{{ u.last_minute }}</td><td>{{ u.per_minute or '—' }}</td>
-    <td>{{ u.total }}</td><td class="muted small">{{ u.source }}</td>
-  </tr>
-  {% endfor %}
-</table></div>
 <script>
+  // Every setting is saved when its field changes (leaving a text field, or Enter): there is no Save button.
+  (() => {
+    const form = document.getElementById('settings'), state = document.getElementById('save-state');
+    const show = (text, cls) => { state.textContent = text; state.className = 'small ' + cls; };
+    let running = Promise.resolve();
+    async function save() {
+      show('Saving…', 'muted');
+      const r = await fetch('/settings', {method: 'POST', body: new URLSearchParams(new FormData(form))}).catch(() => null);
+      const answer = r ? await r.json().catch(() => null) : null;
+      if (!r || !answer) return show('Not saved: the app did not answer', 'err');
+      if (!r.ok) return show('Not saved: ' + answer.error, 'err');
+      const at = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      show(`Saved ✓ ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found');
+    }
+    const queue = () => { running = running.then(save); };  // one after the other, in the order you changed things
+    form.addEventListener('change', queue);
+    form.addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
+  })();
   // Words to remove from titles: saved at once, the rest of the form is left as you typed it.
   async function noiseWord(action, word) {
     if (!word.trim()) return;

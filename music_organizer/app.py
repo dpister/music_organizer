@@ -1333,16 +1333,16 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 # ---------------- settings ----------------
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, saved: bool = False, error: str = ""):
+def settings_page(request: Request):
     c = cfg()
     from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
-    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, saved=saved, error=error,
-                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location),
-                  usage=http.usage_report())
+    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS,
+                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location))
 
 
 @app.post("/settings")
 async def save_settings(request: Request):
+    """Called by the Settings page whenever a field changes. Answers {"ok", "renaming"} or 400 {"error"}."""
     form = await request.form()
     current = asdict(cfg())
     for f in fields(Config):  # settings that aren't on the page keep their value
@@ -1357,8 +1357,8 @@ async def save_settings(request: Request):
         for cat in current.get("categories", []) if str(form.get(f"filename_template__{cat}", "")).strip()}
     new = Config(**current)
     errors = new.validate()
-    if errors:
-        return RedirectResponse(f"/settings?error={quote("; ".join(errors))}", status_code=303)
+    if errors:  # nothing is saved
+        return JSONResponse({"error": "; ".join(errors)}, status_code=400)
     old = cfg()
     save_config(new)
     if new.acoustid_api_key.strip() and not old.acoustid_api_key.strip():
@@ -1368,10 +1368,25 @@ async def save_settings(request: Request):
                             .where(Track.db_status == "not_found")):
                 might_be_found_now(s, t)
             s.commit()
-    if (old.folder_template, old.filename_template, old.filename_templates) != \
-            (new.folder_template, new.filename_template, new.filename_templates):
+    renaming = (old.folder_template, old.filename_template, old.filename_templates) != \
+        (new.folder_template, new.filename_template, new.filename_templates)
+    if renaming:
         jobs.submit("rename", "Rename files to the new naming", job_rename_all)
-    return RedirectResponse("/settings?saved=1", status_code=303)
+    return JSONResponse({"ok": True, "renaming": renaming})
+
+
+# ---------------- online services ----------------
+
+@app.get("/services", response_class=HTMLResponse)
+def services_page(request: Request):
+    return render(request, "services.html", services=http.status_report(), usage=http.usage_report())
+
+
+@app.post("/services/check", response_class=HTMLResponse)
+def services_check(request: Request):
+    """"Check now": ask every service one small question, then show the list again."""
+    http.check_all()
+    return render(request, "_services.html", services=http.status_report())
 
 
 @app.post("/settings/noise", response_class=HTMLResponse)

@@ -1,0 +1,19 @@
+{% extends "base.html" %}
+{% block title %}Services · Music Organizer{% endblock %}
+{% block content %}
+{% include "_services.html" %}
+
+<h3>Usage and limits</h3>
+<p class="muted small">Every call is counted and kept within each service's limits (per second / minute / day). When a
+  daily budget is used up, that service is skipped until tomorrow. A service that fails is paused for 5 minutes.</p>
+<div class="tablewrap"><table class="plain usage">
+  <thead><tr><th>Service</th><th>Today</th><th>Daily budget</th><th>Last minute</th><th>Per minute</th><th>All time</th><th>Limit based on</th></tr></thead>
+  {% for u in usage %}
+  <tr class="{% if u.per_day and u.today >= u.per_day %}dead{% endif %}">
+    <td>{{ u.provider }}{% if u.paused %} <span class="pill bad">paused</span>{% endif %}</td>
+    <td>{{ u.today }}</td><td>{{ u.per_day or '—' }}</td><td>{{ u.last_minute }}</td><td>{{ u.per_minute or '—' }}</td>
+    <td>{{ u.total }}</td><td class="muted small">{{ u.source }}</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

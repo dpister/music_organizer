@@ -689,12 +689,54 @@ def test_settings_page_keeps_what_it_does_not_show_and_edits_noise_words(env, se
         client.post("/settings/noise", data={"add": "Other Tag"})
         assert load_config().noise_words == ["MyTag", "Other Tag"]
         r = client.post("/settings", data={"library_root": c.library_root, "audio_format": "mp3", "playlist_dir": "pl",
-                                           "filename_template": c.filename_template, "categories": "Anime, Music",
-                                           "anime_name_language": "english"}, follow_redirects=False)
-        assert r.status_code == 303 and "saved=1" in r.headers["location"]
+                                           "filename_template": c.filename_template,
+                                           "filename_template__Game": c.filename_templates["Game"],
+                                           "anime_name_language": "english"})
+        assert r.json() == {"ok": True, "renaming": False} and "Save</button>" not in page
+        bad = client.post("/settings", data={"library_root": c.library_root, "cookies_file": "Z:/nope/cookies.txt"})
+        assert bad.status_code == 400 and "cookies_file not found" in bad.json()["error"]
         new = load_config()
         # not on the page any more: unchanged by saving it
         assert (new.folder_template, new.music_db_lookup, new.anime_lookup, new.use_descriptions) == ("{category}", False, False, False)
         assert (new.playlist_dir, new.anime_name_language, new.noise_words) == ("pl", "english", ["MyTag", "Other Tag"])
         assert "MyTag" not in client.post("/settings/noise", data={"remove": "MyTag"}).text
         assert load_config().noise_words == ["Other Tag"]
+
+
+def test_services_page_status_and_check_now(env, session, monkeypatch):
+    import urllib.error
+
+    from music_organizer.metadata import http
+    http.reset()
+    asked = []
+
+    def fake_open(request, timeout):
+        asked.append(request.full_url)
+        if "deezer" in request.full_url:
+            raise urllib.error.URLError("offline")
+        if "acoustid" in request.full_url:  # 'bad request' is an answer: the service is there
+            raise urllib.error.HTTPError(request.full_url, 400, "Bad Request", None, None)
+        if "anilist" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 503, "Service Unavailable", None, None)
+        return b""
+
+    monkeypatch.setattr(http, "_open", fake_open)
+    monkeypatch.setattr(http.time, "sleep", lambda _s: None)
+    with TestClient(app) as client:
+        page = client.get("/services").text
+        assert page.count("○ Unknown") == len(http.SERVICES) and "Usage and limits" in page and "<progress" in page
+        assert 'href="/services"' in page and "usage and limits" not in client.get("/settings").text
+        part = client.post("/services/check").text
+    assert len(set(asked)) == len(http.SERVICES)
+    assert sum("anilist" in url for url in asked) == 3  # 'busy' (503) is asked again twice before it counts as down
+    state = {s["provider"]: s for s in http.status_report()}
+    assert (state["deezer"]["state"], state["deezer"]["note"]) == ("paused", "no connection")
+    assert (state["anilist"]["state"], state["anilist"]["note"]) == ("paused", "HTTP 503")
+    assert state["acoustid"]["state"] == "up" and state["musicbrainz"]["state"] == "up"
+    assert state["musicbrainz"]["today"] == 1  # the question is counted like any call
+    assert http.is_down("deezer") and not http.is_down("musicbrainz")
+    assert part.count("● Up") == len(http.SERVICES) - 2 and part.count("● Down") == 2
+    # the next check finds deezer answering again: its pause ends
+    monkeypatch.setattr(http, "_open", lambda request, timeout: b"")
+    assert http.check("deezer") is True and not http.is_down("deezer")
+    http.reset()

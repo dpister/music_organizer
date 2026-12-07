@@ -374,3 +374,20 @@ button.step.ok, button.step.ok:hover { background: transparent; border-color: va
 .stack > h3 { margin: 30px 0 2px; }
 .stack > h3:first-child { margin-top: 4px; }
 .stack > button.primary { margin-top: 18px; }
+
+/* services page */
+table.services td { padding: 10px 12px; }
+table.services td.budget { min-width: 240px; white-space: nowrap; }
+table.services progress { width: 150px; height: 8px; vertical-align: middle; margin-right: 8px; }
+table.services .pill { font-size: 12px; padding: 2px 9px; margin-right: 8px; }
+button .busy { display: none; }
+button.htmx-request .idle { display: none; }
+button.htmx-request .busy { display: inline; }
+#services .pagehead { margin-bottom: 20px; }
+#services { margin-bottom: 44px; }
+.pagehead.narrow { margin-bottom: 8px; }
+#save-state.err { width: auto; font-size: 12px; }
+
+/* every page starts at the same height: its heading in a .pagehead as tall as one with a button (Playlists) */
+.pagehead { min-height: 33px; }
+main > p:first-child { margin-top: 0; }

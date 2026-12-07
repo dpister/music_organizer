@@ -14,7 +14,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   (`find_song`): "which anime is this song from?" after a database check (`services/anime_info.py`).
 - **Every online call goes through `metadata/http.py`** (`get_json`/`get_bytes`, or `http.acquire(provider)` before
   yt-dlp calls). Each provider has a `Limit` in `LIMITS` (min gap, per minute, per day; the published limit or a
-  conservative one); calls are counted (data/api_usage.json, Settings page) and the daily budget is enforced
+  conservative one); calls are counted (data/api_usage.json, Services page) and the daily budget is enforced
   (`LimitReached` → skip the provider). Never call a service directly, and add a `Limit` for any new provider.
   Details: [docs/apis.md](docs/apis.md).
   Retries on 429/503; a failing provider is skipped for 5 min. The User-Agent names the project repo, never the
