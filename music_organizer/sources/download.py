@@ -7,7 +7,7 @@ from pathlib import Path
 import yt_dlp
 from sqlmodel import Session
 
-from music_organizer.config import Config, get_data_dir
+from music_organizer.config import Config, get_data_dir, local_dir
 from music_organizer.db.models import AudioFile, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata import http
@@ -41,7 +41,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     if not src.alive:
         raise DownloadError("The source video is unavailable; pick a replacement first")
 
-    staging = get_data_dir() / "staging" / str(track.id)
+    staging = local_dir() / "staging" / str(track.id)  # on this computer: never synced with the library
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     fmt, post = _FORMATS[cfg.audio_format]

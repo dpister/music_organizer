@@ -211,7 +211,25 @@ PC). No browser is needed.
 - First start of a fresh `storage_path` on another PC (WebView2 creates it; nothing to click through expected).
 - High-DPI scaling of the window (WinForms DPI awareness).
 
-## Step 5: Your data goes with the library
+## Step 5: Your data goes with the library (done)
+
+Built as below, with these differences (code: `config.py`, `services/library_dir.py`, `server._prepare_library`):
+- `get_data_dir()` was not split: it now *is* the library's data (`<library>\.libsync`), and `config.local_dir()`
+  is this computer's folder. Computer fields are listed in `config.COMPUTER_FIELDS` (no field metadata).
+- The library folder is shown at the top of **This library** (it is the library), the AcoustID key too.
+- The move of `data/` runs in the server before uvicorn starts (the database isn't open yet), not in the launcher.
+  If it fails, nothing is changed and LibSync doesn't start: the server exits with `EXIT_DATA_MOVE_FAILED` (76)
+  and the launcher shows why (log: `libsync.log`). It never silently keeps using `data/`.
+- 🚚 Move library always copies (no same-drive rename), checks the database copy, switches and restarts; the
+  restarted server then deletes the old files that have a same-size copy in the new place (others stay) and
+  empty folders, Syncthing's `.stfolder` marker first (Syncthing then stops instead of sending the removals to
+  the phone). The old library folder itself stays, with `desktop.ini` / `Thumbs.db` (they belong to the folder,
+  e.g. Windows' Music folder, and are not moved). The move job, still "running" in the copied database, is ended
+  as done at that start. A stopped or failed copy removes what it copied.
+- Folder picker: pywebview's dialog in the app window; in a browser tab the folder is typed (no tkinter).
+- Welcome page: one folder field. A folder with `.libsync` opens that library; any other starts a new one.
+- In-use marker: `{computer, pid, since, last_seen}`, heartbeat every minute; older than 3 minutes = stale
+  (crashed or asleep) and ignored. "Open it here anyway" takes it over.
 
 ### Where things go
 | Today in repo `data/` | Moves to | Why |

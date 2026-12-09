@@ -9,8 +9,8 @@ Double-click `run.bat`, or:
 .venv\Scripts\python -m music_organizer      # LibSync in its own window (the console shows the log)
 .venv\Scripts\pythonw -m music_organizer     # the same without a console window
 ```
-- LibSync opens in **its own window** (Microsoft WebView2, part of Windows; Settings → App → "Open LibSync in" can
-  make it a browser tab). Links to other sites open in your browser.
+- LibSync opens in **its own window** (Microsoft WebView2, part of Windows; Settings → This computer → "Open LibSync
+  in" can make it a browser tab). Links to other sites open in your browser.
 - **Closing the window quits LibSync.** While a job runs it asks: finish in the background (the window goes away,
   an icon by the clock shows LibSync is still working, and it quits when the job is done) or stop the job and quit.
   The icon by the clock appears only while LibSync runs without a window.
@@ -20,13 +20,28 @@ Double-click `run.bat`, or:
 - yt-dlp is updated once a day when LibSync starts (YouTube changes often).
 - Logs: `%LOCALAPPDATA%\LibSync\logs` (`libsync.log` = the server, `launcher.log`).
 
+## Where your data is
+- **In the library**, in a hidden `.libsync` folder: the database (names, locks, history, alternative names),
+  covers, the library's settings and a daily backup of the database (`backups`, the last 7 days). Copy or sync the
+  library to another computer and LibSync there opens it with everything in it (first start: point it at the
+  library folder).
+- **On this computer**, in `%LOCALAPPDATA%\LibSync`: the folder of the library, the program paths (ffmpeg, fpcalc,
+  cookies), the window size, usage counts of the online services, logs and unfinished downloads.
+- Settings has both parts ("This library" / "This computer"). **📂 Open another library** switches to another
+  folder; **🚚 Move library here** moves the songs and `.libsync` to an empty folder.
+- Syncing to your phone: leave `.libsync` out (Syncthing: add `.libsync` to the folder's ignore patterns). Your
+  player doesn't need it, and it has a `.nomedia` file so Android's media scan skips it anyway.
+- Only one computer should have a library open at a time: LibSync warns when another computer has it open.
+- Older versions kept everything in the repo's `data` folder. The first start moves it into the library and
+  renames `data` to `data.moved`: delete that folder when everything looks right.
+
 ## Setup (Windows)
 
 ### ffmpeg (needed for downloads)
 ```
 winget install Gyan.FFmpeg
 ```
-Restart the app afterwards. If ffmpeg isn't on PATH, enter its folder in **Settings → ffmpeg folder**.
+Restart the app afterwards. If ffmpeg isn't on PATH, enter its folder in **Settings → This computer → ffmpeg folder**.
 
 ### Audio fingerprinting (optional, recommended)
 Identifies downloaded songs by their sound (AcoustID → MusicBrainz). It needs two things:
@@ -35,13 +50,13 @@ Identifies downloaded songs by their sound (AcoustID → MusicBrainz). It needs 
    - Download the Windows build from https://acoustid.org/chromaprint
      (the file is called `chromaprint-fpcalc-<version>-windows-x86_64.zip`).
    - Extract it to a folder of your choice, e.g. `C:\Tools\chromaprint\` (it contains `fpcalc.exe`).
-   - Either enter that folder in **Settings → Audio fingerprinting → fpcalc**, or add it to your PATH.
+   - Either enter that folder in **Settings → This computer → fpcalc**, or add it to your PATH.
    - Check: **Settings** shows "found ✓" next to fpcalc. In a terminal, `fpcalc -version` prints the version.
 2. **AcoustID API key** (free)
    - Log in at https://acoustid.org/new-application and register an application (any name).
    - Paste the key into **Settings → AcoustID API key**.
 
-The key is stored in `data/config.json`, which is never committed.
+The key is stored with the library (`.libsync\settings.json`), so every computer that opens it has it.
 
 ### Private playlists (optional)
 Export your YouTube cookies to a `cookies.txt` file and enter its path in **Settings → Cookies file**.

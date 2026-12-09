@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{# The library is open on another computer (services/library_dir.in_use_by_other): ask before opening it here. #}
+{% block content %}
+<div class="stack welcome">
+  <h2>The library is open on {{ other }}</h2>
+  <p>LibSync on <strong>{{ other }}</strong> has <code>{{ folder }}</code> open (it said so within the last few
+    minutes). If both computers change it while a sync tool copies it back and forth, changes can get lost.</p>
+  <p class="muted small">Close LibSync there and wait for the sync, then start LibSync here again. If that computer is off
+    or LibSync crashed there, open it here anyway.</p>
+  <div class="row">
+    <form method="post" action="/app/quit"><button class="primary">{{ L.app_quit }}</button></form>
+    <form method="post" action="/in-use/open-anyway"><button data-confirm="Open it here anyway?" data-confirm-ok="Open"
+      data-confirm-text="Only if LibSync on {{ other }} is closed or that computer is off: changes made on both at once can get lost.">Open it here anyway</button></form>
+  </div>
+</div>
+{% endblock %}

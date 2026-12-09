@@ -13,7 +13,7 @@ from types import FrameType
 
 import uvicorn
 
-from music_organizer.config import EXIT_RESTART, HOST, LAUNCHER_ENV, PORT
+from music_organizer.config import EXIT_DATA_MOVE_FAILED, EXIT_RESTART, HOST, LAUNCHER_ENV, PORT
 
 log = logging.getLogger("libsync")
 
@@ -50,19 +50,52 @@ def request_exit(code: int = 0) -> bool:
 
 
 def _finish() -> None:
-    from music_organizer.db.session import get_engine  # noqa: PLC0415
+    from music_organizer.db import session as db  # noqa: PLC0415
     from music_organizer.metadata import http  # noqa: PLC0415
-    from music_organizer.services import jobs  # noqa: PLC0415
+    from music_organizer.services import jobs, library_dir  # noqa: PLC0415
 
-    if not jobs.stop_all(timeout=5):
-        log.warning("A job did not stop in time; it is cut off (its song stays as it was)")
+    if db._engine is not None:  # the database was opened (not on the welcome page)
+        if not jobs.stop_all(timeout=5):
+            log.warning("A job did not stop in time; it is cut off (its song stays as it was)")
+        try:  # the WAL file is written back into library.db: a closed library is one file
+            with db._engine.connect() as conn:
+                conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+            db._engine.dispose()
+        except Exception:  # noqa: BLE001 - nothing to lose: SQLite reads the WAL file next time
+            log.exception("Database checkpoint failed")
     http.save_usage()
-    try:  # the WAL file is written back into library.db: a closed library is one file
-        with get_engine().connect() as conn:
-            conn.exec_driver_sql("PRAGMA wal_checkpoint(TRUNCATE)")
-        get_engine().dispose()
-    except Exception:  # noqa: BLE001 - nothing to lose: SQLite reads the WAL file next time
-        log.exception("Database checkpoint failed")
+    if library_dir.in_use_warning is None:
+        library_dir.release()  # the library is free for another computer
+
+
+def _prepare_library() -> int | None:
+    """Before the database is opened: move the old data/ folder (once), finish a library move, make the daily
+    backup, and check that no other computer has the library open. An exit code if LibSync must not start."""
+    from music_organizer.config import is_set_up  # noqa: PLC0415
+    from music_organizer.services import library_dir  # noqa: PLC0415
+
+    try:
+        library_dir.migrate_legacy()
+    except library_dir.MoveError:
+        log.exception("Moving the data folder failed")
+        return EXIT_DATA_MOVE_FAILED
+    if not is_set_up():
+        return None  # the welcome page asks where the library is
+    try:
+        library_dir.finish_move()
+    except Exception:  # noqa: BLE001 - the old copy stays; nothing is lost
+        log.exception("Removing the old copy of a moved library failed")
+    try:
+        library_dir.daily_backup()
+    except Exception:  # noqa: BLE001 - no backup today: LibSync still starts
+        log.exception("The daily backup failed")
+    other = library_dir.in_use_by_other()
+    if other:
+        log.warning("The library is open on %s", other)
+        library_dir.in_use_warning = other  # every page asks first (app.py)
+    else:
+        library_dir.claim()
+    return None
 
 
 def _interrupt(_sig: int, _frame: FrameType | None) -> None:
@@ -74,6 +107,9 @@ def main() -> int:
     from music_organizer import logs  # noqa: PLC0415
 
     logs.setup("libsync")
+    stop = _prepare_library()
+    if stop is not None:
+        return stop
     config = uvicorn.Config("music_organizer.app:app", host=HOST, port=PORT, log_config=None, access_log=False,
                             timeout_graceful_shutdown=3)
     _server = _Server(config)

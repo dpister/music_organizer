@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{# First start on this computer: where is the library? (app.welcome_page) #}
+{% block content %}
+<div class="stack welcome">
+  <h2>Welcome to LibSync</h2>
+  <p>Where is your library? It is the folder with one copy of every song. LibSync keeps its database, covers and the
+    library's settings in a hidden <code>.libsync</code> folder inside it, so a library copied or synced from another
+    computer opens here with everything in it.</p>
+  {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
+  <form method="post" action="/welcome" class="stack choice">
+    <label>Library folder
+      <span class="row"><input name="folder" id="welcomefolder" value="{{ folder }}" required size="60">
+        <button type="button" class="pickfolder" hidden onclick="pickFolder('welcomefolder')">Choose…</button></span></label>
+    <p class="muted small">A folder with a LibSync library in it: LibSync opens it. Any other folder (or one that doesn't exist
+      yet): a new, empty library starts there.</p>
+    <div class="row"><button class="primary">Use this folder</button></div>
+  </form>
+  <p class="muted small">This computer: ffmpeg {% if ffmpeg_ok %}found ✓{% else %}NOT found (needed for downloads){% endif %} ·
+    fpcalc {% if fpcalc %}found ✓{% else %}not found (optional, for audio fingerprints){% endif %}.
+    Both can be set later in Settings → This computer.</p>
+</div>
+{% endblock %}

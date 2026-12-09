@@ -113,6 +113,11 @@ class _Api:
         if choice in ("background", "stop"):
             self._launcher.close_choice(choice)
 
+    def pick_folder(self, start: str = "") -> str:
+        """Windows' folder dialog (Settings: Open another library / Move library; the welcome page)."""
+        window = self._launcher.window
+        return window.pick_folder(start) if window is not None else ""
+
 
 class Window:
     """The app window. pywebview owns the main thread: run() blocks until the window is gone."""
@@ -197,6 +202,12 @@ class Window:
 
     def confirm(self, text: str) -> bool:
         return bool(self.w.create_confirmation_dialog("LibSync", text))
+
+    def pick_folder(self, start: str = "") -> str:
+        import webview  # noqa: PLC0415
+        start_dir = start if start and Path(start).is_dir() else str(Path(start).parent) if start else ""
+        chosen = self.w.create_file_dialog(webview.FileDialog.FOLDER, directory=start_dir)
+        return chosen[0] if chosen else ""
 
 
 class Tray:

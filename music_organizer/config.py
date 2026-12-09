@@ -1,44 +1,102 @@
-"""App configuration, stored as JSON in the data directory."""
+r"""Settings and where things live.
+
+- **This computer** (`%LOCALAPPDATA%\LibSync\settings.json`, `local_dir()`): where the library is, programs
+  (ffmpeg, fpcalc), cookies, "Open LibSync in". Plus logs, API usage, temporary downloads, the window's size.
+- **The library** (`<library>\.libsync\`, `get_data_dir()`): the database, covers and the library's settings
+  (file names, audio format, name detection...). It goes wherever the library goes: another computer that
+  opens the folder has everything.
+`Config` is one object for the code; each field says where it is saved (`COMPUTER_FIELDS`).
+"""
 from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
+LEGACY_DATA_DIR = PROJECT_ROOT / "data"  # before 2026-12: everything lived here (moved once: services/library_dir)
 
 AUDIO_FORMATS = ("mp3", "m4a", "opus")
 OPEN_IN = ("window", "tab")
+LIBRARY_DATA = ".libsync"  # the library's own folder inside the library folder
+DEFAULT_LIBRARY = Path.home() / "Music" / "LibSync Library"
 
-# The web server (music_organizer/server.py), started by the launcher (music_organizer/__main__.py).
+# The web server (music_organizer/server.py), started by the launcher (music_organizer/launcher.py).
 HOST, PORT = "127.0.0.1", 8765
 APP_URL = f"http://{HOST}:{PORT}"
 LAUNCHER_ENV = "LIBSYNC_LAUNCHER"  # set by the launcher for its server: Restart is possible
 EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows ends a process with 3 on Ctrl+Break)
+EXIT_DATA_MOVE_FAILED = 76  # the server's exit code when moving the old data/ folder failed (nothing was changed)
 
-
-def get_data_dir() -> Path:
-    """Where the database, covers and config live (override with MUSIC_ORGANIZER_DATA)."""
-    return Path(os.environ.get("MUSIC_ORGANIZER_DATA", PROJECT_ROOT / "data"))
+# Saved on this computer (all other fields are saved in the library).
+COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
+                             "ffmpeg_location", "open_in"})
 
 
 def local_dir() -> Path:
-    """This computer's own files: logs, the date of the last yt-dlp update (override with LIBSYNC_LOCAL)."""
+    """This computer's own files: settings, logs, API usage, temporary downloads (override with LIBSYNC_LOCAL).
+    With MUSIC_ORGANIZER_DATA (a database copy for a trial run) they are in its `local` folder, so a trial never
+    reads this computer's real library folder."""
     if os.environ.get("LIBSYNC_LOCAL"):
         return Path(os.environ["LIBSYNC_LOCAL"])
+    if os.environ.get("MUSIC_ORGANIZER_DATA"):
+        return Path(os.environ["MUSIC_ORGANIZER_DATA"]) / "local"
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     return Path(base) / "LibSync"
+
+
+def local_settings_path() -> Path:
+    return local_dir() / "settings.json"
+
+
+def is_set_up() -> bool:
+    """Has this computer been told where its library is? (No: the welcome page asks.)"""
+    return local_settings_path().exists() or bool(os.environ.get("MUSIC_ORGANIZER_DATA"))
+
+
+def _read(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return {}
+
+
+def library_root() -> Path:
+    return Path(_read(local_settings_path()).get("library_root") or DEFAULT_LIBRARY)
+
+
+def data_dir_of(library: Path) -> Path:
+    return library / LIBRARY_DATA
+
+
+def get_data_dir() -> Path:
+    r"""The library's own folder (<library>\.libsync): database, covers, the library's settings.
+    MUSIC_ORGANIZER_DATA overrides it (tests of old databases)."""
+    if os.environ.get("MUSIC_ORGANIZER_DATA"):
+        return Path(os.environ["MUSIC_ORGANIZER_DATA"])
+    return data_dir_of(library_root())
+
+
+def prepare_data_dir(path: Path) -> None:
+    r"""Create <library>\.libsync: hidden, with .nomedia (Android media scanners skip it)."""
+    new = not path.exists()
+    path.mkdir(parents=True, exist_ok=True)
+    (path / ".nomedia").touch(exist_ok=True)
+    if new and sys.platform == "win32" and path.name == LIBRARY_DATA:
+        import ctypes  # noqa: PLC0415
+        ctypes.windll.kernel32.SetFileAttributesW(str(path), 0x2)  # FILE_ATTRIBUTE_HIDDEN
 
 
 @dataclass
 class Config:
     # Where the one-copy-per-song library lives. Sync this folder to the phone.
-    library_root: str = str(Path.home() / "Music" / "LibSync Library")
+    library_root: str = field(default_factory=lambda: str(DEFAULT_LIBRARY))
     # mp3 = V0 transcode (max compatibility); m4a/opus = keep YouTube's original audio.
     audio_format: str = "mp3"
     # Folder levels separated by "/" ({category} {group} {artist} {series} {variant} {year}). Empty = every file
-    # directly in the library folder. Not on the Settings page: edit data/config.json to change it.
+    # directly in the library folder. Not on the Settings page: edit <library>/.libsync/settings.json.
     folder_template: str = "{category}/{group}"
     # Default file name. Remixes: "{main_artist}" leaves the remixer out (the title says "(Zedd Remix)").
     filename_template: str = "{main_artist} - {title}{variant_suffix}"
@@ -58,7 +116,7 @@ class Config:
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
-    # "common" ("Same as the video title": the name the song videos use, English when tied),
+    # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
     anime_name_language: str = "common"
     name_rules_version: int = 2
@@ -88,24 +146,39 @@ class Config:
         return errors
 
 
-def config_path() -> Path:
-    return get_data_dir() / "config.json"
+def library_settings_path() -> Path:
+    return get_data_dir() / "settings.json"
 
 
 def load_config() -> Config:
-    path = config_path()
-    if not path.exists():
-        return Config()
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    local = _read(local_settings_path())
+    library = _read(library_settings_path())
     known = {f.name for f in fields(Config)}
-    if raw.get("name_rules_version", 1) < 2:  # anime names: "the more common name" replaced the romaji default
+    raw = {**{k: v for k, v in library.items() if k not in COMPUTER_FIELDS},
+           **{k: v for k, v in local.items() if k in COMPUTER_FIELDS}}
+    if library and raw.get("name_rules_version", 1) < 2:  # "the more common name" replaced the romaji default
         if raw.get("anime_name_language", "romaji") == "romaji":
             raw["anime_name_language"] = "common"
         raw["name_rules_version"] = 2
     return Config(**{k: v for k, v in raw.items() if k in known})
 
 
-def save_config(cfg: Config) -> None:
-    path = config_path()
+def split(cfg: Config) -> tuple[dict, dict]:
+    """(this computer's settings, the library's settings)."""
+    data = asdict(cfg)
+    return ({k: v for k, v in data.items() if k in COMPUTER_FIELDS},
+            {k: v for k, v in data.items() if k not in COMPUTER_FIELDS})
+
+
+def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(asdict(cfg), indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)  # never a half-written file
+
+
+def save_config(cfg: Config) -> None:
+    computer, library = split(cfg)
+    write_json(local_settings_path(), computer)  # first: it says where the library is
+    prepare_data_dir(get_data_dir())
+    write_json(library_settings_path(), library)

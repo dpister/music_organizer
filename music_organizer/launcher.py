@@ -28,7 +28,9 @@ from pathlib import Path
 from types import ModuleType
 
 from music_organizer import logs, procs
-from music_organizer.config import APP_URL, EXIT_RESTART, LAUNCHER_ENV, load_config, local_dir
+from music_organizer.config import (
+    APP_URL, EXIT_DATA_MOVE_FAILED, EXIT_RESTART, LAUNCHER_ENV, LEGACY_DATA_DIR, load_config, local_dir,
+)
 
 log = logging.getLogger("launcher")
 
@@ -177,6 +179,11 @@ class Launcher:
             if code == EXIT_RESTART and not self.quitting:
                 log.info("Restarting the server")
                 continue
+            if code == EXIT_DATA_MOVE_FAILED:
+                self.ui.message("LibSync could not move your data into the library folder, so it did not start.\n\n"
+                                f"Nothing was changed: your data is still in {LEGACY_DATA_DIR}.\n\n"
+                                f"Details are in the log:\n{logs.log_dir() / 'libsync.log'}")
+                break
             if code not in (0, CTRL_C_EXIT) and not self.quitting:
                 log.error("The server stopped unexpectedly (exit code %s)", code)
                 if self.ui.ask(f"LibSync stopped unexpectedly (exit code {code}).\n\nStart it again?\n\n"

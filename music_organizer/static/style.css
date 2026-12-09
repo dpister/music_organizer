@@ -469,3 +469,29 @@ table.library .variant.v-original { padding-left: 0; }
 .help .step { font-size: 10px; padding: 0 6px; line-height: 1.5; vertical-align: 1px; }
 .help .emo { font-size: 11px; }
 .filterchips { margin-top: 18px; }
+
+/* Settings: two tabs (This library / This computer), each a column of boxes like the Library's Actions */
+#settabs { margin: 14px 0 4px; }
+.setpanel { gap: 16px; }
+.setpanel > p { margin: 4px 0 0; }
+.setpanel .box { flex: none; gap: 16px; padding: 10px 16px 16px; }
+.setpanel .box legend { padding: 0 6px; margin-left: -6px; }
+.setpanel .muted.small { font-weight: 400; line-height: 1.45; }
+.setpanel label > .muted.small { margin-top: 2px; }
+.setpanel .stack.field { gap: 4px; }
+.setpanel .stack.field > .pathline { margin-top: 2px; }
+.setpanel .stack.field > .muted.small { margin-top: 2px; }
+.stack.tight { gap: 8px; }
+.setpanel .catname { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 10px; font-weight: 400; }
+.setpanel .box p { margin: 0; }
+.pathline { display: flex; gap: 8px; align-items: center; }
+.pathline code { flex: 1; min-width: 0; overflow-wrap: anywhere; padding: 6px 10px; border-radius: 6px; }
+.pathline button { flex: none; }
+.libchange > summary { cursor: pointer; color: var(--muted); }
+.libchange > .stack { margin-top: 12px; }
+/* Welcome page (first start on a computer), "open on another computer" page */
+.welcome { max-width: 640px; }
+.welcome .choice { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }
+/* The server is restarting: the page reloads by itself */
+#app-away { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 60; padding: 6px 14px;
+  border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); font-size: 13px; }

@@ -3,7 +3,7 @@
 - Each provider has published (or, where none is published, conservative) limits: minimum gap between calls,
   calls per minute, calls per day. `acquire()` waits for the per-second/per-minute limits and refuses
   (LimitReached) once the daily budget is used up - the caller then skips that provider.
-- Usage is counted per provider and saved to data/api_usage.json (shown on the Services page).
+- Usage is counted per provider and saved to %LOCALAPPDATA%/LibSync/api_usage.json (shown on the Services page).
 - Retries on 429/503 ("too many requests"), and a circuit breaker: a provider that fails is skipped for 5 minutes
   instead of slowing down every song.
 - The last known state of each provider (answered / failed, and when) is remembered from the calls the app
@@ -109,8 +109,8 @@ def _limit(provider: str) -> Limit:
 
 
 def _usage_file():
-    from music_organizer.config import get_data_dir  # noqa: PLC0415
-    return get_data_dir() / "api_usage.json"
+    from music_organizer.config import local_dir  # noqa: PLC0415
+    return local_dir() / "api_usage.json"  # per computer: the limits count per computer / IP
 
 
 def _load_usage() -> None:

@@ -1,0 +1,374 @@
+"""Step 5: the data lives in the library (<library>/.libsync), this computer's settings in LIBSYNC_LOCAL."""
+import json
+import os
+import sqlite3
+import time
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from music_organizer import config, server
+from music_organizer.config import Config, load_config, local_settings_path, save_config
+from music_organizer.db import session as db_session
+from music_organizer.services import jobs, library_dir
+
+
+def make_db(path: Path, songs: int) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    con = sqlite3.connect(path)
+    con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR)")
+    con.executemany("INSERT INTO track (title) VALUES (?)", [(f"Song {i}",) for i in range(songs)])
+    con.commit()
+    con.close()
+
+
+def songs_in(path: Path) -> int:
+    with sqlite3.connect(path) as con:
+        n = con.execute("SELECT COUNT(*) FROM track").fetchone()[0]
+    con.close()
+    return n
+
+
+# ---- settings in two places ----
+
+def test_settings_are_split_between_this_computer_and_the_library(tmp_path):
+    lib = tmp_path / "Lib"
+    save_config(Config(library_root=str(lib), ffmpeg_location="C:/ffmpeg", audio_format="opus", noise_words=["x"]))
+    computer = json.loads(local_settings_path().read_text(encoding="utf-8"))
+    library = json.loads((lib / ".libsync" / "settings.json").read_text(encoding="utf-8"))
+    assert computer["library_root"] == str(lib) and computer["ffmpeg_location"] == "C:/ffmpeg"
+    assert "audio_format" not in computer and "library_root" not in library and "ffmpeg_location" not in library
+    assert library["audio_format"] == "opus" and library["noise_words"] == ["x"]
+    assert (lib / ".libsync" / ".nomedia").exists()
+    c = load_config()
+    assert (c.library_root, c.ffmpeg_location, c.audio_format, c.noise_words) == (str(lib), "C:/ffmpeg", "opus", ["x"])
+
+
+def test_another_computer_opening_the_library_gets_its_settings_but_keeps_its_own_paths(tmp_path, monkeypatch):
+    lib = tmp_path / "Lib"
+    save_config(Config(library_root=str(lib), ffmpeg_location="C:/here", audio_format="opus"))
+    monkeypatch.setenv("LIBSYNC_LOCAL", str(tmp_path / "other-computer"))
+    library_dir.set_library_root(lib)
+    c = load_config()
+    assert (c.audio_format, c.ffmpeg_location) == ("opus", "")
+
+
+def test_a_trial_run_on_a_data_copy_never_uses_this_computers_library(tmp_path, monkeypatch):
+    monkeypatch.delenv("LIBSYNC_LOCAL")
+    monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path / "copy"))
+    assert config.local_dir() == tmp_path / "copy" / "local"
+
+
+def test_without_settings_this_computer_is_not_set_up(tmp_path):
+    assert not config.is_set_up()
+    assert load_config().library_root == str(config.DEFAULT_LIBRARY)
+    library_dir.set_library_root(tmp_path / "Lib")
+    assert config.is_set_up() and config.get_data_dir() == tmp_path / "Lib" / ".libsync"
+
+
+# ---- the old data/ folder ----
+
+@pytest.fixture
+def legacy(tmp_path):
+    data = tmp_path / "repo" / "data"
+    lib = tmp_path / "Music" / "Lib"
+    data.mkdir(parents=True)
+    (data / "config.json").write_text(json.dumps({
+        "library_root": str(lib), "audio_format": "m4a", "ffmpeg_location": "C:/ff", "noise_words": ["AMV"],
+        "name_rules_version": 2, "removed_setting": 1}), encoding="utf-8")
+    make_db(data / "library.db", 25)
+    (data / "covers").mkdir()
+    (data / "covers" / "1.jpg").write_bytes(b"jpg")
+    (data / "api_usage.json").write_text('{"calls": {}}', encoding="utf-8")
+    return data, lib
+
+
+def test_old_data_moves_into_the_library_once(legacy):
+    data, lib = legacy
+    assert library_dir.migrate_legacy(data)
+    target = lib / ".libsync"
+    assert songs_in(target / "library.db") == 25
+    assert (target / "covers" / "1.jpg").read_bytes() == b"jpg"
+    c = load_config()
+    assert (c.library_root, c.audio_format, c.ffmpeg_location, c.noise_words) == (str(lib), "m4a", "C:/ff", ["AMV"])
+    assert (config.local_dir() / "api_usage.json").exists()
+    assert not data.exists() and (data.parent / "data.moved" / "library.db").exists()  # renamed, not deleted
+    notes = library_dir.take_notices()
+    assert notes[0]["label"] == "Your data moved into the library" and "data.moved" in notes[0]["message"]
+    assert library_dir.take_notices() == []
+    assert not library_dir.migrate_legacy(data.parent / "data.moved")  # set up now: never again
+
+
+def test_old_data_is_not_moved_over_an_existing_library(legacy):
+    data, lib = legacy
+    make_db(lib / ".libsync" / "library.db", 3)
+    with pytest.raises(library_dir.MoveError, match="already has a library database"):
+        library_dir.migrate_legacy(data)
+    assert (data / "library.db").exists() and not local_settings_path().exists()
+    assert songs_in(lib / ".libsync" / "library.db") == 3
+
+
+def test_a_failed_move_changes_nothing(legacy, monkeypatch):
+    data, lib = legacy
+
+    def broken(src, dst):
+        dst.write_bytes(b"half")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(library_dir, "copy_db", broken)
+    with pytest.raises(library_dir.MoveError, match="disk full.*Nothing was changed"):
+        library_dir.migrate_legacy(data)
+    assert not (lib / ".libsync").exists() and not local_settings_path().exists()
+    assert songs_in(data / "library.db") == 25 and (data / "config.json").exists()
+
+
+def test_without_old_data_nothing_happens(tmp_path):
+    assert not library_dir.migrate_legacy(tmp_path / "nothing")
+    assert not local_settings_path().exists()
+
+
+def test_the_server_does_not_start_when_the_move_fails(monkeypatch):
+    def fail(legacy=None):
+        raise library_dir.MoveError("no")
+
+    monkeypatch.setattr(library_dir, "migrate_legacy", fail)
+    assert server._prepare_library() == config.EXIT_DATA_MOVE_FAILED
+
+
+# ---- backups ----
+
+def test_one_backup_a_day_and_the_last_seven_kept(env):
+    data = config.get_data_dir()
+    make_db(data / "library.db", 4)
+    backups = data / "backups"
+    backups.mkdir()
+    for day in range(1, 9):
+        (backups / f"library-2026-01-0{day}.db").write_bytes(b"old")
+    (backups / "my own copy.db").write_bytes(b"mine")
+    made = library_dir.daily_backup()
+    assert made is not None and songs_in(made) == 4
+    assert library_dir.daily_backup() is None  # once a day
+    ours = sorted(p.name for p in backups.glob("library-*.db"))
+    assert len(ours) == 7 and ours[-1] == made.name and "library-2026-01-01.db" not in ours
+    assert (backups / "my own copy.db").exists()
+
+
+# ---- in use on another computer ----
+
+def test_in_use_on_another_computer(env, monkeypatch):
+    path = config.get_data_dir() / "in-use.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setenv("COMPUTERNAME", "HERE")
+    assert library_dir.in_use_by_other() is None
+    path.write_text(json.dumps({"computer": "LAPTOP", "last_seen": time.time() - 30}), encoding="utf-8")
+    assert library_dir.in_use_by_other() == "LAPTOP"
+    path.write_text(json.dumps({"computer": "LAPTOP", "last_seen": time.time() - 600}), encoding="utf-8")
+    assert library_dir.in_use_by_other() is None  # gone quiet: crashed or asleep
+    library_dir.claim()
+    try:
+        info = json.loads(path.read_text(encoding="utf-8"))
+        assert info["computer"] == "HERE" and info["pid"] == os.getpid()
+        assert library_dir.in_use_by_other() is None  # ours
+    finally:
+        library_dir.release()
+    assert not path.exists()
+
+
+def test_the_server_asks_when_another_computer_has_it_open(env, monkeypatch):
+    path = config.get_data_dir() / "in-use.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"computer": "LAPTOP", "last_seen": time.time()}), encoding="utf-8")
+    monkeypatch.setattr(library_dir, "daily_backup", lambda: None)
+    assert server._prepare_library() is None
+    assert library_dir.in_use_warning == "LAPTOP"
+
+
+# ---- moving the library ----
+
+@pytest.fixture
+def library(env, session):
+    lib = env.library_path
+    (lib / "Anime").mkdir(parents=True)
+    (lib / "Anime" / "a.mp3").write_bytes(b"a" * 1000)
+    (lib / "b.mp3").write_bytes(b"b" * 500)
+    (lib / "Mix.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
+    (lib / "desktop.ini").write_text("[.ShellClassInfo]\n", encoding="utf-8")
+    (lib / ".libsync" / "covers").mkdir(parents=True, exist_ok=True)
+    (lib / ".libsync" / "covers" / "1.jpg").write_bytes(b"jpg")
+    return lib
+
+
+def test_moving_the_library_copies_everything_then_removes_the_old_copy(library, tmp_path):
+    new = tmp_path / "Elsewhere" / "Lib"
+    steps = []
+    n = library_dir.copy_library(library, new, config.get_data_dir() / "library.db", lambda *a: steps.append(a))
+    assert n == 3 and steps
+    assert (new / "Anime" / "a.mp3").read_bytes() == b"a" * 1000 and (new / "Mix.m3u8").exists()
+    assert (new / ".libsync" / "covers" / "1.jpg").exists() and (new / ".libsync" / "library.db").exists()
+    assert (library / "b.mp3").exists()  # the old copy stays until the restart
+    assert load_config().library_root == str(new)
+    db_session.reset_engine()  # the restart
+    library_dir.finish_move()
+    assert library.exists() and [p.name for p in library.iterdir()] == ["desktop.ini"]  # the folder's own file
+    assert not (new / "desktop.ini").exists()
+    notes = library_dir.take_notices()
+    assert notes[0]["label"] == "The library moved" and "emptied" in notes[0]["message"]
+
+
+def test_a_file_that_differs_is_kept_after_a_move(library, tmp_path):
+    new = tmp_path / "New"
+    library_dir.copy_library(library, new, config.get_data_dir() / "library.db", lambda *a: None)
+    (library / "b.mp3").write_bytes(b"changed afterwards")
+    db_session.reset_engine()
+    library_dir.finish_move()
+    assert (library / "b.mp3").exists() and not (library / "Anime").exists() and not (library / ".libsync").exists()
+    assert "1 files" in library_dir.take_notices()[0]["message"]
+
+
+def test_a_stopped_move_removes_what_was_copied(library, tmp_path):
+    new = tmp_path / "New"
+
+    def progress(done, total, what):
+        if done == 2:
+            raise jobs.JobCancelled
+
+    with pytest.raises(jobs.JobCancelled):
+        library_dir.copy_library(library, new, config.get_data_dir() / "library.db", progress)
+    assert not new.exists()
+    assert load_config().library_root == str(library)
+    assert not (config.local_dir() / "library-move.json").exists()
+
+
+def test_where_the_library_can_move(library, tmp_path):
+    check = library_dir.check_new_place
+    assert check(library, tmp_path / "New") == ""
+    assert "already" in check(library, library)
+    assert "inside" in check(library, library / "sub")
+    (tmp_path / "Full").mkdir()
+    (tmp_path / "Full" / "x.txt").write_text("x")
+    assert "empty folder" in check(library, tmp_path / "Full")
+    assert "full path" in check(library, Path("relative/dir"))
+
+
+# ---- the app ----
+
+@pytest.fixture
+def exits(monkeypatch):
+    calls = []
+    monkeypatch.setattr(server, "request_exit", lambda code=0: calls.append(code) or True)
+    return calls
+
+
+def test_first_start_asks_where_the_library_is(tmp_path):
+    from music_organizer.app import app
+    db_session.reset_engine()
+    with TestClient(app) as client:
+        r = client.get("/", follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/welcome"
+        assert client.get("/jobs").text == ""
+        page = client.get("/welcome").text
+        assert "Where is your library?" in page and str(config.DEFAULT_LIBRARY) in page
+        assert client.get("/app/health").json()["app"] == "LibSync"
+        assert not config.DEFAULT_LIBRARY.exists()  # nothing created before you chose
+        bad = client.post("/welcome", data={"folder": "relative"}, follow_redirects=False)
+        assert "full+path" in bad.headers["location"]
+        lib = tmp_path / "Chosen"
+        r = client.post("/welcome", data={"folder": str(lib)}, follow_redirects=False)
+        assert r.headers["location"] == "/"
+        assert config.is_set_up() and load_config().library_root == str(lib)
+        assert client.get("/").status_code == 200
+    assert (lib / ".libsync" / "library.db").exists()
+    jobs.wait_idle()
+    db_session.reset_engine()
+
+
+def test_welcome_restarts_under_the_launcher(tmp_path, monkeypatch, exits):
+    from music_organizer.app import app
+    monkeypatch.setenv(config.LAUNCHER_ENV, "1")
+    db_session.reset_engine()
+    with TestClient(app) as client:
+        html = client.post("/welcome", data={"folder": str(tmp_path / "Chosen")}).text
+    assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
+
+
+def test_open_on_another_computer_asks_first(env, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setattr(library_dir, "in_use_warning", "LAPTOP")
+    db_session.reset_engine()
+    with TestClient(app) as client:
+        r = client.get("/settings", follow_redirects=False)
+        assert r.headers["location"] == "/in-use"
+        page = client.get("/in-use").text
+        assert "The library is open on LAPTOP" in page and "Open it here anyway" in page
+        assert db_session._engine is None  # the database wasn't touched
+        r = client.post("/in-use/open-anyway", follow_redirects=False)
+        assert r.headers["location"] == "/" and library_dir.in_use_warning is None
+        assert client.get("/").status_code == 200
+    library_dir.release()
+
+
+def test_open_another_library(env, session, tmp_path, exits, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setenv(config.LAUNCHER_ENV, "1")
+    other = tmp_path / "Other"
+    make_db(other / ".libsync" / "library.db", 2)
+    with TestClient(app) as client:
+        r = client.post("/library/open", data={"folder": str(env.library_path)}, follow_redirects=False)
+        assert "open+now" in r.headers["location"] and exits == []
+        html = client.post("/library/open", data={"folder": str(other)}).text
+        assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
+    assert load_config().library_root == str(other)
+
+
+def test_move_library_from_settings(env, library, tmp_path, exits):
+    from music_organizer.app import app
+    with TestClient(app) as client:
+        full = tmp_path / "Full"
+        full.mkdir()
+        (full / "x").write_text("x")
+        r = client.post("/library/move", data={"folder": str(full)}, follow_redirects=False)
+        assert "empty+folder" in r.headers["location"]
+        assert "Choose an empty folder" in client.get(r.headers["location"]).text
+        new = tmp_path / "Moved"
+        r = client.post("/library/move", data={"folder": str(new)}, follow_redirects=False)
+        assert r.headers["location"] == "/settings"
+        jobs.wait_idle(10)
+        assert "Copied 3 files" in client.get("/jobs").text
+    assert exits == [config.EXIT_RESTART] and load_config().library_root == str(new)
+    assert (new / "Anime" / "a.mp3").exists() and (new / ".libsync" / "library.db").exists()
+    # the restart: the copied database still has the move job as running; it ends as done, not "Interrupted"
+    db_session.reset_engine()
+    library_dir.finish_move()
+    with TestClient(app) as client:
+        jobs.wait_idle()
+        html = client.get("/jobs").text
+    assert "Interrupted" not in html and "Your library now lives in" in html and "The library moved" not in html
+
+
+def test_settings_page_has_the_library_and_this_computer(env):
+    from music_organizer.app import app
+    with TestClient(app) as client:
+        page = client.get("/settings").text
+        library_tab = page[page.index('data-panel="library"'):page.index('data-panel="computer"')]
+        computer_tab = page[page.index('data-panel="computer"'):]
+        assert "Playlist subfolder" in library_tab and "ffmpeg folder" in computer_tab
+        assert 'data-panel="computer" hidden' in page and 'data-panel="library" hidden' not in page
+        page = client.get("/settings?tab=computer").text
+        assert 'data-panel="library" hidden' in page and 'data-panel="computer" hidden' not in page
+        assert "📂 Open another library" in page and "🚚 Move library here" in page
+        assert str(config.get_data_dir()) in page
+        r = client.post("/settings", data={"library_root": "C:/elsewhere", "audio_format": "opus"})
+        assert r.json()["ok"]
+    c = load_config()
+    assert c.library_root == env.library_root and c.audio_format == "opus"  # the folder changes only by Open / Move
+
+
+def test_notices_show_in_the_jobs_panel_at_start(env):
+    from music_organizer.app import app
+    library_dir.notice("Your data moved into the library", "It is in X now.")
+    with TestClient(app) as client:
+        jobs.wait_idle()
+        html = client.get("/jobs").text
+    assert "Your data moved into the library" in html and "It is in X now." in html

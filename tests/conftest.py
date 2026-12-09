@@ -17,11 +17,23 @@ def make_mp3(path: Path, frames: int = 40) -> Path:
     return path
 
 
+@pytest.fixture(autouse=True)
+def _local_dir(tmp_path, monkeypatch):
+    """This computer's folder (%LOCALAPPDATA%/LibSync) is a temp folder in every test."""
+    monkeypatch.setenv("LIBSYNC_LOCAL", str(tmp_path / "local"))
+    monkeypatch.delenv("MUSIC_ORGANIZER_DATA", raising=False)
+    # without settings the library would be the real Music\LibSync Library: a temp folder instead
+    from music_organizer import config
+    from music_organizer.services import library_dir
+    monkeypatch.setattr(config, "DEFAULT_LIBRARY", tmp_path / "DefaultLibrary")
+    monkeypatch.setattr(library_dir, "DEFAULT_LIBRARY", tmp_path / "DefaultLibrary")
+    monkeypatch.setattr(library_dir, "LEGACY_DATA_DIR", tmp_path / "no-legacy-data")
+    monkeypatch.setattr(library_dir, "in_use_warning", None)
+
+
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    data = tmp_path / "data"
-    lib = tmp_path / "Library"
-    monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(data))
+    lib = tmp_path / "Library"  # its data: Library/.libsync, as in the app
     db_session.reset_engine()
     # tests never hit the network
     cfg = Config(library_root=str(lib), anime_lookup=False, music_db_lookup=False, use_descriptions=False)

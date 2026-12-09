@@ -107,6 +107,29 @@
       dialog.showModal();
       return true;
     };
+    // "Choose…" next to a folder field: Windows' folder dialog, only in the app window (a browser tab can't
+    // give a page a folder's path: the path is typed in there).
+    async function pickFolder(id) {
+      const input = document.getElementById(id);
+      const path = await window.pywebview.api.pick_folder(input.value || '');
+      if (path) input.value = path;
+    }
+    const showPickers = () => document.querySelectorAll('.pickfolder').forEach(b => b.hidden = false);
+    if (window.pywebview && window.pywebview.api) showPickers();
+    window.addEventListener('pywebviewready', showPickers);
+    // The server went away (a restart: Open another library, Move library, an update): wait for it, then reload.
+    document.body.addEventListener('htmx:sendError', e => {
+      if (!e.target.closest || !e.target.closest('.jobs') || document.getElementById('app-away')) return;
+      const note = document.createElement('div');
+      note.id = 'app-away';
+      note.textContent = 'LibSync is restarting…';
+      document.body.append(note);
+      const poll = async () => {
+        try { if ((await fetch('/app/health', {cache: 'no-store'})).ok) { location.reload(); return; } } catch (err) { /* not yet */ }
+        setTimeout(poll, 1000);
+      };
+      setTimeout(poll, 1000);
+    });
   </script>
 </body>
 </html>

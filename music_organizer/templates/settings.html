@@ -2,66 +2,131 @@
 {% block content %}
 <div class="pagehead narrow">
   <h2>Settings</h2>
-  <span id="save-state" class="small muted" role="status">Changes are saved when you leave a field</span>
+  <span id="save-state" class="small muted" role="status"></span>
 </div>
-<form id="settings" method="post" action="/settings" class="stack narrow">
-  <h3>Library and file names</h3>
-  <label>Library folder <span class="muted small">(contains one copy of every song; sync this folder to your phone)</span>
-    <input name="library_root" value="{{ c.library_root }}"></label>
-  <label>Playlist subfolder <span class="muted small">(contains the .m3u8 playlist files; point your player's playlist import or folder scan at it)</span>
-    <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)"></label>
-  <label>Audio format
-    <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
-    <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted (V0), plays everywhere. Musicolet, Poweramp, MusicBee and foobar play all three.</span></label>
-  <label>File name <input name="filename_template" value="{{ c.filename_template }}">
-    <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
-      {category} {year} {variant_suffix} (" (Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
-      Empty brackets and dashes are removed, e.g. <code>{main_artist} - {title} ({series} {theme})</code>.</span></label>
-  <div class="stack">
-    <strong>File name per category <span class="muted small">(empty = the one above)</span></strong>
-    {% for cat in c.categories if cat != 'Music' %}{# Music is everything else: it uses the file name above #}
-    <label class="inline">{{ cat }} <input name="filename_template__{{ cat }}" value="{{ c.filename_templates.get(cat, '') }}" size="50"
-      placeholder="{{ c.filename_template }}"></label>
-    {% endfor %}
-  </div>
+<div class="tabs narrow" id="settabs">
+  <a class="tab {% if tab == 'library' %}on{% endif %}" href="?tab=library" data-tab="library">This library</a>
+  <a class="tab {% if tab == 'computer' %}on{% endif %}" href="?tab=computer" data-tab="computer">This computer</a>
+</div>
+{# the Open / Move buttons have their own form: a form can't be inside the settings form #}
+<form id="libchange" method="post"></form>
+<form id="settings" method="post" action="/settings" class="narrow">
+<div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
+  <p class="muted small">Saved in the library, so they are the same on every computer that opens it.</p>
+  <fieldset class="box">
+    <legend>Library folder</legend>
+    <div class="pathline"><code>{{ c.library_root }}</code>
+      <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "library"}' hx-swap="none">Show in Explorer</button></div>
+    <p class="muted small">One copy of every song: sync this folder to your phone. Its hidden <code>.libsync</code> folder
+      holds the database, covers, backups and these settings. Leave it out in your phone's sync tool (it doesn't need it),
+      but keep it when you copy the library to another computer: LibSync there opens it with everything.</p>
+    {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
+    <details class="libchange"{% if problem %} open{% endif %}>
+      <summary>Open another library, or move this one…</summary>
+      <div class="stack">
+        <label>Folder
+          <span class="row"><input name="folder" form="libchange" id="libfolder" required size="60" placeholder="e.g. D:\Music\LibSync">
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose…</button></span></label>
+        <div class="row">
+          <button form="libchange" formaction="/library/open" data-confirm="Open this library?" data-confirm-ok="Open"
+            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library (.libsync) opens with everything in it; any other folder starts a new, empty library. This library stays as it is.">{{ L.library_open }}</button>
+          <button form="libchange" formaction="/library/move" data-confirm="Move the library?" data-confirm-ok="Move"
+            data-confirm-text="Everything in {{ c.library_root }} is copied to that folder (it must be empty). Then LibSync restarts there and removes the old copy."
+            data-confirm-note="Don't change songs while it copies: the progress is in the jobs panel.">{{ L.library_move }}</button>
+        </div>
+      </div>
+    </details>
+  </fieldset>
 
-  <h3>Name detection</h3>
-  <div class="stack">
-    <strong>Words to remove from titles</strong>
-    {% include "_noise_words.html" %}
-  </div>
-  <label>Anime names in
-    <select name="anime_name_language">
-      <option value="common" {% if c.anime_name_language == 'common' %}selected{% endif %}>Same as the video title</option>
-      <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Romaji (Shingeki no Kyojin)</option>
-      <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
-      <option value="native" {% if c.anime_name_language == 'native' %}selected{% endif %}>Original Japanese (進撃の巨人)</option>
-    </select></label>
+  <fieldset class="box">
+    <legend>Files</legend>
+    <label>Playlist subfolder
+      <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)">
+      <span class="muted small">Contains the .m3u8 playlist files; point your player's playlist import or folder scan at it.</span></label>
+    <label>Audio format
+      <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
+      <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted (V0), plays everywhere. Musicolet, Poweramp, MusicBee and foobar play all three.</span></label>
+    <label>File name <input name="filename_template" value="{{ c.filename_template }}">
+      <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
+        {category} {year} {variant_suffix} (" (Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
+        Empty brackets and dashes are removed, e.g. <code>{main_artist} - {title} ({series} {theme})</code>.</span></label>
+    <div class="stack tight">
+      <strong>File name per category</strong>
+      {% for cat in c.categories if cat != 'Music' %}{# Music is everything else: it uses the file name above #}
+      <label class="catname"><span>{{ cat }}</span> <input name="filename_template__{{ cat }}" value="{{ c.filename_templates.get(cat, '') }}"
+        placeholder="{{ c.filename_template }}"></label>
+      {% endfor %}
+      <span class="muted small">Empty = the file name above.</span>
+    </div>
+  </fieldset>
 
-  <h3>Audio fingerprinting</h3>
-  <label>AcoustID API key <span class="muted small">(free: <a href="https://acoustid.org/new-application" target="_blank" rel="noopener">acoustid.org/new-application</a>)</span>
-    <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off"></label>
-  <label>fpcalc (Chromaprint) <span class="muted small">{% if fpcalc %}(found ✓ {{ fpcalc }}){% else %}(NOT found: download it from
-    <a href="https://acoustid.org/chromaprint" target="_blank" rel="noopener">acoustid.org/chromaprint</a> and enter its folder){% endif %}</span>
-    <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH)"></label>
+  <fieldset class="box">
+    <legend>Name detection</legend>
+    <div class="stack tight">
+      <strong>Words to remove from titles</strong>
+      {% include "_noise_words.html" %}
+    </div>
+    <label>Anime names in
+      <select name="anime_name_language">
+        <option value="common" {% if c.anime_name_language == 'common' %}selected{% endif %}>Same language as the video title</option>
+        <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Romaji (Shingeki no Kyojin)</option>
+        <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
+        <option value="native" {% if c.anime_name_language == 'native' %}selected{% endif %}>Original Japanese (進撃の巨人)</option>
+      </select></label>
+    <label>AcoustID API key
+      <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off">
+      <span class="muted small">For audio fingerprints; free at <a href="https://acoustid.org/new-application" target="_blank" rel="noopener">acoustid.org/new-application</a>.</span></label>
+  </fieldset>
+</div>
 
-  <h3>Downloads</h3>
-  <label>Cookies file <span class="muted small">(cookies.txt from your browser; used for importing and downloading. Takes priority over the option below)</span>
-    <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt"></label>
-  <label>Cookies from browser <span class="muted small">(alternative: firefox, chrome, edge…)</span>
-    <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}"></label>
-  <label>ffmpeg folder <span class="muted small">{% if ffmpeg_ok %}(ffmpeg found ✓){% else %}(ffmpeg NOT found){% endif %}</span>
-    <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)"></label>
+<div class="stack setpanel" data-panel="computer" {% if tab != 'computer' %}hidden{% endif %}>
+  <p class="muted small">Saved on this computer only: programs and paths differ per computer.</p>
+  <fieldset class="box">
+    <legend>Programs</legend>
+    <label>fpcalc (Chromaprint, for audio fingerprints)
+      <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH)">
+      <span class="muted small">{% if fpcalc %}Found ✓ {{ fpcalc }}{% else %}NOT found: download it from
+        <a href="https://acoustid.org/chromaprint" target="_blank" rel="noopener">acoustid.org/chromaprint</a> and enter its folder.{% endif %}</span></label>
+    <label>ffmpeg folder
+      <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)">
+      <span class="muted small">{% if ffmpeg_ok %}ffmpeg found ✓{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
+  </fieldset>
 
-  <h3>App</h3>
-  <label>Open LibSync in
-    <select name="open_in">
-      <option value="window" {% if c.open_in == 'window' %}selected{% endif %}>Its own window</option>
-      <option value="tab" {% if c.open_in == 'tab' %}selected{% endif %}>A tab in my browser</option>
-    </select>
-    <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
-      job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
-      LibSync then runs until ⏻ Quit, and its icon by the clock stays visible.</span></label>
+  <fieldset class="box">
+    <legend>YouTube cookies</legend>
+    <label>Cookies file
+      <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt">
+      <span class="muted small">cookies.txt from your browser; used for importing and downloading. Takes priority over the option below.</span></label>
+    <label>Cookies from browser
+      <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
+      <span class="muted small">The alternative: firefox, chrome, edge…</span></label>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>App</legend>
+    <label>Open LibSync in
+      <select name="open_in">
+        <option value="window" {% if c.open_in == 'window' %}selected{% endif %}>Its own window</option>
+        <option value="tab" {% if c.open_in == 'tab' %}selected{% endif %}>A tab in my browser</option>
+      </select>
+      <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
+        job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
+        LibSync then runs until ⏻ Quit, and its icon by the clock stays visible.</span></label>
+  </fieldset>
+
+  <fieldset class="box folders">
+    <legend>Folders</legend>
+    <div class="stack field"><strong>The library's data</strong>
+      <div class="pathline"><code>{{ data_dir }}</code>
+        <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "data"}' hx-swap="none">Open</button></div>
+      <span class="muted small">Database, covers, backups: inside the library.</span></div>
+    <div class="stack field"><strong>This computer's files</strong>
+      <div class="pathline"><code>{{ computer_dir }}</code>
+        <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "computer"}' hx-swap="none">Open</button>
+        <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "logs"}' hx-swap="none">Logs</button></div>
+      <span class="muted small">These settings, logs, unfinished downloads.</span></div>
+  </fieldset>
+</div>
 </form>
 <script>
   // Every setting is saved when its field changes (leaving a text field, or Enter): there is no Save button.
@@ -79,9 +144,16 @@
       show(`Saved ✓ ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found');
     }
     const queue = () => { running = running.then(save); };  // one after the other, in the order you changed things
-    form.addEventListener('change', queue);
+    form.addEventListener('change', e => { if (e.target.form === form) queue(); });  // not the library folder field
     form.addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
   })();
+  // The two tabs switch without a reload (a field you just left is still being saved); the address keeps the tab.
+  document.querySelectorAll('#settabs .tab').forEach(tab => tab.addEventListener('click', e => {
+    e.preventDefault();
+    document.querySelectorAll('#settabs .tab').forEach(t => t.classList.toggle('on', t === tab));
+    document.querySelectorAll('.setpanel').forEach(p => { p.hidden = p.dataset.panel !== tab.dataset.tab; });
+    history.replaceState(null, '', '?tab=' + tab.dataset.tab);
+  }));
   // Words to remove from titles: saved at once, the rest of the form is left as you typed it.
   async function noiseWord(action, word) {
     if (!word.trim()) return;

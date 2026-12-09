@@ -7,7 +7,7 @@ from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 from sqlmodel import Session, SQLModel, create_engine
 
-from music_organizer.config import get_data_dir
+from music_organizer.config import get_data_dir, prepare_data_dir
 from music_organizer.db import models  # noqa: F401  (register tables)
 
 _engine: Engine | None = None
@@ -28,7 +28,7 @@ def _create_engine() -> Engine:
     global _engine
     if _engine is None:
         data = get_data_dir()
-        data.mkdir(parents=True, exist_ok=True)
+        prepare_data_dir(data)
         engine = create_engine(
             f"sqlite:///{(data / 'library.db').as_posix()}",
             connect_args={"check_same_thread": False, "timeout": 30},

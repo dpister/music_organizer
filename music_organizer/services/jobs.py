@@ -298,6 +298,19 @@ def mark_interrupted_jobs() -> None:
         s.commit()
 
 
+def finish_job(job_id: int, message: str) -> bool:
+    """End a job that was still running when the database was copied (🚚 Move library): it finished after all."""
+    with Session(get_engine()) as s:
+        job = s.get(Job, job_id)
+        if job is None:
+            return False
+        job.status, job.message, job.progress = "done", message, job.total
+        job.finished_at = utcnow()
+        s.add(job)
+        s.commit()
+    return True
+
+
 @contextmanager
 def track_scope(kind: str, track_id: int, ctx: JobContext):
     """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done."""

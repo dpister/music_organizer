@@ -15,7 +15,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   (`find_song`): "which anime is this song from?" after a database check (`services/anime_info.py`).
 - **Every online call goes through `metadata/http.py`** (`get_json`/`get_bytes`, or `http.acquire(provider)` before
   yt-dlp calls). Each provider has a `Limit` in `LIMITS` (min gap, per minute, per day; the published limit or a
-  conservative one); calls are counted (data/api_usage.json, Services page) and the daily budget is enforced
+  conservative one); calls are counted (`%LOCALAPPDATA%\LibSync\api_usage.json`, Services page) and the daily budget is enforced
   (`LimitReached` → skip the provider). Never call a service directly, and add a `Limit` for any new provider.
   Details: [docs/apis.md](docs/apis.md).
   Retries on 429/503; a failing provider is skipped for 5 min. The User-Agent names the project repo, never the
@@ -86,12 +86,18 @@ run), not in the rules.
 
 ## Layout
 `launcher.py` + `desktop.py` launcher (window, tray) · `server.py` web server · `procs.py` subprocesses · `logs.py` · `app.py` routes ·
-`config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·
+`config.py` settings · `services/library_dir.py` (data move, backups, in-use marker, open/move library) · `importers/` · `sources/` (yt-dlp, download) ·
 `metadata/` (title parser, artists, romaji, anime + music databases, tagger, covers) · `services/` (edits, library,
 naming, matching, anime_info, aliases, jobs, search: the search boxes, which also find other spellings and typos) · `export/` · `templates/` · `docs/` (naming + matching rules)
 
 ## Conventions
-- User data lives in `data/` (git-ignored). Tests use a temp data dir and never hit the network
+- Data: the library's (database, covers, `settings.json`, `backups/`, `in-use.json`) in `<library>\.libsync`
+  (`config.get_data_dir()`); this computer's (`settings.json` with `library_root` and the `config.COMPUTER_FIELDS`,
+  usage, logs, staging, window size) in `%LOCALAPPDATA%\LibSync` (`config.local_dir()`). `load_config` /
+  `save_config` merge and split the two `settings.json`. No library chosen yet (`config.is_set_up()`): every page
+  leads to the welcome page and the database isn't opened. The repo's old `data/` is moved once at server start
+  (`library_dir.migrate_legacy`, renamed to `data.moved`). A trial run on a database copy (`MUSIC_ORGANIZER_DATA`) keeps its computer
+  settings in that folder's `local` (never the real library folder). Tests use a temp library and `LIBSYNC_LOCAL` and never hit the network
   (`anime_lookup=False`, `music_db_lookup=False`; providers are monkeypatched).
   The `env` fixture waits for the job worker (`jobs.wait_idle`) before it leaves a test's database: a job
   must never run in the next test.

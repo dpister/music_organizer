@@ -75,7 +75,7 @@ publishes nothing, the limit is a conservative one of ours.
 ## Status (the Services page)
 - The last known state of each service is remembered from the calls the app makes anyway: it answered (a 404 or
   400 is an answer too), or it failed, with the reason ("HTTP 503", "no answer (timeout)", "no connection") and
-  the time. It is kept in `data/api_usage.json`, so it survives a restart. A service the app hasn't called since
+  the time. It is kept in `%LOCALAPPDATA%\LibSync\api_usage.json` (per computer), so it survives a restart. A service the app hasn't called since
   this was first tracked is "Unknown".
 - **Check now** (`http.check_all`) asks every service one small question (`SERVICES[...].probe`: an info or
   status endpoint, or a minimal search), all at the same time. A 429 or 503 is asked again twice after a short
@@ -88,7 +88,7 @@ publishes nothing, the limit is a conservative one of ours.
   names. If only AnisongDB can't be reached, the anime found by an earlier check stays.
 
 ## Counting
-- Every call is counted per service: today and all time, in `data/api_usage.json`.
+- Every call is counted per service: today and all time, in `%LOCALAPPDATA%\LibSync\api_usage.json` (per computer).
 - The **Services** page shows, per service, today's calls as a bar against the budget and the last known state;
   below it, the table with the last minute against the per-minute limit and the all-time count.
 - The daily counts start again at midnight (local date), also while the app keeps running.

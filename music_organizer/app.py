@@ -20,7 +20,9 @@ from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
 from music_organizer import procs, server
-from music_organizer.config import AUDIO_FORMATS, EXIT_RESTART, Config, get_data_dir, load_config, save_config
+from music_organizer.config import (
+    AUDIO_FORMATS, EXIT_RESTART, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
+)
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
 from music_organizer.db.session import get_engine, get_session
@@ -31,7 +33,7 @@ from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import jobs, search
+from music_organizer.services import jobs, library_dir, search
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
@@ -57,8 +59,17 @@ SessionDep = Annotated[Session, Depends(get_session)]
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
+    if not is_set_up() or library_dir.in_use_warning:
+        # the welcome page asks where the library is / the library is open on another computer: the database
+        # is not touched (not even created) until that is settled; both end with a restart
+        yield
+        http.save_usage()
+        return
     get_engine()
     jobs.mark_interrupted_jobs()
+    for note in library_dir.take_notices():  # "Your data moved into the library", "The library moved"
+        if not (note.get("job") and jobs.finish_job(note["job"], note["message"])):
+            jobs.submit("notice", note["label"], lambda _ctx, msg=note["message"]: msg)
     with Session(get_engine()) as s:
         if tidy_series_aliases(s) | judge_unjudged(s):
             s.commit()
@@ -71,6 +82,24 @@ async def lifespan(_app: FastAPI):
 
 app = FastAPI(title="LibSync", lifespan=lifespan)
 app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+
+# Pages that work before a library is chosen or while it is open on another computer.
+_ALWAYS_OPEN = ("/static/", "/app/")
+
+
+@app.middleware("http")
+async def library_gate(request: Request, call_next):
+    """No library chosen on this computer yet: every page leads to /welcome. The library is open on another
+    computer: every page leads to /in-use. Neither opens the database."""
+    path = request.url.path
+    if path.startswith(_ALWAYS_OPEN):
+        return await call_next(request)
+    gate = "/welcome" if not is_set_up() else "/in-use" if library_dir.in_use_warning else None
+    if gate is None or path == gate or path.startswith(gate + "/"):
+        return await call_next(request)
+    if path == "/jobs":
+        return HTMLResponse("")  # the jobs panel stays empty
+    return RedirectResponse(gate, status_code=303)
 templates = Jinja2Templates(directory=HERE / "templates")
 # One name (and emoji) per action, used by the state menus of a row, the Actions box and the song page alike.
 # What each action does to the other states of a song: docs/song-states.md.
@@ -95,6 +124,8 @@ ACTION_LABELS = {
     "job_stop": "✕ Stop",
     "app_restart": "⟳ Restart LibSync",
     "app_quit": "⏻ Quit LibSync",
+    "library_open": "📂 Open another library",
+    "library_move": "🚚 Move library here",
 }
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
@@ -1283,14 +1314,105 @@ def stop_job(request: Request, job_id: int, session: SessionDep):
 # ---------------- the app itself: health, Quit, Restart ----------------
 
 @app.get("/app/health")
-def app_health(session: SessionDep):
+def app_health():
     """For the launcher (is LibSync running? is a job running: closing the window, the tray's tooltip) and the
-    Restart page (is the new server up?)."""
+    Restart page (is the new server up?). Opens the database only while a job runs."""
     job = None
     if (now := jobs.running()) is not None:
-        row = session.get(Job, now[0])
+        with _session() as s:
+            row = s.get(Job, now[0])
         job = {"label": now[1], "progress": row.progress if row else 0, "total": row.total if row else 0}
     return {"app": "LibSync", "pid": os.getpid(), "job": job}
+
+
+def _restart_into(request: Request, back: str = "/") -> HTMLResponse:
+    """A library change takes effect at the next start (the database is opened once per run): restart now."""
+    if not server.under_launcher():
+        return HTMLResponse("<p>Done. Start LibSync again to open the library.</p>")
+    return templates.TemplateResponse(request, "app_closed.html",
+                                      {"restart": True, "old_pid": os.getpid(), "back": back},
+                                      background=BackgroundTask(server.request_exit, EXIT_RESTART))
+
+
+@app.get("/welcome", response_class=HTMLResponse)
+def welcome_page(request: Request, problem: str = "", folder: str = ""):
+    """First start on this computer: where is the library?"""
+    from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
+    c = cfg()
+    return render(request, "welcome.html", problem=problem, folder=folder or c.library_root,
+                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location))
+
+
+@app.post("/welcome", response_class=HTMLResponse)
+def welcome_choose(request: Request, folder: Annotated[str, Form()]):
+    path = Path(folder.strip().strip('"'))
+    choice = library_dir.welcome_choice(path)
+    if choice not in ("existing", "new"):
+        return RedirectResponse("/welcome?" + urlencode({"problem": choice, "folder": folder}), status_code=303)
+    library_dir.set_library_root(path)
+    if not server.under_launcher():  # nothing was opened yet: the new place is used from now on
+        return RedirectResponse("/", status_code=303)
+    return _restart_into(request)
+
+
+@app.get("/in-use", response_class=HTMLResponse)
+def in_use_page(request: Request):
+    return render(request, "in_use.html", other=library_dir.in_use_warning, folder=cfg().library_root)
+
+
+@app.post("/in-use/open-anyway", response_class=HTMLResponse)
+def in_use_open_anyway(request: Request):
+    """Open the library although another computer has it open (e.g. it crashed without saying goodbye)."""
+    library_dir.claim()
+    if not server.under_launcher():
+        library_dir.in_use_warning = None
+        return RedirectResponse("/", status_code=303)
+    return _restart_into(request)
+
+
+@app.post("/library/open", response_class=HTMLResponse)
+def library_open(request: Request, folder: Annotated[str, Form()]):
+    """📂 Open another library: a folder with a .libsync (switch to it) or any other (a new library there)."""
+    path = Path(folder.strip().strip('"'))
+    choice = library_dir.welcome_choice(path)
+    if choice in ("existing", "new") and path.resolve() == cfg().library_path.resolve():
+        choice = "That is the library that is open now."
+    if choice not in ("existing", "new"):
+        return RedirectResponse("/settings?" + urlencode({"problem": choice}), status_code=303)
+    library_dir.set_library_root(path)
+    return _restart_into(request)
+
+
+def job_move_library(ctx: jobs.JobContext, new: str) -> str:
+    old = cfg().library_path
+    n = library_dir.copy_library(old, Path(new), get_data_dir() / "library.db", ctx.progress, job=ctx.job_id)
+    if server.request_exit(EXIT_RESTART):
+        return f"Copied {n} files to {new}. LibSync restarts to open the library there and removes the old copy."
+    return f"Copied {n} files to {new}. Start LibSync again: it opens the library there and removes the old copy."
+
+
+@app.post("/library/move")
+def library_move(folder: Annotated[str, Form()]):
+    """🚚 Move library: everything in the library folder is copied to an empty folder, then LibSync restarts
+    there and removes the old copy (services/library_dir.copy_library / finish_move)."""
+    new = Path(folder.strip().strip('"'))
+    problem = library_dir.check_new_place(cfg().library_path, new)
+    if problem:
+        return RedirectResponse("/settings?" + urlencode({"problem": problem}), status_code=303)
+    jobs.submit("move", f"Move the library to {new}", job_move_library, str(new))
+    return RedirectResponse("/settings", status_code=303)
+
+
+@app.post("/app/open-folder")
+def app_open_folder(which: Annotated[str, Form()]):
+    """The "Open" buttons on the Settings page: a folder in Explorer."""
+    folders = {"library": cfg().library_path, "data": get_data_dir(), "computer": local_dir(),
+               "logs": local_dir() / "logs"}
+    folder = folders.get(which)
+    if folder is None or not folder.exists():
+        raise HTTPException(404, "No such folder")
+    procs.popen(["explorer", str(folder)])
+    return Response(status_code=204)
 
 
 def _back_path(request: Request) -> str:
@@ -1507,11 +1629,14 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 # ---------------- settings ----------------
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request):
+def settings_page(request: Request, problem: str = "", tab: str = "library"):
+    """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
     from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS,
-                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location))
+                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location), problem=problem,
+                  data_dir=get_data_dir(), computer_dir=local_dir(),
+                  tab="computer" if tab == "computer" and not problem else "library")
 
 
 @app.post("/settings")
@@ -1520,7 +1645,8 @@ async def save_settings(request: Request):
     form = await request.form()
     current = asdict(cfg())
     for f in fields(Config):  # settings that aren't on the page keep their value
-        if f.name in form and isinstance(current[f.name], str | list) and f.name != "noise_words":
+        if (f.name in form and isinstance(current[f.name], str | list)
+                and f.name not in ("noise_words", "library_root")):  # the library folder: Open / Move library
             val = str(form[f.name]).strip()
             if f.name == "categories":
                 current[f.name] = [x.strip() for x in val.split(",") if x.strip()]
