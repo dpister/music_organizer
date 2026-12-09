@@ -87,5 +87,26 @@
       <button type="button" class="danger-solid" data-part="ok"></button>
     </div>
   </dialog>
+  <dialog id="close-dialog" class="dialog">
+    <h3>Close LibSync?</h3>
+    <p data-part="text"></p>
+    <div class="row end">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" data-choice="stop">Stop it and quit</button>
+      <button type="button" class="primary" data-choice="background" autofocus>Finish in the background</button>
+    </div>
+  </dialog>
+  <script>
+    // The app window (pywebview) asks this when you close it while a job runs. The answer goes back to the launcher.
+    window.libsyncAskClose = text => {
+      const dialog = document.getElementById("close-dialog");
+      dialog.querySelector("[data-part=text]").textContent = text;
+      dialog.querySelectorAll("[data-choice]").forEach(b => b.onclick = () => {
+        dialog.close(); window.pywebview.api.close_choice(b.dataset.choice);
+      });
+      dialog.showModal();
+      return true;
+    };
+  </script>
 </body>
 </html>

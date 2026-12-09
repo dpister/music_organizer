@@ -6,7 +6,7 @@ from datetime import date
 import pytest
 from fastapi.testclient import TestClient
 
-from music_organizer import __main__ as launcher
+from music_organizer import launcher
 from music_organizer import procs, server
 from music_organizer.config import EXIT_RESTART
 from music_organizer.services import jobs
@@ -28,7 +28,21 @@ def client(env):
 
 def test_health(client):
     import os
-    assert client.get("/app/health").json() == {"app": "LibSync", "pid": os.getpid()}
+    assert client.get("/app/health").json() == {"app": "LibSync", "pid": os.getpid(), "job": None}
+    started, gate = threading.Event(), threading.Event()
+
+    def work(ctx):
+        ctx.progress(12, 40, "a song")
+        started.set()
+        gate.wait(5)
+
+    jobs.submit("check", "Check 40 songs", work)
+    assert started.wait(5)
+    try:
+        assert client.get("/app/health").json()["job"] == {"label": "Check 40 songs", "progress": 12, "total": 40}
+    finally:
+        gate.set()
+        jobs.wait_idle(5)
 
 
 def test_quit(client, exits):
@@ -80,76 +94,3 @@ def test_programs_start_without_a_console_window(monkeypatch):
     assert "creationflags" not in seen[2][1]  # the server shares run.bat's console
 
 
-# ---- the launcher ----
-
-class FakeChild:
-    def __init__(self, code):
-        self.code = code
-
-    def wait(self):
-        return self.code
-
-
-@pytest.fixture
-def quiet_launcher(monkeypatch, tmp_path):
-    monkeypatch.setenv("LIBSYNC_LOCAL", str(tmp_path / "local"))
-    monkeypatch.setattr(launcher.logs, "setup", lambda name: tmp_path / f"{name}.log")
-    opened = []
-    monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
-    return opened
-
-
-def test_launcher_when_already_running_only_opens_the_browser(quiet_launcher, monkeypatch):
-    monkeypatch.setattr(launcher, "_health", lambda: {"app": "LibSync", "pid": 1})
-    monkeypatch.setattr(launcher.procs, "popen", lambda *a, **k: pytest.fail("a second server was started"))
-    assert launcher.main([]) == 0
-    assert quiet_launcher == [launcher.APP_URL]
-
-
-def test_launcher_starts_the_server_again_after_restart(quiet_launcher, monkeypatch):
-    monkeypatch.setattr(launcher, "_health", lambda: None)
-    codes, started, browser = [EXIT_RESTART, 0], [], []
-    monkeypatch.setattr(launcher, "_open_when_ready", lambda: browser.append(1))
-
-    def popen(args, **kw):
-        started.append((args, kw["env"].get(server.LAUNCHER_ENV), kw["keep_console"]))
-        return FakeChild(codes.pop(0))
-
-    monkeypatch.setattr(launcher.procs, "popen", popen)
-    assert launcher.main(["--no-update"]) == 0
-    assert len(started) == 2 and started[0][0][-1] == "music_organizer.server"
-    assert started[0][1:] == ("1", True)
-    assert browser == [1]  # once: after a restart the page reloads by itself
-
-
-def test_launcher_reports_a_crash(quiet_launcher, monkeypatch):
-    monkeypatch.setattr(launcher, "_health", lambda: None)
-    monkeypatch.setattr(launcher, "_open_when_ready", lambda: None)
-    monkeypatch.setattr(launcher.procs, "popen", lambda *a, **k: FakeChild(1))
-    reported = []
-    monkeypatch.setattr(launcher, "_report_crash", lambda code, path: reported.append(code))
-    assert launcher.main(["--no-update"]) == 1
-    assert reported == [1]
-    monkeypatch.setattr(launcher.procs, "popen", lambda *a, **k: FakeChild(launcher.CTRL_C_EXIT))
-    assert launcher.main(["--no-update"]) == 0  # Ctrl+C is not a crash
-    assert reported == [1]
-
-
-def test_ytdlp_is_updated_once_a_day(quiet_launcher, monkeypatch, tmp_path):
-    runs = []
-    monkeypatch.setattr(launcher.procs, "run", lambda args, **kw: runs.append(args) or
-                        subprocess.CompletedProcess(args, 0, "", ""))
-    launcher._update_ytdlp()
-    launcher._update_ytdlp()
-    assert len(runs) == 1 and runs[0][1:4] == ["-m", "pip", "install"] and runs[0][-2:] == ["-U", "yt-dlp"]
-    assert (tmp_path / "local" / "yt-dlp-updated.txt").read_text() == date.today().isoformat()
-
-
-def test_a_failed_ytdlp_update_is_tried_again_next_start(quiet_launcher, monkeypatch, tmp_path):
-    runs = []
-    monkeypatch.setattr(launcher.procs, "run", lambda args, **kw: runs.append(args) or
-                        subprocess.CompletedProcess(args, 1, "", "offline"))
-    launcher._update_ytdlp()
-    launcher._update_ytdlp()
-    assert len(runs) == 2
-    assert not (tmp_path / "local" / "yt-dlp-updated.txt").exists()

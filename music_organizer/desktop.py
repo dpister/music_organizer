@@ -1,0 +1,239 @@
+"""The parts of the launcher you see: the app window (pywebview + Microsoft WebView2), the tray icon (pystray)
+and Windows message boxes. The logic is in launcher.py; this file only talks to the GUI libraries."""
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import sys
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from music_organizer.config import local_dir
+
+if TYPE_CHECKING:
+    from music_organizer.launcher import Launcher
+
+log = logging.getLogger("launcher")
+
+HERE = Path(__file__).parent
+ICON = HERE / "static" / "libsync.ico"
+ICON_PNG = HERE / "static" / "libsync.png"
+APP_ID = "LibSync.App"  # the taskbar groups and labels the window as LibSync, not as Python
+APP_ID_KEY = r"Software\Classes\AppUserModelId\LibSync.App"
+WEBVIEW2_CLIENT = r"SOFTWARE\{}Microsoft\EdgeUpdate\Clients\{{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}}"
+
+LOADING = """<!doctype html><html><head><meta charset="utf-8"><style>
+html, body { height: 100%; margin: 0; background: #0b0b0b; color: #a3a3a3; font: 15px system-ui, sans-serif; }
+body { display: flex; align-items: center; justify-content: center; }
+</style></head><body>Starting LibSync…</body></html>"""
+
+
+def webview2_available() -> bool:
+    """Is the WebView2 runtime installed? (Part of Windows 10/11; it stays when the Edge browser is removed.)"""
+    if sys.platform != "win32":
+        return True  # pywebview uses the system's own web view there
+    import winreg  # noqa: PLC0415
+    for root, wow in ((winreg.HKEY_LOCAL_MACHINE, "WOW6432Node\\"), (winreg.HKEY_LOCAL_MACHINE, ""),
+                      (winreg.HKEY_CURRENT_USER, "")):
+        try:
+            with winreg.OpenKey(root, WEBVIEW2_CLIENT.format(wow)) as key:
+                version, _ = winreg.QueryValueEx(key, "pv")
+            if version and version != "0.0.0.0":
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def message(text: str) -> None:
+    ctypes.windll.user32.MessageBoxW(None, text, "LibSync", 0x40)  # MB_ICONINFORMATION
+
+
+def ask(text: str) -> bool:
+    return ctypes.windll.user32.MessageBoxW(None, text, "LibSync", 0x4 | 0x10) == 6  # MB_YESNO|MB_ICONERROR → IDYES
+
+
+def register_app() -> None:
+    """This process is "LibSync" for Windows: the taskbar, and the name and icon on notifications. Windows reads the
+    name and icon of an app id from the registry (without it a notification says "LibSync.App" and has no icon).
+    Written at every start, so the icon path follows the folder. uninstall removes the key (plan, step 6)."""
+    if sys.platform != "win32":
+        return
+    import winreg  # noqa: PLC0415
+    ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(APP_ID)
+    try:
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, APP_ID_KEY) as key:
+            winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, "LibSync")
+            winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(ICON_PNG))
+    except OSError:
+        log.exception("Could not register LibSync's name for notifications")
+
+
+NIIF_USER = 0x4  # the notification shows the tray icon (pystray sends none)
+
+
+def notify(tray: Tray, text: str, title: str = "") -> None:
+    """A Windows notification from the tray icon. The header already says "LibSync" (register_app)."""
+    try:
+        from pystray._util import win32  # noqa: PLC0415
+        tray.icon._message(win32.NIM_MODIFY, win32.NIF_INFO, szInfo=text[:255], szInfoTitle=title[:63],
+                           dwInfoFlags=NIIF_USER)
+    except Exception:  # noqa: BLE001 - another platform, or pystray changed: its plain notification
+        try:
+            tray.icon.notify(text, title or "LibSync")
+        except Exception:  # noqa: BLE001 - a notification is a nicety
+            pass
+
+
+def _fit(g: dict, screens: list) -> dict:
+    """The saved window size and place, made to fit the screens there are now (a monitor may be gone).
+    Without a saved size: 1400 × 900, at most 90 % of the main screen, centred."""
+    main = screens[0] if screens else None
+    max_w, max_h = (int(main.width * 0.9), int(main.height * 0.9)) if main else (1400, 900)
+    out = dict(g)
+    out["width"] = min(int(g.get("width") or 1400), max_w)
+    out["height"] = min(int(g.get("height") or 900), max_h)
+    x, y = g.get("x"), g.get("y")
+    on_a_screen = x is not None and y is not None and any(
+        s.x <= x + 100 <= s.x + s.width and s.y <= y + 20 <= s.y + s.height for s in screens)
+    if not on_a_screen:
+        out.pop("x", None)
+        out.pop("y", None)  # centred
+    return out
+
+
+class _Api:
+    """What the page in the window may call: window.pywebview.api.<name>()."""
+
+    def __init__(self, launcher: Launcher):
+        self._launcher = launcher
+
+    def close_choice(self, choice: str) -> None:
+        if choice in ("background", "stop"):
+            self._launcher.close_choice(choice)
+
+
+class Window:
+    """The app window. pywebview owns the main thread: run() blocks until the window is gone."""
+
+    def __init__(self, launcher: Launcher):
+        self.launcher = launcher
+        self.w = None
+        self._geometry_file = local_dir() / "window.json"
+
+    def run(self) -> None:
+        import webview  # noqa: PLC0415
+
+        g = _fit(self._load_geometry(), webview.screens)
+        self.w = webview.create_window(
+            "LibSync", html=LOADING, js_api=_Api(self.launcher), width=g["width"],
+            height=g["height"], x=g.get("x"), y=g.get("y"), min_size=(800, 500),
+            maximized=g.get("maximized", False), background_color="#0b0b0b", text_select=True)
+        self.w.events.closing += self._closing
+        self.w.events.shown += self._set_icon
+        webview.start(gui="edgechromium", private_mode=False, storage_path=str(local_dir() / "webview"))
+
+    def _closing(self) -> bool:
+        ok = self.launcher.on_close_requested()
+        if ok:
+            self._save_geometry()
+        return ok
+
+    def _set_icon(self) -> None:
+        try:
+            from System import Action  # noqa: PLC0415 - pythonnet, loaded by pywebview
+            from System.Drawing import Icon  # noqa: PLC0415
+            form = self.w.native
+            form.Invoke(Action(lambda: setattr(form, "Icon", Icon(str(ICON)))))
+        except Exception:  # noqa: BLE001 - the default icon is fine too
+            log.exception("Could not set the window icon")
+
+    def _load_geometry(self) -> dict:
+        try:
+            return json.loads(self._geometry_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+
+    def _save_geometry(self) -> None:
+        try:
+            form = self.w.native
+            maximized = str(form.WindowState) == "Maximized"
+            g = self._load_geometry() if maximized else {}  # keep the normal size of a maximized window
+            g.update(maximized=maximized)
+            if not maximized and str(form.WindowState) != "Minimized":
+                g.update(width=self.w.width, height=self.w.height, x=self.w.x, y=self.w.y)
+            self._geometry_file.parent.mkdir(parents=True, exist_ok=True)
+            self._geometry_file.write_text(json.dumps(g), encoding="utf-8")
+        except Exception:  # noqa: BLE001 - next time it opens at the default size
+            log.exception("Could not save the window size")
+
+    def load(self, url: str) -> None:
+        self.w.load_url(url)
+
+    def show(self) -> None:
+        self.w.show()
+        self.w.restore()  # also when it was minimized
+        try:  # to the front
+            from System import Action  # noqa: PLC0415
+            form = self.w.native
+            form.Invoke(Action(form.Activate))
+        except Exception:  # noqa: BLE001
+            pass
+
+    def hide(self) -> None:
+        self.w.hide()
+
+    def destroy(self) -> None:
+        if self.w is not None:
+            self.w.destroy()
+
+    def ask_in_page(self, text: str) -> bool:
+        """Show "Close LibSync?" in the page (base.html). False if the page can't (e.g. still loading)."""
+        try:
+            return self.w.evaluate_js(f"window.libsyncAskClose ? window.libsyncAskClose({json.dumps(text)}) : false") is True
+        except Exception:  # noqa: BLE001
+            return False
+
+    def confirm(self, text: str) -> bool:
+        return bool(self.w.create_confirmation_dialog("LibSync", text))
+
+
+class Tray:
+    """The icon by the clock. Shown only while LibSync runs without a window (see launcher.py)."""
+
+    def __init__(self, launcher: Launcher):
+        import pystray  # noqa: PLC0415
+        from PIL import Image  # noqa: PLC0415
+
+        register_app()  # before the first window or icon: they are LibSync's, not Python's
+        self.icon = pystray.Icon("LibSync", Image.open(ICON), "LibSync", menu=pystray.Menu(
+            pystray.MenuItem("Open LibSync", lambda _icon, _item: launcher.open_window(), default=True),
+            pystray.MenuItem("Quit LibSync", lambda _icon, _item: launcher.request_quit()),
+        ))
+        self.icon.run_detached(setup=lambda _icon: None)  # not shown yet
+        self._stopped = False
+
+    @property
+    def visible(self) -> bool:
+        return bool(self.icon.visible)
+
+    def show(self, title: str) -> None:
+        self.icon.title = title
+        self.icon.visible = True
+
+    def hide(self) -> None:
+        self.icon.visible = False
+
+    def set_title(self, title: str) -> None:
+        if self.icon.title != title:
+            self.icon.title = title
+
+    def stop(self) -> None:
+        if not self._stopped:
+            self._stopped = True
+            try:
+                self.icon.visible = False
+                self.icon.stop()
+            except Exception:  # noqa: BLE001
+                pass

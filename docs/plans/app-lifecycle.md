@@ -1,6 +1,6 @@
 # Plan: starting, closing and installing LibSync
 
-Status: steps 1 and 2 implemented (2026-12-09); steps 3 to 6 are proposals. Goal: no terminal, one obvious way to open, close and restart the app, no
+Status: steps 1 to 4 implemented (2026-12-09); steps 5 and 6 are proposals. Goal: no terminal, one obvious way to open, close and restart the app, no
 hidden process left running, a shortcut made by a script, and the user's data kept with the library instead of
 inside the repo.
 
@@ -18,7 +18,9 @@ inside the repo.
    - **`<library>\.libsync\`**: your data (database, library settings, covers). It goes wherever the library goes.
    - **`%LOCALAPPDATA%\LibSync\`**: this computer's things (where the library is, settings for this computer, logs,
      the app window's WebView2 storage, the list of shortcuts that were made).
-   Plus the shortcuts, which are listed in that last folder. No registry entries, no autostart, no services.
+   Plus the shortcuts, which are listed in that last folder, and one registry key: LibSync's name and icon for
+   Windows notifications (`HKCU\Software\Classes\AppUserModelId\LibSync.App`, written at every start by
+   `desktop.register_app`). No autostart, no services.
 
 ## Why Ctrl+C takes several presses today
 
@@ -109,7 +111,19 @@ Built as planned, with these differences:
 Tests: the routes call a stub instead of stopping the test server; `procs` always passes the flag (monkeypatched
 `subprocess.Popen`).
 
-## Step 3: Tray icon only without a window, one instance
+## Step 3: Tray icon only without a window, one instance (done)
+
+Built as planned, with these differences:
+- The launcher logic is `launcher.py` (testable with a fake window, tray and server: tests/test_launcher.py); the
+  GUI parts are `desktop.py`. `__main__.py` only calls `launcher.main`.
+- One instance: the lock is `%LOCALAPPDATA%\LibSync\launcher.lock`. A second start talks to the **launcher**
+  directly (a local `multiprocessing.connection` with a random key, address in `launcher.json`), not through the
+  server: it works while the server restarts too. No pipe between server and launcher was needed: the launcher
+  reads the running job from `/app/health` (now with `job`), and Quit/Restart are the server's exit codes.
+- Tray menu: Open LibSync · Quit LibSync (Quit stops the job). No separate "Quit when done": that is what
+  closing the window during a job already does.
+- A server crash asks in a message box "Start it again?" (Yes/No) instead of a tray menu: a crash should be seen.
+- Not done: the message for a port used by another program (the crash box says to look in the log, which says it).
 
 ### Tray icon (`pystray`, uses the Pillow we already have)
 Shown **only while the server runs and no app window is open**:
@@ -129,7 +143,16 @@ Shown **only while the server runs and no app window is open**:
 - If port 8765 is used by something that is not LibSync: a Windows message box ("Port 8765 is used by another
   program") instead of a silent failure. (Later: a free port, stored for the session.)
 
-## Step 4: The app window
+## Step 4: The app window (done)
+
+Built as planned. Details that came up:
+- The window opens at once with "Starting LibSync…" and loads the app when the server answers.
+- Closing during a job asks in the page (a `<dialog>` in base.html, answer through `pywebview.api.close_choice`);
+  if the page can't (still loading), a native OK/Cancel box asks "finish in the background?".
+- Size and place are saved in `%LOCALAPPDATA%\LibSync\window.json` (maximized too); the default fits 90 % of the
+  main screen, and a place on a monitor that is gone is dropped.
+- The icon is `static/libsync.ico` (a disc, drawn with Pillow; `libsync.png` is the same picture).
+- `--no-window` opens a browser tab; `--no-browser` opens nothing (tests).
 
 A native window through **pywebview**, drawn by **WebView2**. WebView2 is the part of Windows that shows web pages
 inside apps, a separate component from the Edge browser: removing Edge normally leaves it installed (it is on this
@@ -276,6 +299,7 @@ Settings → This computer: **Create shortcuts** / **Remove shortcuts** buttons 
 
 ### `uninstall.bat`
 - Asks to quit LibSync if it is running (`/app/quit`).
+- Removes the registry key `HKCU\Software\Classes\AppUserModelId\LibSync.App` (notification name and icon).
 - Removes the shortcuts listed in `shortcuts.json` (only those: the m3u8-marker rule), then
   `%LOCALAPPDATA%\LibSync` (computer settings, logs, WebView2 storage, staging).
 - **Never touches the library or `.libsync`**: it says "Your library and its data stay in <library>. Delete that

@@ -26,9 +26,11 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 .venv\Scripts\python -m music_organizer     # http://127.0.0.1:8765 (pythonw: no console)
 .venv\Scripts\python -m pytest tests
 ```
-`python -m music_organizer` is the launcher (`__main__.py`): it updates yt-dlp once a day, starts the server
-(`server.py`) as a child process, opens the browser, and starts the server again when it exits with
-`EXIT_RESTART` (⏻ menu → Restart). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
+`python -m music_organizer` is the launcher (`launcher.py`; window and tray in `desktop.py`): it updates yt-dlp
+once a day, starts the server (`server.py`) as a child process, shows the app in its own window (pywebview +
+WebView2; `open_in = "tab"` or no WebView2: a browser tab) and starts the server again when it exits with
+`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. A second start brings the
+first one's window back. Closing the window quits (during a job: finish in the background, or stop). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
 usage saved, WAL written back). Logs: `%LOCALAPPDATA%\LibSync\logs` (`logs.py`, `config.local_dir()`).
 Plan for the rest (tray icon, app window, data in the library, shortcuts): [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.md).
 
@@ -83,7 +85,7 @@ The rules describe what the code does. Diagnosed failures of check runs go in `d
 run), not in the rules.
 
 ## Layout
-`__main__.py` launcher · `server.py` web server · `procs.py` subprocesses · `logs.py` · `app.py` routes ·
+`launcher.py` + `desktop.py` launcher (window, tray) · `server.py` web server · `procs.py` subprocesses · `logs.py` · `app.py` routes ·
 `config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·
 `metadata/` (title parser, artists, romaji, anime + music databases, tagger, covers) · `services/` (edits, library,
 naming, matching, anime_info, aliases, jobs, search: the search boxes, which also find other spellings and typos) · `export/` · `templates/` · `docs/` (naming + matching rules)
@@ -95,6 +97,7 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
   must never run in the next test.
 - Title parsing is rule-based (`metadata/title_parser.py`); add real-world titles as test cases in `tests/test_title_parser.py`.
 - Never delete user files outside what the app created (m3u8 marker).
+- A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.
 - Anything that deletes or resets asks in the app's own window, never `confirm()`: put `data-confirm="Title?"`
   (plus `-text`, `-note`, `-ok`) on the form or its button (script and `<dialog>` in `templates/base.html`).
 - A form that reloads the page keeps the scroll position (script in `templates/base.html`); redirect back to the

@@ -10,3 +10,5 @@ rapidfuzz
 pykakasi
 pytest
 httpx
+pywebview
+pystray

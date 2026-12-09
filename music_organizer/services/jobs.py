@@ -113,6 +113,12 @@ def running_label() -> str | None:
         return _current[1] if _current else None
 
 
+def running() -> tuple[int, str] | None:
+    """(id, label) of the job running now."""
+    with _state:
+        return _current
+
+
 def request_stop() -> None:
     """The app is closing: the running job stops at its next check, no other job starts. Returns at once (safe in
     a signal handler); stop_all() also waits."""

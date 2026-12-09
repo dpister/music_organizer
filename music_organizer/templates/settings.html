@@ -52,6 +52,16 @@
     <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}"></label>
   <label>ffmpeg folder <span class="muted small">{% if ffmpeg_ok %}(ffmpeg found ✓){% else %}(ffmpeg NOT found){% endif %}</span>
     <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)"></label>
+
+  <h3>App</h3>
+  <label>Open LibSync in
+    <select name="open_in">
+      <option value="window" {% if c.open_in == 'window' %}selected{% endif %}>Its own window</option>
+      <option value="tab" {% if c.open_in == 'tab' %}selected{% endif %}>A tab in my browser</option>
+    </select>
+    <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
+      job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
+      LibSync then runs until ⏻ Quit, and its icon by the clock stays visible.</span></label>
 </form>
 <script>
   // Every setting is saved when its field changes (leaving a text field, or Enter): there is no Save button.

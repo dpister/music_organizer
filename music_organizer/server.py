@@ -13,11 +13,10 @@ from types import FrameType
 
 import uvicorn
 
-from music_organizer.config import EXIT_RESTART, HOST, PORT
+from music_organizer.config import EXIT_RESTART, HOST, LAUNCHER_ENV, PORT
 
 log = logging.getLogger("libsync")
 
-LAUNCHER_ENV = "LIBSYNC_LAUNCHER"  # set by the launcher for its server: Restart is possible
 
 _server: _Server | None = None
 _exit_code = 0

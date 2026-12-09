@@ -1283,9 +1283,14 @@ def stop_job(request: Request, job_id: int, session: SessionDep):
 # ---------------- the app itself: health, Quit, Restart ----------------
 
 @app.get("/app/health")
-def app_health():
-    """For the launcher (is LibSync already running?) and the Restart page (is the new server up?)."""
-    return {"app": "LibSync", "pid": os.getpid()}
+def app_health(session: SessionDep):
+    """For the launcher (is LibSync running? is a job running: closing the window, the tray's tooltip) and the
+    Restart page (is the new server up?)."""
+    job = None
+    if (now := jobs.running()) is not None:
+        row = session.get(Job, now[0])
+        job = {"label": now[1], "progress": row.progress if row else 0, "total": row.total if row else 0}
+    return {"app": "LibSync", "pid": os.getpid(), "job": job}
 
 
 def _back_path(request: Request) -> str:

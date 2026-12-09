@@ -6,12 +6,17 @@ Each song is stored once, kept with consistent names and covers, and saved even 
 ## Run
 Double-click `run.bat`, or:
 ```
-.venv\Scripts\python -m music_organizer      # opens http://127.0.0.1:8765
+.venv\Scripts\python -m music_organizer      # LibSync in its own window (the console shows the log)
 .venv\Scripts\pythonw -m music_organizer     # the same without a console window
 ```
+- LibSync opens in **its own window** (Microsoft WebView2, part of Windows; Settings → App → "Open LibSync in" can
+  make it a browser tab). Links to other sites open in your browser.
+- **Closing the window quits LibSync.** While a job runs it asks: finish in the background (the window goes away,
+  an icon by the clock shows LibSync is still working, and it quits when the job is done) or stop the job and quit.
+  The icon by the clock appears only while LibSync runs without a window.
 - **Quit / Restart:** the ⏻ menu at the top right. Ctrl+C in the console also quits (once is enough). A running
   job stops after the song it is on; that song stays as it was.
-- Starting it again while it runs only opens the browser.
+- Starting it again while it runs brings its window back.
 - yt-dlp is updated once a day when LibSync starts (YouTube changes often).
 - Logs: `%LOCALAPPDATA%\LibSync\logs` (`libsync.log` = the server, `launcher.log`).
 

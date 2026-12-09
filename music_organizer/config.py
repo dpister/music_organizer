@@ -9,10 +9,12 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 AUDIO_FORMATS = ("mp3", "m4a", "opus")
+OPEN_IN = ("window", "tab")
 
 # The web server (music_organizer/server.py), started by the launcher (music_organizer/__main__.py).
 HOST, PORT = "127.0.0.1", 8765
 APP_URL = f"http://{HOST}:{PORT}"
+LAUNCHER_ENV = "LIBSYNC_LAUNCHER"  # set by the launcher for its server: Restart is possible
 EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows ends a process with 3 on Ctrl+Break)
 
 
@@ -66,6 +68,8 @@ class Config:
     cookies_from_browser: str = ""
     # Folder containing ffmpeg.exe if it is not on PATH.
     ffmpeg_location: str = ""
+    # "window" (its own app window; needs Microsoft's WebView2, part of Windows) or "tab" (a tab in your browser).
+    open_in: str = "window"
 
     @property
     def library_path(self) -> Path:
@@ -77,6 +81,8 @@ class Config:
             errors.append(f"audio_format must be one of {AUDIO_FORMATS}")
         if not self.library_root.strip():
             errors.append("library_root is required")
+        if self.open_in not in OPEN_IN:
+            errors.append(f"open_in must be one of {OPEN_IN}")
         if self.cookies_file.strip() and not Path(self.cookies_file.strip()).is_file():
             errors.append(f"cookies_file not found: {self.cookies_file}")
         return errors
