@@ -43,14 +43,13 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">💿 LibSync</a>
+    <a class="brand" href="/">💿 Lib<span class="accent">Sync</span></a>
+    {% set here = request.url.path %}
     <nav>
-      <a href="/">Library</a>
-      <a href="/playlists">Playlists</a>
-      <a href="/names">Names</a>
-      <a href="/import">Import</a>
-      <a href="/services">Services</a>
-      <a href="/settings">Settings</a>
+      {% for href, label in [("/", "Library"), ("/playlists", "Playlists"), ("/names", "Names"), ("/import", "Import"),
+                             ("/services", "Services"), ("/settings", "Settings")] %}
+      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>
+      {% endfor %}
     </nav>
     {% set job = running_job() %}
     {% set job_note = ('"' ~ job ~ '" is still running: it stops after the song it is on, and that song stays as it was.') if job else '' %}

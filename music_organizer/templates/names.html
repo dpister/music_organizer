@@ -130,7 +130,8 @@
         <button class="x" title="Forget this library name and all its other names. No song changes; the names may be learned again.">✕</button>
       </form></span>
     </td>
-    <td class="chips"><div class="chiprow">
+    <td class="chips"><div class="chiprow withtools">
+      <span class="altnames">
       {% for a in items if a.name != canon %}
       <span class="chip{% if a.guess %} guess{% endif %}" title="{% if a.guess %}a guess, {% endif %}from {{ a.source or 'unknown' }}">{{ a.name }}
         <form method="post" action="/names/{{ a.id }}/prefer" class="namechip">
@@ -147,6 +148,7 @@
         </form>
       </span>
       {% endfor %}
+      </span>
       <span class="rowtools">
       <form method="post" action="/names/merge" class="namechip addalias">
         <input type="hidden" name="kind" value="{{ kind }}">
