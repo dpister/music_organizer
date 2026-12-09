@@ -52,6 +52,27 @@
       <a href="/services">Services</a>
       <a href="/settings">Settings</a>
     </nav>
+    {% set job = running_job() %}
+    {% set job_note = ('"' ~ job ~ '" is still running: it stops after the song it is on, and that song stays as it was.') if job else '' %}
+    <details class="appmenu">
+      <summary title="Restart or quit LibSync">⏻</summary>
+      <div class="menu-list">
+        {% if can_restart() %}
+        <form method="post" action="/app/restart">
+          <button data-confirm="Restart LibSync?" data-confirm-text="{{ job_note }}" data-confirm-ok="Restart">{{ L.app_restart }}</button>
+        </form>
+        {% endif %}
+        <form method="post" action="/app/quit">
+          <button data-confirm="Quit LibSync?" data-confirm-text="{{ job_note }}" data-confirm-ok="Quit">{{ L.app_quit }}</button>
+        </form>
+      </div>
+    </details>
+    <script>  // the ⏻ menu closes when you click anywhere else
+      document.addEventListener('click', e => {
+        const m = document.querySelector('details.appmenu[open]');
+        if (m && !m.contains(e.target)) m.open = false;
+      });
+    </script>
   </header>
   <main>
     {% block content %}{% endblock %}

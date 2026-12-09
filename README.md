@@ -7,7 +7,13 @@ Each song is stored once, kept with consistent names and covers, and saved even 
 Double-click `run.bat`, or:
 ```
 .venv\Scripts\python -m music_organizer      # opens http://127.0.0.1:8765
+.venv\Scripts\pythonw -m music_organizer     # the same without a console window
 ```
+- **Quit / Restart:** the ⏻ menu at the top right. Ctrl+C in the console also quits (once is enough). A running
+  job stops after the song it is on; that song stays as it was.
+- Starting it again while it runs only opens the browser.
+- yt-dlp is updated once a day when LibSync starts (YouTube changes often).
+- Logs: `%LOCALAPPDATA%\LibSync\logs` (`libsync.log` = the server, `launcher.log`).
 
 ## Setup (Windows)
 

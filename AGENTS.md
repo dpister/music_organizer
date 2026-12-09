@@ -23,9 +23,14 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 
 ## Run / test
 ```
-.venv\Scripts\python -m music_organizer     # http://127.0.0.1:8765
+.venv\Scripts\python -m music_organizer     # http://127.0.0.1:8765 (pythonw: no console)
 .venv\Scripts\python -m pytest tests
 ```
+`python -m music_organizer` is the launcher (`__main__.py`): it updates yt-dlp once a day, starts the server
+(`server.py`) as a child process, opens the browser, and starts the server again when it exits with
+`EXIT_RESTART` (⏻ menu → Restart). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
+usage saved, WAL written back). Logs: `%LOCALAPPDATA%\LibSync\logs` (`logs.py`, `config.local_dir()`).
+Plan for the rest (tray icon, app window, data in the library, shortcuts): [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.md).
 
 ## Core concepts
 - **Track** = the song (stable). **Source** = an upload of it (can die). **AudioFile** = the file on disk (path relative to library root).
@@ -54,7 +59,12 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
 - File names/folders come from templates in config (`metadata/tagger.py`); `sync_track_file` renames + retags after changes.
 - Long work runs in a single background worker (`services/jobs.py`); song jobs use `submit_tracks` + `track_scope`
-  so rows show "Checking…" and refresh themselves until done.
+  so rows show "Checking…" and refresh themselves until done. A job can be stopped (✕ Stop, Quit): it stops at
+  its next `ctx.progress()` or while waiting (`jobs.sleep`, used by `metadata/http.py`) by raising `JobCancelled`
+  (a BaseException: `except Exception` doesn't catch it); the song it was on is not committed. So a job calls
+  `ctx.progress()` at the start of each song, makes its online calls before it renames files, and commits per song.
+- **Every program the app starts goes through `procs.py`** (`procs.run` / `procs.popen`: no console window flashes
+  when LibSync runs without a console). Never call `subprocess` directly.
 
 ## Rules and API docs
 The rules live in `docs/` (read them before changing any naming or matching code, and update them with it):
@@ -73,7 +83,8 @@ The rules describe what the code does. Diagnosed failures of check runs go in `d
 run), not in the rules.
 
 ## Layout
-`app.py` routes · `config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·
+`__main__.py` launcher · `server.py` web server · `procs.py` subprocesses · `logs.py` · `app.py` routes ·
+`config.py` settings (`data/config.json`) · `importers/` · `sources/` (yt-dlp, download) ·
 `metadata/` (title parser, artists, romaji, anime + music databases, tagger, covers) · `services/` (edits, library,
 naming, matching, anime_info, aliases, jobs, search: the search boxes, which also find other spellings and typos) · `export/` · `templates/` · `docs/` (naming + matching rules)
 

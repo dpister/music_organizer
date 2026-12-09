@@ -13,6 +13,7 @@ from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata import http
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
+from music_organizer.services import jobs
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
 from music_organizer.sources.ytdlp import base_opts, best_audio, ffmpeg_available
 
@@ -44,7 +45,10 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     fmt, post = _FORMATS[cfg.audio_format]
-    opts = base_opts(cfg, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"), postprocessors=[post])
+    opts = base_opts(cfg, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"), postprocessors=[post],
+                     # ✕ Stop / closing the app ends a download mid-file (the staging folder is cleared next time)
+                     progress_hooks=[lambda _d: jobs.check_stop()],
+                     postprocessor_hooks=[lambda _d: jobs.check_stop()])
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
             http.acquire("youtube")

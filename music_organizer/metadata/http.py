@@ -21,6 +21,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from music_organizer.services import jobs
+
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
 DOWN_PAUSE = 300
@@ -161,7 +163,7 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
             wait = max(waits)
             if wait <= 0:
                 break
-            time.sleep(wait)
+            jobs.sleep(wait)  # ends at once when the job is stopped or the app closes
         _last_call[provider] = now
         recent.append(now)
         _usage["calls"][provider] = _usage["calls"].get(provider, 0) + 1
@@ -232,7 +234,7 @@ def check(provider: str) -> bool | None:
             if _answered(e):
                 break
             if isinstance(e, urllib.error.HTTPError) and e.code in (429, 503) and attempt < 2:
-                time.sleep(min(3.0, _retry_after(e, 1.5 * (attempt + 1))))
+                jobs.sleep(min(3.0, _retry_after(e, 1.5 * (attempt + 1))))
                 continue
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
             _note_status(provider, False, _failure(e))
@@ -331,7 +333,7 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
             # 429 = too many requests; MusicBrainz answers 503 when you go too fast. Wait as long as the service
             # asks (AniList: Retry-After ~60 s) instead of giving up on it for minutes.
             if e.code in (429, 503) and attempt < 3:
-                time.sleep(_retry_after(e, 1.5 * (attempt + 1)))
+                jobs.sleep(_retry_after(e, 1.5 * (attempt + 1)))
                 continue
             raise
     raise RuntimeError("unreachable")

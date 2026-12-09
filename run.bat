@@ -4,5 +4,4 @@ if not exist .venv\Scripts\python.exe (
   python -m venv .venv
   .venv\Scripts\python.exe -m pip install -r requirements.txt
 )
-.venv\Scripts\python.exe -m pip install -q -U yt-dlp
 .venv\Scripts\python.exe -m music_organizer

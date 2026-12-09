@@ -1,0 +1,37 @@
+<!doctype html>
+{# After ⏻ Quit / ⟳ Restart. Standalone (no jobs panel: the server is going away). #}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LibSync</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💿</text></svg>">
+  <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
+</head>
+<body>
+  <header class="top"><span class="brand">💿 LibSync</span></header>
+  <main class="narrow">
+    {% if restart %}
+      <h2 id="state">Restarting LibSync…</h2>
+      <p class="muted" id="note">This page goes back to where you were as soon as LibSync is up again.</p>
+      <script>
+        (async () => {
+          const back = {{ back | tojson }}, oldPid = {{ old_pid }};
+          const end = Date.now() + 60000;
+          while (Date.now() < end) {
+            await new Promise(r => setTimeout(r, 500));
+            try {
+              const r = await fetch('/app/health', {cache: 'no-store'});
+              if (r.ok && (await r.json()).pid !== oldPid) { location.replace(back); return; }
+            } catch (e) { /* not up yet */ }
+          }
+          document.getElementById('state').textContent = 'LibSync did not start again';
+          document.getElementById('note').textContent = 'Start it again with run.bat. The log is in %LOCALAPPDATA%\\LibSync\\logs.';
+        })();
+      </script>
+    {% else %}
+      <h2>LibSync is closed</h2>
+      <p class="muted">You can close this tab. Start LibSync again with run.bat.</p>
+    {% endif %}
+  </main>
+</body>
+</html>

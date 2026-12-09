@@ -10,10 +10,23 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
 AUDIO_FORMATS = ("mp3", "m4a", "opus")
 
+# The web server (music_organizer/server.py), started by the launcher (music_organizer/__main__.py).
+HOST, PORT = "127.0.0.1", 8765
+APP_URL = f"http://{HOST}:{PORT}"
+EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows ends a process with 3 on Ctrl+Break)
+
 
 def get_data_dir() -> Path:
     """Where the database, covers and config live (override with MUSIC_ORGANIZER_DATA)."""
     return Path(os.environ.get("MUSIC_ORGANIZER_DATA", PROJECT_ROOT / "data"))
+
+
+def local_dir() -> Path:
+    """This computer's own files: logs, the date of the last yt-dlp update (override with LIBSYNC_LOCAL)."""
+    if os.environ.get("LIBSYNC_LOCAL"):
+        return Path(os.environ["LIBSYNC_LOCAL"])
+    base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(base) / "LibSync"
 
 
 @dataclass

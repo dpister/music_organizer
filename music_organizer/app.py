@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import html
 import json
-import subprocess
+import os
 import sys
 from contextlib import asynccontextmanager
 from dataclasses import asdict, fields
@@ -13,12 +13,14 @@ from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 import yt_dlp
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
+from starlette.background import BackgroundTask
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
-from music_organizer.config import AUDIO_FORMATS, Config, get_data_dir, load_config, save_config
+from music_organizer import procs, server
+from music_organizer.config import AUDIO_FORMATS, EXIT_RESTART, Config, get_data_dir, load_config, save_config
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
 from music_organizer.db.session import get_engine, get_session
@@ -90,13 +92,16 @@ ACTION_LABELS = {
     "cover_none": "✕ No cover",
     "download": "⬇ Download",
     "reset_song": "♻ Reset Song",
+    "job_stop": "✕ Stop",
+    "app_restart": "⟳ Restart LibSync",
+    "app_quit": "⏻ Quit LibSync",
 }
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure\" until you use it.")
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
                              L=ACTION_LABELS, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             has_entry=has_entry,
+                             has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
 
@@ -580,11 +585,11 @@ def submit_own_entry(track: Track, link: str) -> str:
 def reveal_in_explorer(path: Path) -> None:
     """Open the file browser with this file selected."""
     if sys.platform == "win32":
-        subprocess.Popen(["explorer", f"/select,{path}"])  # noqa: S603,S607
+        procs.popen(["explorer", f"/select,{path}"])
     elif sys.platform == "darwin":
-        subprocess.Popen(["open", "-R", str(path)])  # noqa: S603,S607
+        procs.popen(["open", "-R", str(path)])
     else:
-        subprocess.Popen(["xdg-open", str(path.parent)])  # noqa: S603,S607
+        procs.popen(["xdg-open", str(path.parent)])
 
 
 @app.post("/tracks/{track_id}/act/{action}", response_class=HTMLResponse)
@@ -1265,7 +1270,46 @@ def start_export():
 
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_panel(request: Request, session: SessionDep):
-    return render(request, "_jobs.html", jobs=jobs.recent_jobs(session))
+    return render(request, "_jobs.html", jobs=jobs.recent_jobs(session), stopping=jobs.stopping)
+
+
+@app.post("/jobs/{job_id}/stop", response_class=HTMLResponse)
+def stop_job(request: Request, job_id: int, session: SessionDep):
+    """✕ Stop: a running job stops after the song it is on (that song stays as it was); a queued one never starts."""
+    jobs.cancel(job_id)
+    return jobs_panel(request, session)
+
+
+# ---------------- the app itself: health, Quit, Restart ----------------
+
+@app.get("/app/health")
+def app_health():
+    """For the launcher (is LibSync already running?) and the Restart page (is the new server up?)."""
+    return {"app": "LibSync", "pid": os.getpid()}
+
+
+def _back_path(request: Request) -> str:
+    """The page a Quit/Restart form was on (path + query of this app only)."""
+    ref = urlsplit(request.headers.get("referer", ""))
+    return (ref.path or "/") + (f"?{ref.query}" if ref.query else "")
+
+
+@app.post("/app/quit", response_class=HTMLResponse)
+def app_quit(request: Request):
+    """⏻ Quit: the running job stops after the song it is on; the server ends once this page is sent."""
+    return templates.TemplateResponse(request, "app_closed.html", {"restart": False},
+                                      background=BackgroundTask(server.request_exit, 0))
+
+
+@app.post("/app/restart", response_class=HTMLResponse)
+def app_restart(request: Request):
+    """⟳ Restart: the launcher starts the server again; the page waits for it and goes back to where you were."""
+    if not server.under_launcher():
+        raise HTTPException(400, "LibSync was not started by its launcher (python -m music_organizer): "
+                                 "it can quit, not restart.")
+    return templates.TemplateResponse(request, "app_closed.html",
+                                      {"restart": True, "old_pid": os.getpid(), "back": _back_path(request)},
+                                      background=BackgroundTask(server.request_exit, EXIT_RESTART))
 
 
 # ---------------- alternative names ----------------

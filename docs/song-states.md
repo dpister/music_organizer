@@ -219,6 +219,11 @@ The File changes. A song that is Not in DB goes back to Check DB (if an AcoustID
 also listens to the file (audio fingerprint). Nothing is searched by the download itself, and songs with an entry
 keep their state.
 
+### ✕ Stop (a job in the jobs panel) / ⏻ Quit / ⟳ Restart
+A running job stops after the song it is on: that song is not saved, so it stays exactly as it was before the
+job; the songs before it keep their result. A queued job never starts. Songs that weren't reached show their old
+state (no longer "Checking…"); search them again when you like. Quit and Restart stop the running job the same way.
+
 ## What is filled in automatically
 
 A field is filled in automatically only while it is **automatic**: not locked (🔒), not a hint (💡), and the track

@@ -166,7 +166,7 @@ class Job(SQLModel, table=True):
     id: int | None = Field(default=None, primary_key=True)
     kind: str
     label: str = ""
-    status: str = "queued"  # queued | running | done | failed
+    status: str = "queued"  # queued | running | done | failed | cancelled
     progress: int = 0
     total: int = 0
     message: str = ""

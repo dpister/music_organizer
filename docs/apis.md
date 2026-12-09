@@ -34,6 +34,9 @@ Order of use:
 - **Anime databases:** AnisongDB → AnimeThemes → Anime News Network → Jikan, each retried with AniList's official
   names when the spelling finds nothing (`metadata/anime.py`).
 
+Not a service of the app: once a day the launcher runs `pip install -U yt-dlp` (PyPI), before the server starts.
+Nothing about your library is sent.
+
 ## Limits
 
 The app's own limits, as set in `LIMITS`. They are at or below what each service publishes; where a service

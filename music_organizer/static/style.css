@@ -30,12 +30,20 @@ code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
 .top { display: flex; align-items: center; gap: 24px; padding: 12px 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
 .brand { font-weight: 700; font-size: 16px; color: var(--text); }
 .top nav { display: flex; gap: 16px; flex-wrap: wrap; }
+details.appmenu { margin-left: auto; position: relative; }
+details.appmenu > summary { list-style: none; cursor: pointer; font-size: 16px; padding: 2px 8px; border-radius: 6px; }
+details.appmenu > summary::-webkit-details-marker { display: none; }
+details.appmenu > summary:hover, details.appmenu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
+details.appmenu .menu-list { position: absolute; right: 0; top: calc(100% + 6px); }
+details.appmenu form { margin: 0; }
+details.appmenu .menu-list button { width: 100%; }
 main { padding: 20px; padding-right: 316px; max-width: 1700px; }
 @media (max-width: 1100px) { main { padding-right: 20px; } .jobs { position: static !important; width: auto !important; margin: 0 20px 20px; } }
 .jobs { position: fixed; right: 16px; top: 64px; width: 284px; display: flex; flex-direction: column; gap: 8px; max-height: calc(100vh - 80px); overflow: auto; }
 .job { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
 .job.failed { border-color: var(--bad); }
 .job.running { border-color: var(--accent); }
+.jobstop { float: right; font-size: 11px; padding: 1px 6px; margin-left: 6px; }
 .job progress { width: 100%; }
 .jobmsg { color: var(--muted); overflow-wrap: anywhere; }
 .jobhead { overflow-wrap: anywhere; }
