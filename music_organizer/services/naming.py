@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config
 from music_organizer.db.models import ChangeLog, Playlist, PlaylistEntry, Track
 from music_organizer.metadata.anime import (
-    LookupUnavailable, clean_series_name, lookup_theme, season_of, series_info, theme_label, title_case,
+    LookupUnavailable, clean_series_name, lookup_theme, season_from, season_of, series_info, theme_label, title_case,
 )
 from music_organizer.metadata.artists import finalize, join_artists, split_artists
 from music_organizer.metadata import voices
@@ -50,7 +50,9 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
            default_category: str = "") -> Detection:
     p = parse_title(raw_title, uploader, rules_from(cfg))
     # Series names are always clean ('OVERLORD III ED/' -> 'Overlord'); the season goes into Info ('Season 3 ED').
-    base, season = season_of(clean_series_name(p.series))
+    base, video_season = season_of(clean_series_name(p.series))
+    entry_season = asked_season = None
+    tie = None  # (series name, AniList id, names of the season, season): the anime the series name is
     kind, number = p.theme_kind, p.theme_number
     d = Detection(values={"title": p.title, "artist": p.artist, "series": title_case(base), "theme": "",
                           "category": p.category, "variant": p.variant}, confident=p.confident,
@@ -64,7 +66,11 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
             d.notes.append("anime databases unreachable; try Re-detect later")
         if theme:
             d.values["series"] = theme.series
-            season = theme.season or season
+            if theme.song_title:  # the song's own anime entry
+                entry_season = theme.season
+            else:
+                asked_season = theme.season
+            tie = (theme.series, theme.series_id, theme.season_names, theme.season)
             d.learned.append(("series", theme.series, [p.series, *theme.series_aliases], theme.provider))
             if theme.kind:  # the database knows which opening/ending it is
                 kind, number = theme.kind, theme.number
@@ -82,10 +88,20 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
         info = series_info(p.series, cfg.anime_name_language)
         if info.anilist_id:
             d.values.update(series=info.name, category="Anime")
-            season = info.season or season
+            asked_season = info.season
+            tie = (info.name, info.anilist_id, info.season_names, info.season)
             d.category_strong = True
             d.source = "AniList"
             d.learned.append(("series", info.name, [p.series, *info.aliases], "AniList"))
+    named_season = None
+    if session is not None:
+        for kind_, canon, names, source in d.learned:
+            aliases.add(session, kind_, canon, names, source)
+        if tie is not None:
+            aliases.tie_series(session, *tie)
+        named_season = aliases.season_of_name(session, clean_series_name(p.series)) \
+            or aliases.season_of_name(session, p.series)
+    season = season_from(entry_season, video_season, named_season, asked_season)
     d.values["theme"] = theme_label(kind, number, season, p.is_ost)
 
     if d.category_strong:
@@ -95,8 +111,6 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
         d.category_source = "playlist"
 
     if session is not None:
-        for kind, canon, names, source in d.learned:
-            aliases.add(session, kind, canon, names, source)
         # Any known spelling -> the library's name ("Shingeki no Kyojin" == "Attack on Titan" == "進撃の巨人")
         if d.values["series"]:  # (season-free names: the season was taken out above)
             d.values["series"] = series_display(
@@ -275,8 +289,9 @@ def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool
 
 
 def tidy_series_aliases(session: Session) -> int:
-    """Series alternative names point to clean canonical names ('OVERLORD III ED/' -> 'Overlord'); names saved
-    before series names were cleaned are fixed once. Returns how many were changed."""
+    """The alternative names, tidied (never a song). Series names point to clean canonical names
+    ('OVERLORD III ED/' -> 'Overlord'); names saved before a rule existed are fixed once (`aliases.tidy`).
+    Returns how many were changed."""
     from music_organizer.db.models import Alias  # noqa: PLC0415
     changed = 0
     for a in session.exec(select(Alias).where(Alias.kind == "series")):
@@ -295,4 +310,5 @@ def tidy_series_aliases(session: Session) -> int:
         elif not same_artist_name(a.name, a.canonical):  # 'deadman 死人' filed under 'Noah Ryan Murphy'
             session.delete(a)
             changed += 1
-    return changed
+    session.flush()
+    return changed + aliases.tidy(session)  # credits of several artists, two groups for one name

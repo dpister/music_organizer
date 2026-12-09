@@ -166,13 +166,20 @@ Crunchyroll, Aniplex, …) never count. A confirmed channel is added to the cred
      the video names another anime ("Blumenkranz" → Kill la Kill, also for the dj-Jo remix; "QUEENDOM" is also
      a Love Live! song, but the video says Ya Boy Kongming).
 2. Nothing found: a soundtrack album ("… Original Soundtrack") or the series we have is resolved through AniList.
+   AniList is asked with the series as the video writes it ("Noragami Aragoto": it says the season, the library
+   name "Noragami" doesn't), when that is a name of the song's series or of no other anime we know. If it finds
+   another anime than the song's (its AniList id, or that of the library's other songs of the series), the
+   library name is asked instead.
 3. **One name per anime:** the series is only written when AniList confirms it (its id is stored with the
    song). Never another database's spelling: if AniList doesn't answer, the series stays as it is. Every song of
    the same AniList id gets the same name ([naming rules](naming-rules.md#series-the-anime--game)). An ambiguous short name ("Kiseijuu") is resolved
    through another library song that already has an AniList id.
    A series from the video that AniList doesn't know at all ("Sayuri - Odd Eye「Mikazuki no Koukai」": an album) is
    removed (unless hinted or locked); if AniList can't be reached it stays.
-4. The AniList prequel chain gives the season (see [naming-rules.md](naming-rules.md#info-field-theme)).
+4. The AniList prequel chain gives the season; one decision picks it (`anime.season_from`: the song's own anime
+   entry, then the video's number, then the season the video's series name stands for, then AniList's answer;
+   see [naming-rules.md](naming-rules.md#info-field-theme)). The anime and season names AniList gives are
+   learned with the series group (`aliases.tie_series`).
 5. **Insert songs:** the anime is always added; the Info stays blank.
 
 ## Romaji sources

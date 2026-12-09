@@ -46,6 +46,7 @@ class ThemeInfo:
     title_match: str = ""  # find_song: "exact" / "loose" (artist agrees, title is clearly the closest of theirs)
     series_id: int | None = None  # AniList id of the first season (None: AniList didn't confirm the name)
     series_names: dict = field(default_factory=dict)  # {'romaji': ..., 'english': ...} of the first season
+    season_names: list[str] = field(default_factory=list)  # names of the season's own entry ('Noragami Aragoto')
 
     @property
     def theme(self) -> str:
@@ -60,6 +61,22 @@ class SeriesInfo:
     anilist_id: int | None = None
     format: str = ""  # TV / MOVIE / OVA ... (AniList)
     names: dict = field(default_factory=dict)  # clean {'romaji': ..., 'english': ...} of the first season
+    # The names of the entry that was found, when it is a later season ('Noragami Aragoto' for season 2): they stand
+    # for that season. Empty for the first season, a movie, or without AniList.
+    season_names: list[str] = field(default_factory=list)
+
+
+def season_from(entry: int | None = None, video: int | None = None, named: int | None = None,
+                asked: int | None = None) -> int | None:
+    """The season of a song, the one decision for it. From the most certain to the least:
+    entry: the anime entry the song is listed under (AnisongDB: the song's own anime);
+    video: a number the video writes ('Season 2', 'III'), or the season the song already has;
+    named: the season the series name in the video stands for ('Noragami Aragoto' -> 2, learned from AniList);
+    asked: AniList asked with a name. Its "1" is only the answer for the whole anime and never replaces a season
+    known otherwise (which the order already ensures)."""
+    if entry is not None:
+        return entry
+    return video or named or asked
 
 
 class LookupUnavailable(RuntimeError):
@@ -581,8 +598,11 @@ def series_info(name: str, language: str = "romaji", anilist_id: int | None = No
     clean = {k: title_case(season_of(clean_series_name(re.sub(r"\s+-([^-]+)-$", r": \1", names[k]))
                                      or names[k])[0])
              for k in ("romaji", "english") if names.get(k)}
+    whole = {n.lower() for n in _all_names(names)}
+    season_names = [n for n in _all_names(_names_of(m)) if n.lower() not in whole] \
+        if root is not m and db_season and db_season > 1 else []
     return SeriesInfo(title_case(official), db_season or season, [a for a in dict.fromkeys(aliases) if a],
-                      root.get("id"), m.get("format") or "", clean)
+                      root.get("id"), m.get("format") or "", clean, season_names)
 
 
 # ---------------- public ----------------
@@ -633,11 +653,13 @@ def lookup_theme(series_query: str, kind: str = "", number: int | None = None, t
             theme.series_aliases = [*theme.series_aliases, *info.aliases, theme.series]
             theme.series, theme.season = info.name, info.season
             theme.series_id, theme.series_names = info.anilist_id, info.names
+            theme.season_names = info.season_names
             return theme
     if found_series:
         info = series_info(found_series, language)
         return ThemeInfo(series=info.name, provider="anime database", series_aliases=[*info.aliases, found_series],
-                         season=info.season, series_id=info.anilist_id, series_names=info.names)
+                         season=info.season, series_id=info.anilist_id, series_names=info.names,
+                         season_names=info.season_names)
     try:
         names = _anilist(series_query)
     except Exception:  # noqa: BLE001
@@ -646,7 +668,7 @@ def lookup_theme(series_query: str, kind: str = "", number: int | None = None, t
     if names:
         info = series_info(series_query, language)
         return ThemeInfo(series=info.name, provider="AniList", series_aliases=info.aliases, season=info.season,
-                         series_id=info.anilist_id, series_names=info.names)
+                         series_id=info.anilist_id, series_names=info.names, season_names=info.season_names)
     if failures == len(THEME_PROVIDERS) + 1:
         raise LookupUnavailable("Anime databases are unreachable right now")
     return None
@@ -781,7 +803,7 @@ def find_song(titles: list[str], artists: list[str], series_hint: str = "", kind
     info = series_info(t.series, language, t.anilist_id)
     t.series_aliases = [*t.series_aliases, *info.aliases, t.series]
     t.series, t.season = info.name, info.season
-    t.series_id, t.series_names = info.anilist_id, info.names
+    t.series_id, t.series_names, t.season_names = info.anilist_id, info.names, info.season_names
     return t
 
 

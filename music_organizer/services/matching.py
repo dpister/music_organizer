@@ -68,7 +68,9 @@ def existing_spelling(session: Session, name: str, exclude_track_id: int | None 
 
 def library_artist(session: Session, name: str, exclude_track_id: int | None = None) -> str:
     """Another spelling of the same person already in the library: same name words in any order, joined or with a
-    project tag ('SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'). The most used spelling wins; '' if none."""
+    project tag ('SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'). The most used spelling wins; '' if none.
+    What is found is remembered as an alternative name (a guess: the Names page shows it, and you can take the
+    name out there, after which it is not found again)."""
     want = core_tokens(name)
     if not want:
         return ""
@@ -87,7 +89,12 @@ def library_artist(session: Session, name: str, exclude_track_id: int | None = N
             if n != name and core_tokens(n) == want and " " in n and not re.search(r"[\[\]]", n) \
                     and aliases.is_latin(n):
                 counts[n] = counts.get(n, 0) + 1
-    return max(counts, key=lambda p: counts[p], default="")
+    mine = [aliases.key(name)]
+    counts = {p: n for p, n in counts.items() if not aliases.different(session, "artist", mine, [aliases.key(p)])}
+    best = max(counts, key=lambda p: counts[p], default="")
+    if best:
+        aliases.join(session, "artist", best, name, "library", guess=True)
+    return best
 
 
 def _same_person_names(session: Session, track: Track) -> None:
@@ -121,7 +128,6 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
             return next((p for p in track_parts if aliases.key(p) in same), name)
         same_person = library_artist(session, name, track_id)  # 'SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'
         if same_person:
-            aliases.add(session, "artist", same_person, [name], "library")
             return same_person
         return existing_spelling(session, name, track_id)
 
@@ -155,7 +161,7 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
 def _learn_aliases(session: Session, track: Track, c: musicdb.DbCandidate, parts: list[str]) -> None:
     """A confirmed match tells us other spellings: remember them (Latin name stays canonical)."""
     if aliases.key(c.title) != aliases.key(track.title) and musicdb.detect_variant(c.title) == "original":
-        aliases.add(session, "title", track.title, [c.title], c.provider)
+        aliases.add(session, "title", track.title, [c.title], c.provider, guess=True)
     for latin, native in zip(c.artists, c.native_artists):  # MusicBrainz: romanized + original script
         if aliases.key(latin) != aliases.key(native):
             aliases.add(session, "artist", aliases.canonical(session, "artist", latin) or latin, [native], c.provider)
@@ -167,7 +173,7 @@ def _learn_aliases(session: Session, track: Track, c: musicdb.DbCandidate, parts
                     len(c.artists) == 1 and len(parts) == 1):
                 canon = part if aliases.is_latin(part) or not aliases.is_latin(name) else name
                 aliases.add(session, "artist", aliases.canonical(session, "artist", canon) or canon,
-                            [part, name], c.provider)
+                            [part, name], c.provider, guess=True)
 
 
 def clean_db_title(title: str) -> str:
@@ -659,10 +665,10 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
         db_title = f"{db_title} ({kind})" if kind else db_title
     if db_title and db_title != track.title and not track.is_locked("title"):
         if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
-            aliases.add(session, "title", db_title, [track.title], c.provider)
+            aliases.add(session, "title", db_title, [track.title], c.provider, guess=True)
             set_field(session, track, "title", db_title, origin="database")
         else:
-            aliases.add(session, "title", track.title, [db_title], c.provider)
+            aliases.add(session, "title", track.title, [db_title], c.provider, guess=True)
     if db_featured:
         set_field(session, track, "artist", join_artists(merge_ampersand_groups(
             [*split_artists(track.artist), *split_artists(db_featured)])), origin="database")

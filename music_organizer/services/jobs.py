@@ -110,6 +110,11 @@ def _run(job_id: int, fn: Callable[..., Any], args: tuple) -> None:
         s.commit()
 
 
+def wait_idle(timeout: float = 60) -> None:
+    """Block until every queued job has run (tests: a job must not outlive the database it was started for)."""
+    _executor.submit(lambda: None).result(timeout=timeout)
+
+
 def recent_jobs(session: Session, limit: int = 15) -> list[Job]:
     return list(session.exec(select(Job).order_by(Job.id.desc()).limit(limit)))
 

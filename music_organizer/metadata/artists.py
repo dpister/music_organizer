@@ -96,6 +96,8 @@ def split_artists(text: str, split_ampersand: bool = False) -> list[str]:
     for p in parts:
         p = _strip_unbalanced(p.strip(" -–—"))
         p = re.sub(r"^(?:vo\.|vocals?:|cv\.)\s*", "", p, flags=re.IGNORECASE)  # 'Vo. 歌愛ユキ' -> '歌愛ユキ'
+        if len(parts) > 1:  # 'A, B, & C' / 'A, B, and C': the last name of a list, not a name starting with '&'
+            p = re.sub(r"^(?:[&＆]|and\s)\s*", "", p)
         if p and p.lower() not in {o.lower() for o in out}:
             out.append(p)
     return out

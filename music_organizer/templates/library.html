@@ -89,7 +89,8 @@
       <div class="row actrow">
         <span class="steplabel">Other</span>
         <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
-                onclick="return confirm('Reset the selected songs completely? Their database entries, wrong-entry marks, hints, locks, approvals and own covers are forgotten.')">{{ L.reset_song }}</button>
+                data-confirm="Reset the selected songs?" data-confirm-text="Their database entries, wrong-entry marks, hints, locks, approvals and own covers are forgotten."
+                data-confirm-note="Names and covers go back to what the videos say. The downloaded files stay." data-confirm-ok="Reset songs">{{ L.reset_song }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
           <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">+ Add to playlist ▾</summary>

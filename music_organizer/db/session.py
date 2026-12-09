@@ -23,37 +23,40 @@ def get_engine() -> Engine:
 
 
 def _create_engine() -> Engine:
+    """Only a finished engine is published in `_engine`: another thread (the job worker) must never get one
+    whose tables don't exist yet."""
     global _engine
     if _engine is None:
         data = get_data_dir()
         data.mkdir(parents=True, exist_ok=True)
-        _engine = create_engine(
+        engine = create_engine(
             f"sqlite:///{(data / 'library.db').as_posix()}",
             connect_args={"check_same_thread": False, "timeout": 30},
         )
 
-        @event.listens_for(_engine, "connect")
+        @event.listens_for(engine, "connect")
         def _pragmas(dbapi_conn, _record):
             cur = dbapi_conn.cursor()
             cur.execute("PRAGMA journal_mode=WAL")
             cur.execute("PRAGMA foreign_keys=ON")
             cur.close()
 
-        SQLModel.metadata.create_all(_engine)
-        added = _add_missing_columns(_engine)
+        SQLModel.metadata.create_all(engine)
+        added = _add_missing_columns(engine)
         if ("track", "user_approved") in added:
             # Old versions auto-approved names that merely matched a text pattern. From now on only a
             # database match or the user approves a song: send everything else back to Review once.
-            with _engine.begin() as conn:
+            with engine.begin() as conn:
                 conn.exec_driver_sql("UPDATE track SET needs_review = CASE WHEN db_status = 'matched' "
                                      "AND db_dirty = 0 THEN 0 ELSE 1 END")
         if ("track", "db_edited") in added:
             # "Recheck changed songs" now means: edited by you since the last check. Once: songs waiting for a
             # check that carry a hint or a lock.
-            with _engine.begin() as conn:
+            with engine.begin() as conn:
                 conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
                                      "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
-        _migrate_hints(_engine)
+        _migrate_hints(engine)
+        _engine = engine
     return _engine
 
 

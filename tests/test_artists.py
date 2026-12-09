@@ -10,6 +10,9 @@ from music_organizer.metadata.artists import finalize, normalize_artist_field, s
     ("A featuring B, C", "A, B, C"),
     ("Sayuri x Mafumafu", "Sayuri, Mafumafu"),
     ("MYTH & ROID", "MYTH & ROID"),          # band names with & stay intact
+    ("Ari Ozawa, Natsuki Aikawa, & Mayuka Nomura", "Ari Ozawa, Natsuki Aikawa, Mayuka Nomura"),  # last of a list
+    ("A, B, and C", "A, B, C"),
+    ("& Mayuka Nomura", "& Mayuka Nomura"),  # alone: nothing says it's a list
     ("AC/DC", "AC/DC"),
     ("Ayase / YOASOBI", "Ayase, YOASOBI"),
     ("LiSA, LiSA", "LiSA"),

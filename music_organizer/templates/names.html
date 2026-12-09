@@ -4,10 +4,19 @@
 <div class="pagehead"><h2>Alternative names</h2></div>
 <p class="muted">Other spellings of the same artist, song or anime: romaji / English / Japanese, old artist names, typos.
   Any of them is turned into the <strong>library name</strong> (left) when songs are detected, and all of them are used
-  when searching the databases. Most are learned automatically from AniList, MusicBrainz, iTunes and confirmed matches.</p>
+  when searching the databases. Most are learned automatically from AniList, MusicBrainz, iTunes and confirmed matches.
+  A name with a <span class="guessmark">dashed</span> border is a guess: no database lists it, the app concluded it
+  from how the names read.</p>
+<p class="muted">★ makes a name the library name. ⤴ takes out a name that is somebody or something else: it becomes
+  its own library name, and the songs it named are searched again. ✕ forgets a name. What you take out is never
+  added back automatically; <strong>My corrections</strong> lists it, with a way back. “Merge into…” joins a library name
+  into another one. “Change spelling…” writes the library name another way.</p>
 
 <div class="tabs">
   {% for k in kinds %}<a class="tab {% if kind == k %}on{% endif %}" href="/names?kind={{ k }}">{{ {'artist': 'Artists', 'title': 'Song titles', 'series': 'Anime / series'}[k] }}</a>{% endfor %}
+  <a class="tab {% if kind == 'corrections' %}on{% endif %}" href="/names?kind=corrections"
+     title="What you decided: names kept apart and names you removed">My corrections{% if corrections_count %}<span class="count">{{ corrections_count }}</span>{% endif %}</a>
+  {% if kind != 'corrections' %}
   <form class="search" method="get" action="/names">
     <input type="hidden" name="kind" value="{{ kind }}">
     <span class="search-icon" aria-hidden="true">🔍</span>
@@ -15,8 +24,64 @@
            hx-get="/names" hx-trigger="input changed delay:300ms, search" hx-target="#name-rows" hx-select="#name-rows"
            hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
   </form>
+  {% endif %}
 </div>
 
+{% if kind == 'corrections' %}
+{% set kindname = {'artist': 'Artist', 'title': 'Song title', 'series': 'Anime / series'} %}
+<h3>Names kept apart</h3>
+<p class="muted">Library names you said are not the same (⤴ on a name, or “Not the same” on a suggestion). They are
+  never joined or suggested automatically.</p>
+<table class="plain names corrections">
+  <tbody>
+  {% for k, one, other in kept %}
+  <tr>
+    <td class="muted">{{ kindname[k] }}</td>
+    <td><strong>{{ one }}</strong> <span class="muted">is not</span> <strong>{{ other }}</strong></td>
+    <td class="hintactions">
+      {% for keep, gone in ((one, other), (other, one)) %}
+      <form method="post" action="/names/merge" class="namechip">
+        <input type="hidden" name="kind" value="{{ k }}">
+        <input type="hidden" name="source" value="{{ gone }}"><input type="hidden" name="target" value="{{ keep }}">
+        <button title="They are the same after all: one group, library name “{{ keep }}”. Songs named “{{ gone }}” switch to it.">Merge as “{{ keep }}”</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="/names/allow" class="namechip">
+        <input type="hidden" name="kind" value="{{ k }}">
+        <input type="hidden" name="one" value="{{ one }}"><input type="hidden" name="other" value="{{ other }}">
+        <button title="Forget this decision: they stay two names, but may be suggested as the same or joined again">Undo</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}<tr><td class="muted">Nothing kept apart.</td></tr>{% endfor %}
+  </tbody>
+</table>
+
+<h3>Forbidden names</h3>
+<p class="muted">Names you removed with ✕. They are never added to that library name automatically.</p>
+<table class="plain names corrections">
+  <tbody>
+  {% for k, name, canon in forbidden %}
+  <tr>
+    <td class="muted">{{ kindname[k] }}</td>
+    <td><strong>{{ name }}</strong> <span class="muted">is not a name of</span> <strong>{{ canon }}</strong></td>
+    <td class="hintactions">
+      <form method="post" action="/names" class="namechip">
+        <input type="hidden" name="kind" value="{{ k }}">
+        <input type="hidden" name="canonical" value="{{ canon }}"><input type="hidden" name="name" value="{{ name }}">
+        <button title="It is a name of “{{ canon }}” after all: add it again">Put back</button>
+      </form>
+      <form method="post" action="/names/allow" class="namechip">
+        <input type="hidden" name="kind" value="{{ k }}">
+        <input type="hidden" name="one" value="{{ name }}"><input type="hidden" name="other" value="{{ canon }}">
+        <button title="Forget this decision: the name stays removed, but may be learned again">Undo</button>
+      </form>
+    </td>
+  </tr>
+  {% else %}<tr><td class="muted">No forbidden names.</td></tr>{% endfor %}
+  </tbody>
+</table>
+{% else %}
 <form method="post" action="/names" class="row addname">
   <input type="hidden" name="kind" value="{{ kind }}">
   <input name="canonical" placeholder="Library name (e.g. Kenshi Yonezu)" required size="30">
@@ -25,33 +90,120 @@
   <button class="primary">Add</button>
 </form>
 
+<datalist id="library-names">{% for n in library_names %}<option value="{{ n }}">{% endfor %}</datalist>
+
 <table class="plain names">
   <thead><tr><th>Library name</th><th>Also known as</th></tr></thead>
   <tbody id="name-rows">
+  {% for one, other, why in hints %}
+  <tr class="samehint">
+    <td colspan="2"><div class="row">
+      <span><span class="muted">Possibly the same:</span> <strong>{{ one }}</strong> <span class="muted">and</span>
+        <strong>{{ other }}</strong> <span class="muted">({{ why }})</span></span>
+      <span class="hintactions">
+        {% for keep, gone in ((one, other), (other, one)) %}
+        <form method="post" action="/names/merge" class="namechip">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <input type="hidden" name="source" value="{{ gone }}">
+          <input type="hidden" name="target" value="{{ keep }}">
+          <button title="They are the same: one group, library name “{{ keep }}”. Songs named “{{ gone }}” switch to it.">Merge as “{{ keep }}”</button>
+        </form>
+        {% endfor %}
+        <form method="post" action="/names/different" class="namechip">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <input type="hidden" name="one" value="{{ one }}">
+          <input type="hidden" name="other" value="{{ other }}">
+          <button title="They stay apart and are not suggested again">Not the same</button>
+        </form>
+      </span>
+    </div></td>
+  </tr>
+  {% endfor %}
   {% for canon, items in groups.items() %}
   <tr>
-    <td><strong>{{ canon }}</strong></td>
+    <td><span class="libname"><strong>{{ canon }}</strong>
+      <form method="post" action="/names/forget" class="namechip" data-confirm="Forget these names?"
+            data-confirm-text="“{{ canon }}” and all its other names are forgotten."
+            data-confirm-note="No song changes. The names may be learned again." data-confirm-ok="Forget names">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <input type="hidden" name="canonical" value="{{ canon }}">
+        <button class="x" title="Forget this library name and all its other names. No song changes; the names may be learned again.">✕</button>
+      </form></span>
+    </td>
     <td class="chips"><div class="chiprow">
       {% for a in items if a.name != canon %}
-      <span class="chip" title="from {{ a.source or 'unknown' }}">{{ a.name }}
+      <span class="chip{% if a.guess %} guess{% endif %}" title="{% if a.guess %}a guess, {% endif %}from {{ a.source or 'unknown' }}">{{ a.name }}
         <form method="post" action="/names/{{ a.id }}/prefer" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
           <button class="x star" title="Use this name in the library (songs with any of these names switch to it)">★</button>
         </form>
+        <form method="post" action="/names/{{ a.id }}/split" class="namechip">
+          <input type="hidden" name="kind" value="{{ kind }}">
+          <button class="x out" title="Not {{ canon }}: make it its own library name. Songs it named are searched again; it is never added back automatically.">⤴</button>
+        </form>
         <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
-          <button class="x" title="Remove">✕</button>
+          <button class="x" title="Forget this name (it is not added to {{ canon }} automatically again)">✕</button>
         </form>
       </span>
       {% endfor %}
-      <form method="post" action="/names" class="namechip addalias">
+      <span class="rowtools">
+      <form method="post" action="/names/merge" class="namechip addalias">
+        <input type="hidden" name="kind" value="{{ kind }}">
+        <input type="hidden" name="source" value="{{ canon }}">
+        <input name="target" list="library-names" placeholder="Merge into…" required size="14" autocomplete="off"><button title="“{{ canon }}” is the same as that library name: all its names become names of the other one, and its songs switch to that library name">⇢</button>
+      </form>
+      <form method="post" action="/names/spelling" class="namechip addalias">
         <input type="hidden" name="kind" value="{{ kind }}">
         <input type="hidden" name="canonical" value="{{ canon }}">
-        <input name="name" placeholder="Add a name…" required size="14"><button title="Add as another name of {{ canon }}">+</button>
+        <input name="name" placeholder="Change spelling…" required size="14" autocomplete="off" data-name="{{ canon }}"
+               onfocus="if (!this.value) { this.value = this.dataset.name; this.select() }"><button title="Write the library name this way. Another capitalization or punctuation replaces the spelling; a different name is added and becomes the library name. Songs switch to it.">✓</button>
       </form>
+      </span>
     </div></td>
   </tr>
   {% else %}<tr><td class="muted" colspan="2">{% if q %}Nothing here.{% else %}No names yet. They are collected while songs are detected and checked.{% endif %}</td></tr>{% endfor %}
   </tbody>
 </table>
+{% if merge_ask %}
+<dialog id="merge-dialog" class="dialog">
+  <form method="post" action="{{ '/names' if merge_ask.how != 'spelling' else '/names/spelling' }}">
+    {% set others %}<strong>{{ merge_ask.other }}</strong>{% if merge_ask.names %} and its other names
+      ({{ merge_ask.names|join(', ') }}){% endif %}{% endset %}
+    {% if merge_ask.how == 'move' %}
+    <h3>Move the name?</h3>
+    <p>“<strong>{{ merge_ask.name }}</strong>” is already a name of <strong>{{ merge_ask.other }}</strong>.</p>
+    <p class="muted small">If you continue, it becomes a name of <strong>{{ merge_ask.canon }}</strong> and is no longer
+      a name of <strong>{{ merge_ask.other }}</strong>. Only this name moves; no song changes.</p>
+    {% elif merge_ask.how == 'merge' %}
+    <h3>Merge the two?</h3>
+    <p>“<strong>{{ merge_ask.name }}</strong>” is the library name of a group of its own.</p>
+    <p class="muted small">If you continue, {{ others }} become names of <strong>{{ merge_ask.canon }}</strong>, and its
+      songs switch to that library name (locked fields stay).</p>
+    {% else %}
+    <h3>Merge the two?</h3>
+    <p>“<strong>{{ merge_ask.name }}</strong>” is already a name of <strong>{{ merge_ask.other }}</strong>.</p>
+    <p class="muted small">If you continue, {{ others }} become names of <strong>{{ merge_ask.canon }}</strong>. The
+      library name of the group becomes “{{ merge_ask.name }}”, and the songs of both switch to it (locked fields stay).</p>
+    {% endif %}
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <input type="hidden" name="canonical" value="{{ merge_ask.canon }}">
+    <input type="hidden" name="name" value="{{ merge_ask.name }}">
+    <input type="hidden" name="confirmed" value="1">
+    <div class="row end">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button class="primary">{{ 'Move name' if merge_ask.how == 'move' else 'Merge' }}</button>
+    </div>
+  </form>
+</dialog>
+<script>
+  { // the question belongs to this visit only: not asked again on reload
+    const url = new URL(location);
+    for (const key of ['ask', 'ask_name', 'ask_how']) url.searchParams.delete(key);
+    history.replaceState(null, '', url);
+    document.getElementById('merge-dialog').showModal();
+  }
+</script>
+{% endif %}
+{% endif %}
 {% endblock %}

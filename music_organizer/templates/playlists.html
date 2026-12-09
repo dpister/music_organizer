@@ -33,7 +33,9 @@
         <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="back" value="/playlists">
         <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
       {% endif %}
-      <button type="button" class="danger" data-delete="/playlists/{{ p.id }}/delete" data-name="{{ p.name }}">Delete</button>
+      <form method="post" action="/playlists/{{ p.id }}/delete">
+      <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ p.name }}”?"
+              data-confirm-note="The songs stay in your library; only the playlist is removed." data-confirm-ok="Delete playlist">Delete</button></form>
     </div>
   </div>
   {% else %}<p class="muted">No playlists yet.</p>{% endfor %}
@@ -45,5 +47,4 @@
 <p class="muted small">The default category is saved as you type and set on every song in the playlist whose category is
   only a guess. Categories you chose yourself, or that were clearly detected, stay.</p>
 <datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
-{% include "_delete_dialog.html" %}
 {% endblock %}

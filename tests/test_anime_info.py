@@ -447,3 +447,89 @@ def test_voice_actors_of_a_character_credit_are_kept_as_performers(monkeypatch):
 
 def test_japanese_soundtrack_album_names_the_anime():
     assert anime_info.soundtrack_series("青の祓魔師 オリジナル・サウンドトラック 1") == "青の祓魔師"
+
+
+# ---------- seasons ----------
+
+def test_series_info_names_the_season_of_a_later_entry(monkeypatch):
+    s1 = _media(20, "TV", "Noragami")
+    s2 = _media(21, "TV", "Noragami Aragoto", prequel=s1)
+    monkeypatch.setattr(anime, "_anilist_search", lambda q: s2 if "aragoto" in q.lower() else s1)
+    info = anime.series_info("Noragami Aragoto")
+    assert (info.name, info.season, info.anilist_id, info.season_names) == ("Noragami", 2, 20, ["Noragami Aragoto"])
+    assert anime.series_info("Noragami").season_names == []  # the whole anime's names stand for no season
+
+
+def test_one_season_decision():
+    assert anime.season_from(entry=1, video=2) == 1      # the song's own anime entry is the most certain
+    assert anime.season_from(video=2, asked=1) == 2      # AniList's "1" for the whole anime never replaces it
+    assert anime.season_from(named=2, asked=1) == 2      # 'Noragami Aragoto' stands for season 2
+    assert anime.season_from(asked=3) == 3
+    assert anime.season_from() is None
+
+
+def _noragami(monkeypatch, session, theme=""):
+    """A song the library files under 'Noragami' whose video says 'Noragami Aragoto' (season 2)."""
+    from music_organizer.services import aliases
+    seasons = {"noragami aragoto": anime.SeriesInfo("Noragami", 2, ["Noragami", "Noragami Aragoto"], 20, "TV",
+                                                    {"romaji": "Noragami"}, ["Noragami Aragoto"])}
+    asked = []
+
+    def info(name, language="romaji", anilist_id=None):
+        asked.append((name, anilist_id))
+        return seasons.get(name.lower()) or anime.SeriesInfo("Noragami", 1, ["Noragami"], 20, "TV",
+                                                             {"romaji": "Noragami"})
+    monkeypatch.setattr(anime, "series_info", info)
+    monkeypatch.setattr(anime, "find_song", lambda *a, **k: None)
+    aliases.add(session, "series", "Noragami", ["Noragami Aragoto"], "AniList")
+    t = Track(title="Kyouran Hey Kids!!", artist="THE ORAL CIGARETTES", series="Noragami", category="Anime",
+              theme=theme)
+    session.add(t)
+    session.flush()
+    src = Source(track_id=t.id, external_id="n", url="u", title="Noragami Aragoto OP - Kyouran Hey Kids!!")
+    session.add(src)
+    session.flush()
+    return t, src, asked
+
+
+def test_the_video_spelling_of_the_series_names_the_season(env, session, monkeypatch):
+    from music_organizer.services import aliases
+    from music_organizer.services.anime_info import enrich_anime
+    env.anime_lookup = True
+    t, src, asked = _noragami(monkeypatch, session, "OP")
+    enrich_anime(session, t, env, src)
+    assert asked[0] == ("Noragami Aragoto", None)  # asked with what the video says, not the library name
+    assert (t.series, t.theme, t.series_id) == ("Noragami", "Season 2 OP", 20)
+    assert aliases.season_of_name(session, "Noragami Aragoto") == 2  # remembered for the next import
+    assert aliases.season_of_name(session, "Noragami") is None
+
+
+def test_anilist_first_season_answer_never_replaces_a_known_season(env, session, monkeypatch):
+    from music_organizer.services.anime_info import enrich_anime
+    env.anime_lookup = True
+    t, src, _asked = _noragami(monkeypatch, session, "Season 3 OP")
+    src.title = "Noragami OP - Kyouran Hey Kids!!"  # AniList says 1 for the whole anime
+    enrich_anime(session, t, env, src)
+    assert t.theme == "Season 3 OP"
+
+
+def test_import_uses_the_season_a_series_name_stands_for(env, session):
+    from music_organizer.services import aliases
+    from music_organizer.services.naming import detect
+    aliases.add(session, "series", "Noragami", ["Noragami Aragoto"], "AniList")
+    aliases.tie_series(session, "Noragami", 20, ["Noragami Aragoto"], 2)
+    d = detect("Noragami Aragoto OP - Kyouran Hey Kids!!", "", env, session)
+    assert (d.values["series"], d.values["theme"]) == ("Noragami", "Season 2 OP")
+
+
+def test_a_video_spelling_of_another_anime_is_not_asked(env, session, monkeypatch):
+    """The video's series spelling belongs to another anime we know: the song's own series is asked."""
+    from music_organizer.services import aliases
+    from music_organizer.services.anime_info import enrich_anime
+    env.anime_lookup = True
+    t, src, asked = _noragami(monkeypatch, session, "OP")
+    aliases.add(session, "series", "Bleach", ["Noragami Aragoto Fake"], "AniList")
+    aliases.tie_series(session, "Bleach", 5)
+    src.title = "Noragami Aragoto Fake OP - Kyouran Hey Kids!!"
+    enrich_anime(session, t, env, src)
+    assert asked[0][0] == "Noragami" and t.theme == "OP"

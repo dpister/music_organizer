@@ -266,7 +266,11 @@ is not frozen. A hint is searched with and may be corrected by a match; a locked
 ## What happens at app start
 No song is searched, and no name, entry, cover or state of a checked song changes. The app only:
 - marks jobs that were interrupted by the last shutdown as failed;
-- tidies the alternative names of series (the Names page);
+- tidies the alternative names (the Names page): clean series names, artist names that are a credit of
+  several artists are forgotten, and two groups for one name are joined under the name your songs use
+  ([naming-rules.md](naming-rules.md#one-group-per-name)). Title groups are named after the title their song
+  shows. A series group is tied to the anime (AniList id) its songs are filed under, and two groups of one anime
+  are joined ([series and seasons](naming-rules.md#series-and-seasons)). No song changes;
 - judges the Data of songs that have a search result but were never judged (libraries from before the Data state);
 - queues a format cleanup for songs whose artist or title isn't in the clean format yet (comma list, "feat." moved
   to the artists). It changes the spelling only; it never makes a song "Check DB".

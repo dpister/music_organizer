@@ -4,6 +4,10 @@ Filled automatically from databases (AniList titles + synonyms, MusicBrainz arti
 scripts) and by hand on the Names page. Used to
   - turn any known spelling into the library's canonical name (romaji preferred), and
   - search databases with other spellings (e.g. the Japanese title in the iTunes Japan store).
+
+A group = the names with the same `canonical` (the library name). A name belongs to one group. Groups are joined
+(`merge`, ★ keeps them) and taken apart (`split`, `remove`) on the Names page; what you take apart is remembered
+(`AliasPair` 'different') and never joined automatically again.
 """
 from __future__ import annotations
 
@@ -12,7 +16,8 @@ import unicodedata
 
 from sqlmodel import Session, select
 
-from music_organizer.db.models import Alias
+from music_organizer.db.models import Alias, AliasPair
+from music_organizer.metadata.artists import core_tokens, join_artists, split_artists
 
 KINDS = ("artist", "title", "series")
 
@@ -47,23 +52,155 @@ def same_artist_name(name: str, other: str) -> bool:
     return key(other) in (key(name), key(latin)) or has_japanese(other)
 
 
-def add(session: Session, kind: str, canonical: str, names: list[str], source: str = "") -> int:
-    """Record `names` as alternative names of `canonical`. Existing entries are not overwritten
-    (the first canonical name wins, so a manual choice sticks). Returns how many were added."""
+def loose_key(name: str) -> str:
+    """key() that also reads the long vowels of a Latin spelling the same: 'Nichijō' = 'Nichijou' = 'Nichijo'.
+    Nothing else: no readings of kana or kanji, no l = r (too much overlap to store as "the same name")."""
+    k = key(name)
+    if not is_latin(name):
+        return k
+    k = "".join(unicodedata.normalize("NFKD", c)[0] if ord(c) < 0x250 else c for c in k)  # 'ō' -> 'o'
+    return re.sub(r"uu", "u", re.sub(r"ou|oo", "o", k))
+
+
+def single_artist(name: str) -> bool:
+    """One name, not a credit of several ('SawanoHiroyuki[nZk]:Tielle & Gemie', 'X featuring Y', 'A(CV:B)/C(CV:D)')."""
+    return len(split_artists(name)) <= 1
+
+
+def _group(session: Session, kind: str, canon: str) -> list[Alias]:
+    return list(session.exec(select(Alias).where(Alias.kind == kind, Alias.canonical == canon)))
+
+
+def _keys(rows: list[Alias], canon: str) -> set[str]:
+    return {a.name_key for a in rows} | {key(canon)}
+
+
+def _names(rows: list[Alias], canon: str) -> list[str]:
+    return [a.name for a in rows] + ([] if any(a.name_key == key(canon) for a in rows) else [canon])
+
+
+def _row(session: Session, kind: str, name: str) -> Alias | None:
+    return session.exec(select(Alias).where(Alias.kind == kind, Alias.name_key == key(name))).first()
+
+
+def _owner(session: Session, kind: str, name: str, loose: bool) -> Alias | None:
+    """The stored name that `name` is; for series and titles also one that differs only in its long vowels."""
+    a = _row(session, kind, name)
+    if a is not None or not loose or kind == "artist":  # artists: 'Yuki' and 'Yuuki' are different names
+        return a
+    want = loose_key(name)
+    return next((r for r in session.exec(select(Alias).where(Alias.kind == kind)) if loose_key(r.name) == want), None)
+
+
+# ---------------- what is known about two names of different groups ----------------
+
+def _pairs(session: Session, kind: str, verdict: str) -> set[tuple[str, str]]:
+    return {(p.a_key, p.b_key) for p in session.exec(
+        select(AliasPair).where(AliasPair.kind == kind, AliasPair.verdict == verdict))}
+
+
+def different(session: Session, kind: str, keys_a, keys_b) -> bool:
+    """Did you say that a name of the one side is not a name of the other?"""
+    pairs = _pairs(session, kind, "different")
+    return bool(pairs) and any((min(a, b), max(a, b)) in pairs for a in keys_a for b in keys_b)
+
+
+def _note(session: Session, kind: str, one: str, other: str, verdict: str) -> None:
+    """Remember the verdict about two names (as written)."""
+    (a, a_name), (b, b_name) = sorted(((key(one), one), (key(other), other)))
+    if not a or a == b:
+        return
+    row = session.exec(select(AliasPair).where(AliasPair.kind == kind, AliasPair.a_key == a,
+                                               AliasPair.b_key == b)).first()
+    if row is None:
+        session.add(AliasPair(kind=kind, a_key=a, b_key=b, verdict=verdict, a_name=a_name, b_name=b_name))
+        session.flush()
+    elif verdict == "different" and row.verdict != verdict:  # a hint never undoes your "not the same"
+        row.verdict, row.a_name, row.b_name = verdict, a_name, b_name
+        session.add(row)
+
+
+def _forget_pairs(session: Session, kind: str, keys_a, keys_b) -> None:
+    keys_a, keys_b = set(keys_a), set(keys_b)
+    for p in session.exec(select(AliasPair).where(AliasPair.kind == kind)):
+        if (p.a_key in keys_a and p.b_key in keys_b) or (p.a_key in keys_b and p.b_key in keys_a):
+            session.delete(p)
+    session.flush()
+
+
+def add(session: Session, kind: str, canonical: str, names: list[str], source: str = "", guess: bool = False) -> int:
+    """Record `names` as alternative names of `canonical`. Returns how many were added.
+    - A `canonical` that is already a name of a group means that group: the names join it (no second group).
+    - A name that already belongs to a group stays there (the first canonical name wins, so a manual choice
+      sticks); the two groups become a "possibly the same" hint on the Names page.
+    - Artists: one name each. A credit of several artists is never an alternative name of one of them.
+    - A name you took out of the group (Names page) is not added again.
+    - Song titles: `canonical` is the title the song has (or gets in a moment). It becomes the library name of
+      the group, also when the group is only known by the song's former title ('うっせぇわ' -> 'Usseewa').
+    - A library name alone is not stored: when none of the names is new, nothing is learned. Unless one belongs
+      to another group (kept for the hint), or is the artist / series in another case or spacing ('REOL' ->
+      'Reol': new songs get the library's spelling).
+    guess: the app concluded it; no database lists the names together."""
     canonical = canonical.strip()
-    if not canonical or (kind == "artist" and source != "manual" and junk_artist_name(canonical)):
+    manual = source == "manual"
+    if not canonical:
         return 0
+    if kind == "artist" and not manual and (junk_artist_name(canonical) or not single_artist(canonical)):
+        return 0
+    owner = _owner(session, kind, canonical, loose=not manual)
+    given = canonical
+    if kind == "title" and not manual and owner is None:
+        # The title a song had before (the library name of its group) is among the names: the same song
+        former = [_row(session, kind, (n or "").strip()) for n in names]
+        owner = next((r for r in former if r is not None and r.name_key == key(r.canonical)), None)
+    if owner is not None:
+        canonical = owner.canonical
+    members = _keys(_group(session, kind, canonical), canonical)
     added = 0
-    for name in [canonical, *names]:
+    own: Alias | None = None  # the library name's own row, stored with its first other name
+    hinted = False
+    if kind == "title" and not manual and canonical != given:
+        # Titles: the library name is what the song is called, and that is `given` (now, or in a moment)
+        rows = _group(session, kind, canonical)
+        if not any(a.source == "manual" for a in rows) and not different(session, kind, [key(given)], members):
+            for a in rows:
+                a.canonical = given
+                session.add(a)
+            session.flush()
+            canonical, hinted = given, True
+    for i, name in enumerate([canonical, *names]):
         name = (name or "").strip()
         k = key(name)
         if not k or len(name) > 200:
             continue
-        if kind == "artist" and source != "manual" and not same_artist_name(name, canonical):
+        if kind == "artist" and not manual and not (same_artist_name(name, canonical) and single_artist(name)):
             continue  # a mixed name never goes under another name of the person
-        if session.exec(select(Alias).where(Alias.kind == kind, Alias.name_key == k)).first():
+        if own is not None and k == own.name_key:
+            # the library name in another case or spacing: artists and series get that spelling at import
+            hinted = hinted or (name != own.name and kind != "title")
             continue
-        session.add(Alias(kind=kind, canonical=canonical, name=name, name_key=k, source=source))
+        other = _row(session, kind, name)
+        if other is not None:
+            if other.canonical != canonical and not manual:
+                _note(session, kind, name, canonical, "maybe")
+                hinted = True
+            continue
+        if manual:
+            _forget_pairs(session, kind, [k], members)  # your choice ends an earlier "not the same"
+        elif different(session, kind, [k], members):
+            continue
+        row = Alias(kind=kind, canonical=canonical, name=name, name_key=k, source=source, guess=guess and i > 0)
+        members.add(k)
+        if i == 0 and not manual:
+            own = row
+            continue
+        for r in filter(None, (own, row)):
+            session.add(r)
+            added += 1
+        own = None
+        session.flush()
+    if own is not None and hinted:
+        session.add(own)
         session.flush()
         added += 1
     return added
@@ -74,7 +211,7 @@ def canonical(session: Session, kind: str, name: str, manual_only: bool = False)
     come from a database, which are already official)."""
     if not name:
         return None
-    a = session.exec(select(Alias).where(Alias.kind == kind, Alias.name_key == key(name))).first()
+    a = _row(session, kind, name)
     if a is None or (manual_only and a.source != "manual"):
         return None
     return a.canonical
@@ -91,46 +228,457 @@ def names(session: Session, kind: str, name: str) -> list[str]:
     return out
 
 
-def rename_canonical(session: Session, kind: str, old: str, new: str) -> None:
-    for a in session.exec(select(Alias).where(Alias.kind == kind, Alias.canonical == old)):
-        a.canonical = new
-        session.add(a)
-    add(session, kind, new, [old], "manual")
+def _switch_songs(session: Session, kind: str, keys: set[str], new: str) -> list:
+    """Songs that use one of the names switch to `new`, unless the field is locked. Returns the changed songs."""
+    from music_organizer.db.models import Track  # noqa: PLC0415
+    from music_organizer.services.edits import set_field  # noqa: PLC0415
+    changed = []
+    for t in session.exec(select(Track)):
+        if t.is_locked(kind):
+            continue
+        if kind == "artist":
+            value = join_artists([new if key(p) in keys else p for p in split_artists(t.artist)])
+        else:
+            value = new if key(getattr(t, kind)) in keys else getattr(t, kind)
+        if value != getattr(t, kind) and set_field(session, t, kind, value, origin="cleanup"):
+            changed.append(t)
+    return changed
 
 
 def prefer(session: Session, alias_id: int) -> list:
     """Names page ★: this name becomes the library name of its group (your choice: it wins over automatic names).
     Songs that use any name of the group switch to it, unless the field is locked. Returns the changed songs."""
-    from music_organizer.db.models import Track  # noqa: PLC0415
-    from music_organizer.metadata.artists import join_artists, split_artists  # noqa: PLC0415
-    from music_organizer.services.edits import set_field  # noqa: PLC0415
     chosen = session.get(Alias, alias_id)
     if chosen is None:
         return []
-    group = list(session.exec(select(Alias).where(Alias.kind == chosen.kind, Alias.canonical == chosen.canonical)))
-    new = chosen.name
+    group = _group(session, chosen.kind, chosen.canonical)
+    keys = _keys(group, chosen.canonical)
     for a in group:
-        a.canonical, a.source = new, "manual"
+        a.canonical, a.source = chosen.name, "manual"
         session.add(a)
-    keys = {key(a.name) for a in group} | {key(chosen.canonical)}
-    changed = []
-    for t in session.exec(select(Track)):
-        if t.is_locked(chosen.kind):
-            continue
-        if chosen.kind == "artist":
-            parts = split_artists(t.artist)
-            value = join_artists([new if key(p) in keys else p for p in parts])
-        else:
-            value = new if key(getattr(t, chosen.kind)) in keys else getattr(t, chosen.kind)
-        if value != getattr(t, chosen.kind) and set_field(session, t, chosen.kind, value, origin="cleanup"):
-            changed.append(t)
-    return changed
+    return _switch_songs(session, chosen.kind, keys, chosen.name)
+
+
+def merge(session: Session, kind: str, source: str, target: str) -> list | None:
+    """Names page "Merge into": the group of `source` becomes part of the group of `target` (any of its names).
+    Your choice: it ends an earlier "not the same", and the songs of the merged group switch to the library name
+    (locked fields stay). Returns the changed songs; None if there is no such other group."""
+    src = canonical(session, kind, source) or source
+    tgt = canonical(session, kind, target)
+    rows = _group(session, kind, src)
+    if tgt is None or tgt == src or not rows:
+        return None
+    keys = _keys(rows, src)
+    _forget_pairs(session, kind, keys, _keys(_group(session, kind, tgt), tgt))
+    for a in rows:
+        a.canonical, a.source = tgt, "manual"
+        session.add(a)
+    session.flush()
+    return _switch_songs(session, kind, keys, tgt)
+
+
+def other_group(session: Session, kind: str, canon: str, name: str) -> str | None:
+    """The library name of another group that `name` already belongs to (changing the spelling of `canon` to it
+    would merge the two: the Names page asks first)."""
+    row = _row(session, kind, name.strip())
+    mine = canonical(session, kind, canon) or canon
+    other = row.canonical if row is not None else next(  # (a library name stored without a row of its own)
+        (c for c in session.exec(select(Alias.canonical).where(Alias.kind == kind).distinct())
+         if key(c) == key(name)), None)
+    return other if other is not None and other != mine else None
+
+
+def respell(session: Session, kind: str, canon: str, new: str) -> list:
+    """Names page "Change spelling": the library name of the group becomes `new` (your choice).
+    - Another capitalization, spacing or punctuation of a name of the group: that name is now written this way.
+    - A different name: it is added to the group. One that belongs to another group brings that group along.
+    Songs that use a name of the group switch to it, unless the field is locked. Returns the changed songs."""
+    new = new.strip()
+    canon = canonical(session, kind, canon) or canon
+    if not key(new) or len(new) > 200 or new == canon:
+        return []
+    row = _row(session, kind, new)
+    if row is not None and row.canonical != canon:
+        merge(session, kind, row.canonical, canon)  # the name of another group: they are the same
+    if row is None:
+        _forget_pairs(session, kind, [key(new)], _keys(_group(session, kind, canon), canon))
+        row = Alias(kind=kind, canonical=canon, name=new, name_key=key(new), source="manual")
+    row.name = new
+    session.add(row)
+    session.flush()
+    return prefer(session, row.id)
+
+
+def allow(session: Session, kind: str, one: str, other: str) -> None:
+    """Names page, My corrections tab: forget that you said the two are not the same. They may be suggested or joined
+    again, and a removed name may be learned again."""
+    def keys(name: str) -> set[str]:
+        canon = canonical(session, kind, name)
+        return _keys(_group(session, kind, canon), canon) if canon else {key(name)}
+    _forget_pairs(session, kind, keys(one), keys(other))
+
+
+def corrections(session: Session) -> tuple[list[tuple[str, str, str]], list[tuple[str, str, str]]]:
+    """What you decided on the Names page, for its My corrections tab:
+    - kept apart: (kind, library name, other library name): two groups that are never joined automatically;
+    - forbidden: (kind, name, library name): a name you removed, never added to that group automatically."""
+    kept: set[tuple[str, str, str]] = set()
+    forbidden: set[tuple[str, str, str]] = set()
+    owner: dict[tuple[str, str], str] = {}
+    for a in session.exec(select(Alias)):
+        owner[a.kind, a.name_key] = a.canonical
+        owner.setdefault((a.kind, key(a.canonical)), a.canonical)
+    for p in session.exec(select(AliasPair).where(AliasPair.verdict == "different")):
+        a, b = owner.get((p.kind, p.a_key)), owner.get((p.kind, p.b_key))
+        if a and b and a != b:
+            kept.add((p.kind, *sorted((a, b))))
+        elif a and not b:
+            forbidden.add((p.kind, p.b_name or p.b_key, a))
+        elif b and not a:
+            forbidden.add((p.kind, p.a_name or p.a_key, b))
+    return sorted(kept), sorted(forbidden)
+
+
+def not_same(session: Session, kind: str, one: str, other: str) -> None:
+    """Names page "Not the same" on a hint: the two groups are never joined automatically, nor suggested again."""
+    a, b = canonical(session, kind, one) or one, canonical(session, kind, other) or other
+    if a == b:
+        return
+    for x in _names(_group(session, kind, a), a):
+        for y in _names(_group(session, kind, b), b):
+            _note(session, kind, x, y, "different")
+
+
+def follow(session: Session, kind: str, name: str) -> bool:
+    """A song is now called `name`: if that is a name of a group, it becomes the group's library name, so the
+    Names page shows what the songs show (song titles: the library name is whatever the song is called).
+    Not for groups with your own choices. True if the library name changed."""
+    row = _row(session, kind, name)
+    if row is None or (row.canonical == name and row.name == name):
+        return False
+    group = _group(session, kind, row.canonical)
+    if any(a.source == "manual" for a in group):
+        return False
+    row.name = name
+    for a in group:
+        a.canonical = name
+        session.add(a)
+    session.flush()
+    return True
+
+
+def _take_out(session: Session, a: Alias) -> None:
+    """Remember that this name is not a name of its group."""
+    for other in _names(_group(session, a.kind, a.canonical), a.canonical):
+        _note(session, a.kind, a.name, other, "different")
 
 
 def remove(session: Session, alias_id: int) -> None:
+    """Names page ✕: the name is forgotten, and never added to this group automatically again."""
     a = session.get(Alias, alias_id)
     if a:
+        for p in session.exec(select(AliasPair).where(AliasPair.kind == a.kind)):
+            if a.name_key in (p.a_key, p.b_key):
+                session.delete(p)  # what was known about the name and other groups ends with it
+        session.flush()
+        _take_out(session, a)
         session.delete(a)
+
+
+def remove_group(session: Session, kind: str, canon: str) -> None:
+    """Names page ✕ on a library name: the whole group is forgotten (it may be learned again)."""
+    for a in _group(session, kind, canon):
+        session.delete(a)
+
+
+def split(session: Session, alias_id: int) -> list[int]:
+    """Names page ⤴: this name is somebody / something else. It becomes its own library name (still used for
+    searching) and never joins the group automatically again. Returns the songs to check again: those that use
+    the group's library name and got it through this name (it is in their video's title or in their history)."""
+    a = session.get(Alias, alias_id)
+    if a is None or a.name_key == key(a.canonical):
+        return []
+    old = a.canonical
+    _take_out(session, a)
+    a.canonical, a.source, a.guess = a.name, "manual", False
+    a.series_id = a.season = None  # it is not that anime
+    session.add(a)
+    session.flush()
+    return _songs_named_through(session, a.kind, old, a.name)
+
+
+def _songs_named_through(session: Session, kind: str, library_name: str, name: str) -> list[int]:
+    from music_organizer.db.models import ChangeLog, Source, Track  # noqa: PLC0415
+    k, lib = key(name), key(library_name)
+    if len(k) < 2:
+        return []
+    out = []
+    for t in session.exec(select(Track)):
+        used = [key(p) for p in split_artists(t.artist)] if kind == "artist" else [key(getattr(t, kind))]
+        if lib not in used or t.is_locked(kind) or t.user_approved:
+            continue
+        texts = [x for s in session.exec(select(Source).where(Source.track_id == t.id)) for x in (s.title, s.uploader)]
+        texts += [x for c in session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id, ChangeLog.field == kind))
+                  for x in (c.old_value, c.new_value)]
+        if any(k in key(x or "") for x in texts):
+            out.append(t.id)
+    return out
+
+
+def join(session: Session, kind: str, library_name: str, name: str, source: str = "", guess: bool = False) -> bool:
+    """The app found that `name` is `library_name` written another way: remember it, so the Names page shows it
+    and new songs get the library name at once. The whole group of `name` joins; `library_name` becomes the
+    group's library name. Nothing happens to names you chose yourself or said are not the same. True if joined."""
+    target = canonical(session, kind, library_name)
+    cur = canonical(session, kind, name)
+    if cur is None:
+        add(session, kind, target or library_name, [name], source, guess)
+        return canonical(session, kind, name) is not None
+    if cur == target:
+        return True
+    mine = _group(session, kind, cur)
+    theirs = _group(session, kind, target) if target else []
+    if any(a.source == "manual" for a in mine) or different(
+            session, kind, _keys(mine, cur), _keys(theirs, target or library_name)):
+        return False
+    new = target if any(a.source == "manual" for a in theirs) else library_name
+    for a in [*mine, *theirs]:
+        a.canonical = new
+        if a.name_key == key(name):
+            a.guess = guess
+        session.add(a)
+    session.flush()
+    if _row(session, kind, new) is None:
+        session.add(Alias(kind=kind, canonical=new, name=new, name_key=key(new), source=source))
+        session.flush()
+    return True
+
+
+def tie_series(session: Session, name: str, series_id: int | None, season_names: list[str] = (),
+               season: int | None = None) -> str | None:
+    """AniList says the series `name` is the anime `series_id` (its first season's id), and `season_names` are the
+    names of its season `season` ('Noragami Aragoto' -> 2). The group of `name` is tied to that anime, and every
+    other group tied to it joins it, as does a group of a season's name that no other anime has (one group per
+    anime: 'Noragami Aragoto' learned on its own goes under 'Noragami'), unless you said they are not the same.
+    A group with your own choice keeps its library name. The season names remember their season.
+    Returns the library name of the group."""
+    canon = canonical(session, "series", name)
+    if not series_id or canon is None:
+        return canon
+    season_keys = {key(n) for n in season_names}
+    others = {a.canonical for a in session.exec(select(Alias).where(
+        Alias.kind == "series", Alias.series_id == series_id, Alias.canonical != canon))}
+    for k in season_keys:  # a group of its own for a season's name ('Noragami Aragoto'), no other anime's
+        a = session.exec(select(Alias).where(Alias.kind == "series", Alias.name_key == k)).first()
+        if a is not None and a.canonical != canon and not any(
+                r.series_id not in (None, series_id) for r in _group(session, "series", a.canonical)):
+            others.add(a.canonical)
+    for other in sorted(others):
+        theirs = _group(session, "series", other)
+        mine = _group(session, "series", canon)
+        if different(session, "series", _keys(mine, canon), _keys(theirs, other)):
+            continue
+        keep = other if any(a.source == "manual" for a in theirs) and not any(a.source == "manual" for a in mine) \
+            else canon
+        for a in [*mine, *theirs]:
+            a.canonical = keep
+            session.add(a)
+        session.flush()
+        canon = keep
+    for a in _group(session, "series", canon):
+        if a.series_id is None:
+            a.series_id = series_id
+            session.add(a)
+    session.flush()
+    if season:
+        for n in season_names:
+            row = _row(session, "series", n)
+            if row is not None and row.canonical == canon and row.season != season:
+                row.season = season
+                session.add(row)
+        session.flush()
+    return canon
+
+
+def season_of_name(session: Session, name: str) -> int | None:
+    """The season a series name stands for ('Noragami Aragoto' -> 2), if AniList said so (tie_series)."""
+    row = _row(session, "series", name) if name else None
+    return row.season if row is not None else None
+
+
+def hints(session: Session, kind: str) -> list[tuple[str, str, str]]:
+    """Groups that are possibly the same, for the Names page: (library name, other library name, why).
+    - a database listed a name of the one under the other, or
+    - two of their names differ only in their long vowels ('Aoi Yuki' / 'Aoi Yūki'), or
+    - artists: two of their names have the same words in another order ('Hatsune Miku' / 'Miku Hatsune').
+    Not the ones you said are not the same."""
+    rows = list(session.exec(select(Alias).where(Alias.kind == kind)))
+    owner = {a.name_key: (a.canonical, a.name) for a in rows}
+    groups: dict[str, set[str]] = {}
+    for a in rows:
+        groups.setdefault(a.canonical, {key(a.canonical)}).add(a.name_key)
+        owner.setdefault(key(a.canonical), (a.canonical, a.canonical))  # a group without a row for its own name
+    found: dict[tuple[str, str], str] = {}
+    for x, y in _pairs(session, kind, "maybe"):
+        a, b = owner.get(x), owner.get(y)
+        if a is not None and b is not None and a[0] != b[0]:
+            found.setdefault(tuple(sorted((a[0], b[0]))), f"a database lists “{a[1]}” and “{b[1]}” as the same")
+    loose: dict[str, Alias] = {}
+    for a in rows:
+        first = loose.setdefault(loose_key(a.name), a)
+        if first.canonical != a.canonical:
+            found.setdefault(tuple(sorted((first.canonical, a.canonical))),
+                             f"“{first.name}” and “{a.name}” are spelled almost the same")
+    words: dict[frozenset, Alias] = {}
+    for a in rows if kind == "artist" else []:
+        tokens = core_tokens(a.name)
+        first = words.setdefault(tokens, a) if tokens else a
+        if first.canonical != a.canonical:
+            found.setdefault(tuple(sorted((first.canonical, a.canonical))),
+                             f"“{first.name}” and “{a.name}” are the same words")
+    no = _pairs(session, kind, "different")
+    return sorted((a, b, why) for (a, b), why in found.items()
+                  if not any((min(x, y), max(x, y)) in no for x in groups[a] for y in groups[b]))
+
+
+def tidy(session: Session) -> int:
+    """At app start, for names learned before the rules above existed. Returns how many names changed.
+    - Artist names that are a credit of several artists are forgotten (not your own).
+    - A title group is named after the title its song shows ("'サイサキ / Saisaki' Music Video" -> 'SAISAKI').
+    - A song title without any other name says nothing and is forgotten (not your own, not one in a hint).
+      An artist or series alone stays: it is the spelling new songs get ('REOL' -> 'Reol').
+    - Two groups for one name are joined: a library name that is itself a name of another group ('Black Butler'
+      under 'Kuroshitsuji'), and for series and titles names that differ only in their long vowels. The library
+      name your songs use more stays. Never what you said is not the same.
+    - Series: a group gets the anime its songs are filed under (their AniList id), and two groups of one anime
+      are joined."""
+    from music_organizer.db.models import Track  # noqa: PLC0415
+    changed = 0
+    for a in session.exec(select(Alias).where(Alias.kind == "artist", Alias.source != "manual")):
+        if not (single_artist(a.name) and single_artist(a.canonical)):
+            session.delete(a)
+            changed += 1
+    for a in session.exec(select(Alias).where(Alias.guess == False,  # noqa: E712
+                                              Alias.source.in_(("library", "YouTube title")))):
+        a.guess = True  # learned by comparing how names read, before that was recorded
+        session.add(a)
+    session.flush()
+    for name, series_id in set(session.exec(select(Track.series, Track.series_id).where(
+            Track.series_id != None))):  # noqa: E711 - groups learned before they were tied to their anime
+        canon = canonical(session, "series", name or "")
+        for a in _group(session, "series", canon) if canon else []:
+            if a.series_id is None:
+                a.series_id = series_id
+                session.add(a)
+                changed += 1
+    session.flush()
+    for kind in KINDS:
+        used: dict[str, int] = {}
+        for value in session.exec(select(getattr(Track, kind))):
+            for n in (split_artists(value) if kind == "artist" else [value or ""]):
+                used[key(n)] = used.get(key(n), 0) + 1
+                used[n] = used.get(n, 0) + 1  # the very spelling
+        skip: set[tuple[str, str]] = set()
+        while True:
+            rows = list(session.exec(select(Alias).where(Alias.kind == kind).order_by(Alias.id)))
+            owner = {a.name_key: a.canonical for a in rows}
+            groups: dict[str, list[Alias]] = {}
+            for a in rows:
+                groups.setdefault(a.canonical, []).append(a)
+            pair = next(((c, owner[key(c)]) for c in groups
+                         if owner.get(key(c), c) != c and (c, owner[key(c)]) not in skip), None)
+            if pair is None and kind == "series":  # two groups tied to one anime
+                anime: dict[int, str] = {}
+                for a in rows:
+                    first = anime.setdefault(a.series_id, a.canonical) if a.series_id else a.canonical
+                    if first != a.canonical and (a.canonical, first) not in skip:
+                        pair = (a.canonical, first)
+                        break
+            if pair is None and kind != "artist":
+                loose: dict[str, str] = {}
+                for a in rows:
+                    first = loose.setdefault(loose_key(a.name), a.canonical)
+                    if first != a.canonical and (a.canonical, first) not in skip:
+                        pair = (a.canonical, first)
+                        break
+            if pair is None:
+                break
+            skip.add(pair)
+            one, other = pair
+            if different(session, kind, _keys(groups[one], one), _keys(groups[other], other)):
+                continue
+
+            def rank(c: str) -> tuple:
+                return (any(a.source == "manual" for a in groups[c]), used.get(key(c), 0), used.get(c, 0),
+                        len(groups[c]), c == other)
+            keep = max((one, other), key=rank)
+            for a in groups[one if keep == other else other]:
+                a.canonical = keep
+                session.add(a)
+                changed += 1
+            session.flush()
+    shown = set(session.exec(select(Track.title)))
+    for title in sorted(t for t in shown if t):  # the library name of a title is what the song is called
+        if canonical(session, "title", title) not in shown:  # (two songs, 'Again' and 'again': the first stays)
+            changed += follow(session, "title", title)
+    changed += _titles_to_their_songs(session)
+    for kind in KINDS:  # every group has a row for its own library name ("is also called" looks names up by row)
+        rows = list(session.exec(select(Alias).where(Alias.kind == kind)))
+        have = {a.name_key for a in rows}
+        for canon in sorted({a.canonical for a in rows if key(a.canonical) not in have}):
+            session.add(Alias(kind=kind, canonical=canon, name=canon, name_key=key(canon),
+                              source=next(a.source for a in rows if a.canonical == canon)))
+            changed += 1
+        session.flush()
+    for kind in ("title",):
+        rows = list(session.exec(select(Alias).where(Alias.kind == kind)))
+        size: dict[str, int] = {}
+        for a in rows:
+            size[a.canonical] = size.get(a.canonical, 0) + 1
+        hinted = {k for pair in _pairs(session, kind, "maybe") for k in pair}
+        for a in rows:
+            if size[a.canonical] == 1 and a.name_key == key(a.canonical) and a.source != "manual" \
+                    and a.name_key not in hinted:
+                session.delete(a)
+                changed += 1
+    session.flush()
+    return changed
+
+
+def _titles_to_their_songs(session: Session) -> int:
+    """Title groups no song shows any more, although one song was called that once (its history says so): the
+    group is that song's, under the title it shows now ('うっせぇわ' + '【Ado】うっせぇわ' -> 'Usseewa'). They were
+    learned before a song's new title joined the group of its former one. Returns how many names changed."""
+    from music_organizer.db.models import ChangeLog, Track  # noqa: PLC0415
+    shown = {key(t or "") for t in session.exec(select(Track.title))}
+    once: dict[str, set[int]] = {}
+    for c in session.exec(select(ChangeLog).where(ChangeLog.field == "title")):
+        for value in (c.old_value, c.new_value):
+            once.setdefault(key(value or ""), set()).add(c.track_id)
+    groups: dict[str, list[Alias]] = {}
+    for a in session.exec(select(Alias).where(Alias.kind == "title")):
+        groups.setdefault(a.canonical, []).append(a)
+    changed = 0
+    for canon, rows in groups.items():
+        keys = _keys(rows, canon)
+        songs = set().union(*(once.get(k, set()) for k in keys))
+        if keys & shown or len(songs) != 1 or any(a.source == "manual" for a in rows):
+            continue
+        track = session.get(Track, songs.pop())
+        if track is None or not key(track.title):
+            continue
+        theirs = _group(session, "title", canonical(session, "title", track.title) or track.title)
+        if any(a.source == "manual" for a in theirs) or different(session, "title", keys, _keys(theirs, track.title)):
+            continue
+        for a in [*rows, *theirs]:
+            a.canonical = track.title
+            session.add(a)
+        if not theirs:
+            session.add(Alias(kind="title", canonical=track.title, name=track.title, name_key=key(track.title),
+                              source=rows[0].source))
+        session.flush()
+        changed += len(rows)
+    return changed
 
 
 def canonical_artists(session: Session, artists: list[str]) -> list[str]:

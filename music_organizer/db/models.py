@@ -185,4 +185,24 @@ class Alias(SQLModel, table=True):
     name: str
     name_key: str  # normalized name for lookups
     source: str = ""  # AniList, MusicBrainz, iTunes, manual, ...
+    guess: bool = False  # the app concluded it (names that read alike, same words); no database lists the two together
+    # Series only: the anime (AniList id of its first season) the group stands for, and the season this name is
+    # the name of ('Noragami Aragoto' -> 2); None for the names of the whole anime.
+    series_id: int | None = None
+    season: int | None = None
     created_at: datetime = Field(default_factory=utcnow)
+
+
+class AliasPair(SQLModel, table=True):
+    """What is known about two names (their keys, a_key < b_key) that are not in one group:
+    'different' = you said they are not the same (never joined automatically again);
+    'maybe' = a database listed them together, but each already belongs to another group (Names page hint)."""
+    __table_args__ = (UniqueConstraint("kind", "a_key", "b_key"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str = Field(index=True)
+    a_key: str
+    b_key: str
+    verdict: str = "different"
+    a_name: str = ""  # the names as written, for the Names page (a name you removed has no other record)
+    b_name: str = ""

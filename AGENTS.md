@@ -9,7 +9,8 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   pykakasi (Japanese readings, only to *compare* names across scripts: `metadata/romaji.py`)
 - Music databases: Deezer → iTunes → MusicBrainz, plus iTunes Japan for Japanese-script names (`metadata/musicdb.py`)
 - Anime databases: AnisongDB → AnimeThemes → Anime News Network encyclopedia (XML) → Jikan/MyAnimeList, plus
-  AniList for official names and season numbers (`metadata/anime.py`). Every provider is retried with AniList's
+  AniList for official names and season numbers (`metadata/anime.py`; one season decision: `anime.season_from`;
+  series alias groups carry the AniList id and the season of each name: `aliases.tie_series`). Every provider is retried with AniList's
   official names when the spelling finds nothing. AnisongDB is also searched by song title / artist
   (`find_song`): "which anime is this song from?" after a database check (`services/anime_info.py`).
 - **Every online call goes through `metadata/http.py`** (`get_json`/`get_bytes`, or `http.acquire(provider)` before
@@ -46,6 +47,9 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
   (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
   is unreachable.
 - Each song is stored once. Playlists are published as `.m3u8` files and a `PLAYLISTS`/Grouping tag (`export/playlists.py`).
+- Alternative names (`services/aliases.py`, Names page): a group = the names with one `canonical`; a name is in
+  one group. Learn names only through `aliases.add` / `aliases.join` (they keep one group per name, refuse
+  multi-artist credits and respect what you took apart: `AliasPair`). `guess=True` for names the app concluded.
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
 - File names/folders come from templates in config (`metadata/tagger.py`); `sync_track_file` renames + retags after changes.
@@ -76,5 +80,11 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
 ## Conventions
 - User data lives in `data/` (git-ignored). Tests use a temp data dir and never hit the network
   (`anime_lookup=False`, `music_db_lookup=False`; providers are monkeypatched).
+  The `env` fixture waits for the job worker (`jobs.wait_idle`) before it leaves a test's database: a job
+  must never run in the next test.
 - Title parsing is rule-based (`metadata/title_parser.py`); add real-world titles as test cases in `tests/test_title_parser.py`.
 - Never delete user files outside what the app created (m3u8 marker).
+- Anything that deletes or resets asks in the app's own window, never `confirm()`: put `data-confirm="Title?"`
+  (plus `-text`, `-note`, `-ok`) on the form or its button (script and `<dialog>` in `templates/base.html`).
+- A form that reloads the page keeps the scroll position (script in `templates/base.html`); redirect back to the
+  page the form was on, with its query (`app._back_to_names`), never to a bare URL.

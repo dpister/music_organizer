@@ -49,7 +49,9 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     if not cfg.anime_lookup or track.category != "Anime":
         return []
     before = {f: getattr(track, f) for f in ("series", "theme", "title", "artist")}
-    kind, number, season, is_ost = anime.parse_theme_label(track.theme)
+    kind, number, known_season, is_ost = anime.parse_theme_label(track.theme)
+    entry_season = asked_season = None
+    video_series = _video_series(session, track, cfg, src)  # 'Noragami Aragoto' (the library says 'Noragami')
     lang = cfg.anime_name_language
     titles = aliases.names(session, "title", track.title)
     if candidate is not None and candidate.title:  # the database's own title ('残酷な天使のテーゼ')
@@ -66,11 +68,12 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     trusted = track.db_status == "matched" or track.user_approved
     # a character song is listed under its voice actors, whom we don't credit
     singers = [*artists, *(candidate.performers if candidate is not None else [])]
-    found = anime.find_song(titles, singers, track.series, kind, lang, number, season) if (titles or singers) else None
+    found = anime.find_song(titles, singers, track.series, kind, lang, number, known_season) \
+        if (titles or singers) else None
     swapped = False
     if found is None and titles and artists:
         # 'Snow Halation - µ's': the video may write title and artist the other way round
-        found = anime.find_song(artists, titles, track.series, kind, lang, number, season)
+        found = anime.find_song(artists, titles, track.series, kind, lang, number, known_season)
         swapped = found is not None
     series, series_id, names = "", None, {}
     if found and swapped and not trusted:
@@ -81,29 +84,37 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
             or (found.artist if romaji.is_latin(found.artist) else "")
         if song and singer and not track.is_locked("title") and not track.is_locked("artist") \
                 and not track.is_hinted("title") and not track.is_hinted("artist"):
-            aliases.add(session, "title", song, [track.artist], found.provider)
+            aliases.add(session, "title", song, [track.artist], found.provider, guess=True)
             _set(session, track, "title", song)
             _set(session, track, "artist", singer)
     if found:
-        season = found.season
+        entry_season = found.season
         if found.series_id:  # AniList confirmed the anime: its name (never another database's spelling)
             series, series_id, names = found.series, found.series_id, found.series_names
         if found.kind:
             kind, number, is_ost = found.kind, found.number, False
         aliases.add(session, "series", found.series, found.series_aliases, found.provider)
+        aliases.tie_series(session, found.series, found.series_id, found.season_names, found.season)
         if trusted:
             _romanize_from_theme(session, track, found)
     if not series_id:
         album_series = soundtrack_series(candidate.album) if candidate is not None else ""
         name = track.series or album_series  # 'Kiseijuu Sei no Kakuritsu Original Soundtrack'
         if name:
-            info = anime.series_info(name, lang, _library_series_id(session, track, name))
+            library_id = _library_series_id(session, track, name)
+            # Asked with the video's own spelling: 'Noragami Aragoto' is season 2, the library's 'Noragami' only
+            # names the anime. If the spelling finds another anime than the song's, the library name decides.
+            known_id = track.series_id or library_id
+            info = anime.series_info(video_series, lang) if video_series else None
+            if info is None or not info.anilist_id or (known_id and info.anilist_id != known_id):
+                info = anime.series_info(name, lang, library_id)
             if info.anilist_id:
                 series, series_id, names = info.name, info.anilist_id, info.names
-                season = info.season or season
+                asked_season = info.season
                 if not track.series:
                     is_ost = not kind
                 aliases.add(session, "series", info.name, [name, *info.aliases], "AniList")
+                aliases.tie_series(session, info.name, info.anilist_id, info.season_names, info.season)
             elif track.series and not track.is_locked("series") and not track.is_hinted("series") \
                     and anime.anilist_knows(track.series) is False:
                 # The video's 'Artist - Title「X」': X is no anime (an album, a game): not a series
@@ -114,8 +125,28 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
         session.add(track)
         if _set(session, track, "series", series):
             _same_name_everywhere(session, track, series_id, series)
+    named_season = aliases.season_of_name(session, video_series) if video_series else None
+    season = anime.season_from(entry_season, known_season, named_season, asked_season)
     _set(session, track, "theme", anime.theme_label(kind, number, season, is_ost))
     return [f for f, v in before.items() if getattr(track, f) != v]
+
+
+def _video_series(session: Session, track: Track, cfg: Config, src) -> str:
+    """The series as the video writes it ('Noragami Aragoto'): it may say which season, the library name of the
+    anime ('Noragami') doesn't. When it is a name of the song's series, or of no other anime we know (a group of
+    its own, not tied to an anime: AniList, asked with it, says which anime it is)."""
+    if src is None or not track.series:
+        return ""
+    from music_organizer.metadata.title_parser import ParseRules, parse_title  # noqa: PLC0415
+    written = anime.clean_series_name(parse_title(src.title or "", src.uploader or "",
+                                                  ParseRules(cfg.noise_words)).series)
+    if not written or aliases.key(written) == aliases.key(track.series):
+        return ""
+    canon = aliases.canonical(session, "series", written)
+    if canon is None or aliases.key(canon) == aliases.key(track.series):
+        return written
+    tied = {a.series_id for a in aliases._group(session, "series", canon)} - {None}
+    return written if not tied or tied == {track.series_id} else ""
 
 
 def _library_series_id(session: Session, track: Track, name: str) -> int | None:
@@ -171,7 +202,8 @@ def _romanize_from_theme(session: Session, track: Track, found: anime.ThemeInfo)
     """The anime song database writes names in romaji: use them for Japanese-script names of this song."""
     if found.song_title and romaji.has_japanese(track.title) and romaji.is_latin(found.song_title) \
             and (found.title_match in ("exact", "loose") or romaji.same_name(track.title, found.song_title, 80)):
-        aliases.add(session, "title", found.song_title, [track.title], found.provider)
+        aliases.add(session, "title", found.song_title, [track.title], found.provider,
+                    guess=found.title_match != "exact")
         _set(session, track, "title", found.song_title)
     parts = split_artists(track.artist)
     new = list(parts)
@@ -182,7 +214,8 @@ def _romanize_from_theme(session: Session, track: Track, found: anime.ThemeInfo)
             if any(romaji.same_name(part, n, 85) for n in names) or part in names:
                 latin = next((n for n in names if romaji.is_latin(n)), "")
                 if latin:
-                    aliases.add(session, "artist", latin, [part, *names], found.provider)
+                    aliases.add(session, "artist", latin, names, found.provider)
+                    aliases.add(session, "artist", latin, [part], found.provider, guess=part not in names)
                     new[i] = latin
                 break
     if new != parts:
@@ -217,7 +250,7 @@ def romanize(session: Session, track: Track, src=None, candidate: musicdb.DbCand
                          if romaji.is_latin(n) and romaji.same_name(n, title, 80)),
                         key=lambda n: romaji.similarity(n, title), default="")
         if latin:
-            aliases.add(session, "title", latin, [title], source)
+            aliases.add(session, "title", latin, [title], source, guess=source != "manual")
             if _set(session, track, "title", latin):
                 changed.append("title")
     return changed
@@ -309,7 +342,7 @@ def _latin_artist(session: Session, name: str, text: str, mb_id: str = "") -> st
         return known
     contained = _known_inside(session, name)  # '酸欠少女さユり' contains 'さユり' (Sayuri)
     if contained:
-        aliases.add(session, "artist", contained, [name], "library")
+        aliases.add(session, "artist", contained, [name], "library", guess=True)
         return contained
     latin = romaji.nice_case(romaji.latin_in_text(name, text)) if text else ""
     source = "YouTube title"
@@ -320,6 +353,6 @@ def _latin_artist(session: Session, name: str, text: str, mb_id: str = "") -> st
             latin = ""
         source = "MusicBrainz"
     if latin:
-        aliases.add(session, "artist", latin, [name], source)
+        aliases.add(session, "artist", latin, [name], source, guess=source == "YouTube title")
         return latin
     return name

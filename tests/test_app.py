@@ -182,7 +182,8 @@ def test_playlist_default_category_only_replaces_guesses(env, session):
         r = client.post(f"/playlists/{pl.id}/category", data={"category": "Anime"})
         assert "1 song updated" in r.text
         html = client.get("/playlists").text
-        assert "Refresh playlists" in html and "Export now" not in html and "delete-dialog" in html
+        assert "Refresh playlists" in html and "Export now" not in html
+        assert 'data-confirm="Delete playlist?"' in html and "confirm-dialog" in html  # asked in the app's own window
         assert "apply to all songs now" not in html
     session.expire_all()
     assert [session.get(Track, t.id).category for t in (guess, detected, mine)] == ["Anime", "Game", "Music"]

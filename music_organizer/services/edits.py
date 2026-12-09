@@ -6,6 +6,7 @@ from sqlmodel import Session, select
 from music_organizer.db.models import EDITABLE_FIELDS, ChangeLog, Track, utcnow
 from music_organizer.metadata.artists import normalize_artist_field
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
+from music_organizer.services import aliases
 
 
 # Fields that decide which database entry a song matches.
@@ -58,6 +59,8 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
         return False
     setattr(track, field, value)
     track.updated_at = utcnow()
+    if field == "title":
+        aliases.follow(session, "title", value)  # the Names page shows the title the song shows
     if origin == "manual" and field in SEARCH_FIELDS:
         track.db_edited = True  # "Recheck changed songs" picks it up
     # Format-only cleanups and our own database fills don't count as "changed since the last check".

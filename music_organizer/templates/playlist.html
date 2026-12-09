@@ -25,7 +25,9 @@
       <input type="hidden" name="name" value="{{ pl.name }}"><input type="hidden" name="back" value="/playlists/{{ pl.id }}">
       <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
     {% endif %}
-    <button type="button" class="danger" data-delete="/playlists/{{ pl.id }}/delete" data-name="{{ pl.name }}">Delete playlist</button>
+    <form method="post" action="/playlists/{{ pl.id }}/delete">
+      <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ pl.name }}”?"
+              data-confirm-note="The songs stay in your library; only the playlist is removed." data-confirm-ok="Delete playlist">Delete playlist</button></form>
   </div>
   <p class="muted small">The default category is saved as you type and set on every song whose category is only a guess.
     Deleting a playlist never deletes songs.</p>
@@ -89,5 +91,4 @@
     });
   })();
 </script>
-{% include "_delete_dialog.html" %}
 {% endblock %}

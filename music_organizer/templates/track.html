@@ -45,7 +45,8 @@
 
     <div class="row actions">
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/do/reset-song" onsubmit="return confirm('Reset this song completely? Its database entry, wrong-entry marks, hints, locks, approvals and own cover are forgotten.')">
+      <form method="post" action="/tracks/{{ t.id }}/do/reset-song" data-confirm="Reset this song?" data-confirm-text="Its database entry, wrong-entry marks, hints, locks, approvals and own cover are forgotten."
+            data-confirm-note="Names and cover go back to what the video says. The downloaded file stays." data-confirm-ok="Reset song">
         <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
     </div>
 

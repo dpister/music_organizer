@@ -9,7 +9,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, fields
 from pathlib import Path
 from typing import Annotated
-from urllib.parse import quote, unquote
+from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
 import yt_dlp
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
@@ -1271,7 +1271,12 @@ def jobs_panel(request: Request, session: SessionDep):
 # ---------------- alternative names ----------------
 
 @app.get("/names", response_class=HTMLResponse)
-def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = ""):
+def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = "", ask: str = "",
+               ask_name: str = "", ask_how: str = "spelling"):
+    kept, forbidden = alias_service.corrections(session)
+    if kind == "corrections":  # what you took apart or removed, with a way back
+        return render(request, "names.html", kind=kind, q="", kinds=alias_service.KINDS, kept=kept,
+                      forbidden=forbidden, corrections_count=len(kept) + len(forbidden))
     stmt = select(Alias).where(Alias.kind == kind)
     rows = list(session.exec(stmt.order_by(Alias.canonical, Alias.name)))
     if q.strip():  # not only exact spellings, best matches first (services/search.py)
@@ -1280,42 +1285,133 @@ def names_page(request: Request, session: SessionDep, kind: str = "artist", q: s
     groups: dict[str, list[Alias]] = {}
     for a in rows[:5000]:
         groups.setdefault(a.canonical, []).append(a)
-    return render(request, "names.html", kind=kind, q=q, groups=groups, kinds=alias_service.KINDS)
+    hints = [] if q.strip() else alias_service.hints(session, kind)
+    # A name that already belongs to another group ("Change spelling", "is also called"): asked first
+    other = alias_service.other_group(session, kind, ask, ask_name) if ask and ask_name else None
+    if other and ask_how != "spelling":  # its library name: the groups merge; another of its names: only it moves
+        ask_how = "merge" if alias_service.key(other) == alias_service.key(ask_name) else "move"
+    merge_ask = {"canon": ask, "name": ask_name.strip(), "other": other, "how": ask_how,
+                 "names": alias_service.names(session, kind, other)[1:]} if other else None
+    library_names = sorted({a.canonical for a in rows})
+    return render(request, "names.html", kind=kind, q=q, groups=groups, kinds=alias_service.KINDS, hints=hints,
+                  library_names=library_names, corrections_count=len(kept) + len(forbidden), merge_ask=merge_ask)
+
+
+def _back_to_names(request: Request, kind: str, **ask: str) -> RedirectResponse:
+    """Back to the Names page as it was: the same tab and search. ask: a question to show there."""
+    ref = urlsplit(request.headers.get("referer", ""))
+    query = [(k, v) for k, v in parse_qsl(ref.query) if not k.startswith("ask")] if ref.path == "/names" else []
+    return RedirectResponse("/names?" + urlencode([*(query or [("kind", kind)]), *ask.items()]), status_code=303)
 
 
 @app.post("/names")
-def names_add(session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()],
-              name: Annotated[str, Form()]):
-    if kind in alias_service.KINDS and canonical.strip() and name.strip():
-        existing = alias_service.canonical(session, kind, name)
-        if existing and existing != canonical.strip():  # moving a name to another canonical
+def names_add(request: Request, session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()],
+              name: Annotated[str, Form()], confirmed: Annotated[str, Form()] = ""):
+    """"X is also called Y". A Y that belongs to another group is asked about first (`confirmed`): the library
+    name of that group merges the two, another of its names moves alone."""
+    canonical, name = canonical.strip(), name.strip()
+    if kind in alias_service.KINDS and canonical and name:
+        other = alias_service.other_group(session, kind, canonical, name)
+        if other and not confirmed:
+            return _back_to_names(request, kind, ask=canonical, ask_name=name, ask_how="add")
+        if other and alias_service.key(other) == alias_service.key(name):
+            _names_changed(session, alias_service.merge(session, kind, other, canonical))
+            return _back_to_names(request, kind)
+        if other:
             for a in session.exec(select(Alias).where(Alias.kind == kind,
                                                       Alias.name_key == alias_service.key(name))):
                 session.delete(a)
             session.flush()
-        alias_service.add(session, kind, canonical.strip(), [name.strip()], "manual")
+        alias_service.add(session, kind, canonical, [name], "manual")
         session.commit()
-    return RedirectResponse(f"/names?kind={kind}", status_code=303)
+    return _back_to_names(request, kind)
 
 
-@app.post("/names/{alias_id}/prefer")
-def names_prefer(alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
-    """★: use this name as the library name; songs using the group's names switch to it."""
-    changed = alias_service.prefer(session, alias_id)
+def _names_changed(session: Session, changed: list | None) -> None:
+    """Songs renamed from the Names page: their files and the playlists follow."""
     session.commit()
-    for t in changed:
+    for t in changed or []:
         sync_track_file(session, t, cfg())
     session.commit()
     if changed:
         request_export()
-    return RedirectResponse(f"/names?kind={kind}", status_code=303)
+
+
+@app.post("/names/spelling")
+def names_spelling(request: Request, session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()],
+                   name: Annotated[str, Form()], confirmed: Annotated[str, Form()] = ""):
+    """"Change spelling": the library name is written this way from now on (another name is added and chosen).
+    A name that belongs to another group would merge the two: the page asks first (`confirmed`)."""
+    if kind in alias_service.KINDS:
+        if not confirmed and alias_service.other_group(session, kind, canonical, name):
+            return _back_to_names(request, kind, ask=canonical, ask_name=name)
+        _names_changed(session, alias_service.respell(session, kind, canonical, name))
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/allow")
+def names_allow(request: Request, session: SessionDep, kind: Annotated[str, Form()], one: Annotated[str, Form()],
+                other: Annotated[str, Form()]):
+    """My corrections tab: forget a "not the same" / a removed name."""
+    if kind in alias_service.KINDS:
+        alias_service.allow(session, kind, one, other)
+        session.commit()
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/{alias_id}/prefer")
+def names_prefer(request: Request, alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
+    """★: use this name as the library name; songs using the group's names switch to it."""
+    _names_changed(session, alias_service.prefer(session, alias_id))
+    return _back_to_names(request, kind)
 
 
 @app.post("/names/{alias_id}/delete")
-def names_delete(alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
+def names_delete(request: Request, alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
+    """✕: forget the name; it is not added to this group automatically again."""
     alias_service.remove(session, alias_id)
     session.commit()
-    return RedirectResponse(f"/names?kind={kind}", status_code=303)
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/merge")
+def names_merge(request: Request, session: SessionDep, kind: Annotated[str, Form()], source: Annotated[str, Form()],
+                target: Annotated[str, Form()]):
+    """"Merge into": two groups are the same artist / song / anime. The songs of the merged group switch to the
+    library name of the other."""
+    _names_changed(session, alias_service.merge(session, kind, source.strip(), target.strip())
+                   if kind in alias_service.KINDS else None)
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/forget")
+def names_forget(request: Request, session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()]):
+    """✕ on a library name: forget the whole group. No song changes."""
+    if kind in alias_service.KINDS:
+        alias_service.remove_group(session, kind, canonical)
+        session.commit()
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/different")
+def names_different(request: Request, session: SessionDep, kind: Annotated[str, Form()], one: Annotated[str, Form()],
+                    other: Annotated[str, Form()]):
+    """"Not the same" on a hint: never joined automatically, never suggested again."""
+    if kind in alias_service.KINDS:
+        alias_service.not_same(session, kind, one, other)
+        session.commit()
+    return _back_to_names(request, kind)
+
+
+@app.post("/names/{alias_id}/split")
+def names_split(request: Request, alias_id: int, session: SessionDep, kind: Annotated[str, Form()] = "artist"):
+    """⤴: the name is somebody / something else. It becomes its own library name; the songs that got the group's
+    name through it are searched again (their names start from the video)."""
+    ids_ = alias_service.split(session, alias_id)
+    session.commit()
+    if ids_:
+        jobs.submit_tracks("check", f"Check {len(ids_)} songs against databases", job_check_db, ids_)
+    return _back_to_names(request, kind)
 
 
 # ---------------- artist cleanup ----------------

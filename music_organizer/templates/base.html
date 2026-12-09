@@ -7,6 +7,39 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💿</text></svg>">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
   <script src="/static/htmx.min.js"></script>
+  <script>
+    // One confirmation window for everything that deletes or resets. On the form, or on one of its buttons:
+    //   data-confirm="Title?" data-confirm-text="…" data-confirm-note="…" data-confirm-ok="Delete playlist"
+    document.addEventListener("submit", e => {
+      const form = e.target, by = e.submitter;
+      const asks = by && by.hasAttribute("data-confirm") ? by : form.hasAttribute("data-confirm") ? form : null;
+      if (!asks || form.dataset.confirmed) { delete form.dataset.confirmed; return; }
+      e.preventDefault();
+      const dialog = document.getElementById("confirm-dialog");
+      for (const [part, text] of [["title", asks.dataset.confirm], ["text", asks.dataset.confirmText],
+                                  ["note", asks.dataset.confirmNote], ["ok", asks.dataset.confirmOk || "Delete"]]) {
+        const el = dialog.querySelector("[data-part=" + part + "]");
+        el.textContent = text || ""; el.hidden = !text;
+      }
+      dialog.querySelector("[data-part=ok]").onclick = () => {
+        dialog.close(); form.dataset.confirmed = "1"; form.requestSubmit(by || undefined);
+      };
+      dialog.showModal();
+    });
+    // A form that reloads the page (rename, change spelling, a button in a long list) keeps your place:
+    // the page never jumps back to the top.
+    document.addEventListener("submit", e => {
+      if (!e.defaultPrevented && e.target.method === "post")
+        sessionStorage.setItem("place", JSON.stringify([location.pathname, scrollX, scrollY, Date.now()]));
+    });
+    addEventListener("DOMContentLoaded", () => {
+      try {
+        const [path, x, y, at] = JSON.parse(sessionStorage.getItem("place") || "[]");
+        sessionStorage.removeItem("place");
+        if (path === location.pathname && Date.now() - at < 15000) scrollTo(x, y);
+      } catch (e) { /* no place saved */ }
+    });
+  </script>
 </head>
 <body>
   <header class="top">
@@ -24,5 +57,14 @@
     {% block content %}{% endblock %}
   </main>
   <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s" hx-swap="innerHTML"></aside>
+  <dialog id="confirm-dialog" class="dialog">
+    <h3 data-part="title"></h3>
+    <p data-part="text"></p>
+    <p class="muted small" data-part="note"></p>
+    <div class="row end">
+      <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+      <button type="button" class="danger-solid" data-part="ok"></button>
+    </div>
+  </dialog>
 </body>
 </html>
