@@ -10,6 +10,7 @@
 </div>
 {# the Open / Move buttons have their own form: a form can't be inside the settings form #}
 <form id="libchange" method="post"></form>
+<form id="shortcuts" method="post" action="/app/shortcuts"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
   <p class="muted small">Saved in the library, so they are the same on every computer that opens it.</p>
@@ -112,6 +113,22 @@
       <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
         job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
         LibSync then runs until ⏻ Quit, and its icon by the clock stays visible.</span></label>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>Shortcuts</legend>
+    <div class="stack field">
+      {% if shortcuts %}<ul class="plainlist">{% for p in shortcuts %}<li><code>{{ p }}</code></li>{% endfor %}</ul>
+      {% else %}<span>No shortcuts yet.</span>{% endif %}
+      <div class="row">
+        <button form="shortcuts" name="action" value="create">{{ L.shortcuts_create }}</button>
+        {% if shortcuts %}<button form="shortcuts" name="action" value="remove" data-confirm="Remove the shortcuts?"
+          data-confirm-ok="Remove" data-confirm-text="LibSync.lnk on the desktop and in the Start menu are removed. LibSync itself stays: setup.bat or this button makes them again.">{{ L.shortcuts_remove }}</button>{% endif %}
+      </div>
+      {% if shortcut_note %}<span class="small {% if 'could not' in shortcut_note %}err{% else %}found{% endif %}">{{ shortcut_note }}</span>{% endif %}
+      <span class="muted small">LibSync on the desktop and in the Start menu (Win key, "LibSync"). After moving the LibSync
+        folder, run setup.bat in the new place: it repairs them. uninstall.bat removes them with the rest.</span>
+    </div>
   </fieldset>
 
   <fieldset class="box folders">

@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlmodel import Session, select
 
-from music_organizer import procs, server
+from music_organizer import install, procs, server
 from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
 )
@@ -126,6 +126,8 @@ ACTION_LABELS = {
     "app_quit": "⏻ Quit LibSync",
     "library_open": "📂 Open another library",
     "library_move": "🚚 Move library here",
+    "shortcuts_create": "🔗 Create shortcuts",
+    "shortcuts_remove": "✕ Remove shortcuts",
 }
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
@@ -1403,6 +1405,19 @@ def library_move(folder: Annotated[str, Form()]):
     return RedirectResponse("/settings", status_code=303)
 
 
+@app.post("/app/shortcuts")
+def app_shortcuts(action: Annotated[str, Form()]):
+    """Settings → This computer: create (or repair) / remove the LibSync shortcuts (music_organizer/install.py)."""
+    try:
+        if action == "remove":
+            note = f"Removed {len(install.remove_shortcuts())} shortcut(s)."
+        else:
+            note = "Shortcuts made: " + " and ".join(str(p) for p in install.create_shortcuts()) + "."
+    except (install.InstallError, OSError) as e:
+        note = f"The shortcuts could not be changed: {e}"
+    return RedirectResponse("/settings?" + urlencode({"tab": "computer", "shortcut_note": note}), status_code=303)
+
+
 @app.post("/app/open-folder")
 def app_open_folder(which: Annotated[str, Form()]):
     """The "Open" buttons on the Settings page: a folder in Explorer."""
@@ -1629,14 +1644,14 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 # ---------------- settings ----------------
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, problem: str = "", tab: str = "library"):
+def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = ""):
     """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
     from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS,
                   ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location), problem=problem,
-                  data_dir=get_data_dir(), computer_dir=local_dir(),
-                  tab="computer" if tab == "computer" and not problem else "library")
+                  data_dir=get_data_dir(), computer_dir=local_dir(), shortcuts=install.made(),
+                  shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not problem else "library")
 
 
 @app.post("/settings")

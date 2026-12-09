@@ -295,7 +295,16 @@ No `%LOCALAPPDATA%\LibSync\settings.json` and no repo `data/`: a welcome page in
 computer: everything is there) or **Start a new library** (default `Music\LibSync Library`). Then the computer
 settings (ffmpeg, fpcalc), with "found ✓" where they are on PATH.
 
-## Step 6: Setup, shortcuts and removal
+## Step 6: Setup, shortcuts and removal (done)
+
+Built as below (`setup.bat`, `uninstall.bat`, `music_organizer/install.py`), with these differences:
+- The icon is not made by install: `static/libsync.ico` is in the repo (step 3).
+- A venv keeps working when the repo folder is moved (Windows' venv `python.exe` reads `pyvenv.cfg`, `pip` is run as
+  `python -m pip`): setup.bat makes it again only when its Python is gone, and always reinstalls the packages.
+- setup.bat looks for Python with `py -3.14`, then `python`.
+- uninstall.bat asks once ("Remove LibSync from this computer?"); a running LibSync is closed through `/app/quit`
+  without a second question, and nothing is removed if it doesn't close.
+- Shortcuts don't carry the app id (WScript.Shell can't set it); the window sets it itself (`desktop.register_app`).
 
 ### `setup.bat` (run once after cloning; safe to run again)
 1. Creates `.venv` if missing (or if it doesn't work, e.g. after the folder was moved: a venv holds absolute paths)
@@ -311,7 +320,7 @@ settings (ffmpeg, fpcalc), with "found ✓" where they are on PATH.
    - Existing `LibSync.lnk` files in those two places are pointed at this repo instead of duplicated (after a move,
      running setup.bat again repairs them).
    - Writes the list of shortcuts it made to `%LOCALAPPDATA%\LibSync\shortcuts.json`.
-3. Asks "Start LibSync now?".
+3. Closes when it is done (it stays open with the messages only when something failed).
 
 Settings → This computer: **Create shortcuts** / **Remove shortcuts** buttons do the same from the app.
 

@@ -3,8 +3,21 @@
 A local-first music library for YouTube-sourced music including special handling for music that is difficult to tag, like anime songs, game OSTs, remixes and unofficial uploads.
 Each song is stored once, kept with consistent names and covers, and saved even when its YouTube video disappears.
 
+## Install, update, remove (Windows)
+- **Install:** install [Python 3.14](https://www.python.org/downloads/) (tick "Add python.exe to PATH"), download
+  LibSync, double-click **`setup.bat`**. It makes the Python environment (`.venv`), installs the packages and
+  creates the **LibSync** shortcuts on the desktop and in the Start menu (Win key, "LibSync").
+- **Update:** get the new files (`git pull`), run `setup.bat` again (new packages; safe to run any time).
+- **Move the LibSync folder:** move it, run `setup.bat` in the new place: it repairs the shortcuts. Your library
+  and its data aren't in this folder, so they aren't affected.
+- **Remove:** double-click **`uninstall.bat`**. It closes LibSync, removes the shortcuts, its notification entry
+  and `%LOCALAPPDATA%\LibSync` (this computer's settings, logs), then you can delete the folder. Your library
+  (songs, database, covers, backups) is never touched. Deleting the folder without uninstall.bat leaves two dead
+  shortcuts and `%LOCALAPPDATA%\LibSync`; your library is safe either way.
+- Settings → This computer → Shortcuts makes or removes the shortcuts too.
+
 ## Run
-Double-click `run.bat`, or:
+The LibSync shortcut, or (for development, with the log in a console) `run.bat` or:
 ```
 .venv\Scripts\python -m music_organizer      # LibSync in its own window (the console shows the log)
 .venv\Scripts\pythonw -m music_organizer     # the same without a console window
