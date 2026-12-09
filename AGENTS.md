@@ -29,7 +29,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 `python -m music_organizer` is the launcher (`launcher.py`; window and tray in `desktop.py`): it updates yt-dlp
 once a day, starts the server (`server.py`) as a child process, shows the app in its own window (pywebview +
 WebView2; `open_in = "tab"` or no WebView2: a browser tab) and starts the server again when it exits with
-`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. A second start brings the
+`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. Pinning the window pins LibSync, not pythonw.exe (`desktop.set_relaunch`). A second start brings the
 first one's window back. Closing the window quits (during a job: finish in the background, or stop). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
 usage saved, WAL written back). Logs: `%LOCALAPPDATA%\LibSync\logs` (`logs.py`, `config.local_dir()`).
 `setup.bat` (venv, packages, shortcuts) and `uninstall.bat` call `install.py` (shortcuts via WScript.Shell, listed

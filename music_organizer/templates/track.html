@@ -91,12 +91,11 @@
         {% endif %}
       </div>
       <form method="post" action="/tracks/{{ t.id }}/own-entry" class="row ownentry">
-        <input name="link" placeholder="Link of the song on Deezer, MusicBrainz or Apple Music" required>
+        <input name="link" placeholder="Link of the song on Deezer, MusicBrainz or Apple Music" title="{{ OWN_ENTRY_HELP }}" required>
         <button title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
       </form>
-      <p class="muted small">{{ OWN_ENTRY_HELP }}</p>
-      <h4>Wrong DB entries</h4>
       {% if t.db_rejected %}
+      <h4 title="Never matched to this song again">Wrong DB entries</h4>
       <ul class="wrongentries">
         {% for e in t.db_rejected %}<li>
           <span>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}
@@ -105,20 +104,17 @@
             <button title="Forget only this one: it may be found again at the next search">{{ icon('undo-2') }} Forget</button></form>
         </li>{% endfor %}
       </ul>
-      <p class="muted small">You marked these as wrong: they are never matched to this song again.</p>
       {% if t.db_rejected|length > 1 %}<form method="post" action="/tracks/{{ t.id }}/do/forget"><button title="All of them may be found again at the next search">{{ L.db_forget }}</button></form>{% endif %}
-      {% else %}<p class="muted small">None. An entry you mark as wrong is listed here and never matched to this song again.</p>{% endif %}
+      {% endif %}
     </div>
 
-    <h3>Data</h3>
+    <h3 title="How far the title, artist, series and Info can be trusted: a database entry must fit what the video says. Fields you locked or gave as a hint count as what the video says.">Data</h3>
     <div class="dbbox">
       {% if t.data_status == 'conflict' %}<p>{% if t.data_approved or t.user_approved %}{{ icon('check', 'ok') }} Approved by you, despite{% else %}{{ icon('triangle-alert', 'warn') }}{% endif %}
         <strong>conflicting data</strong>: {{ t.data_note }}</p>
       {% elif t.data_status == 'confident' %}<p>{{ icon('check', 'ok') }} {{ t.data_note }}.</p>
       {% elif t.data_approved or t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you.</p>
       {% else %}<p>{{ t.data_note or 'Not judged yet: check the database' }}.</p>{% endif %}
-      <p class="muted small">How far the title, artist, series and Info can be trusted: a database entry must fit what the
-        video says. Fields you locked or gave as a hint count as what the video says.</p>
       <div class="row">
         <form method="post" action="/tracks/{{ t.id }}/do/fill-data"><button title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button></form>
         {% if t.data_approved or t.data_conflict %}<form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
@@ -137,7 +133,7 @@
       {% else %}<span class="muted">No playlists yet.</span>{% endfor %}
     </div>
 
-    <h3 id="sources">Sources (uploads of this song)</h3>
+    <h3 id="sources" title="The uploads of this song">Sources</h3>
     <table class="sources">
       <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
       {% for s in sources %}
@@ -161,7 +157,7 @@
       <button>Add &amp; use</button>
     </form>
     {% if sources and sources[0].description %}
-    <details class="videodesc"><summary>Original video description (snapshot)</summary><pre class="desc">{{ sources[0].description }}</pre></details>
+    <details class="videodesc"><summary>Video description</summary><pre class="desc">{{ sources[0].description }}</pre></details>
     {% endif %}
 
     <h3>History</h3>

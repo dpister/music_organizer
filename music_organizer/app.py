@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 
 from music_organizer import install, procs, server
 from music_organizer.config import (
-    AUDIO_FORMATS, EXIT_RESTART, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
+    AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
@@ -1665,7 +1665,7 @@ def settings_page(request: Request, problem: str = "", tab: str = "library", sho
     from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS,
                   ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location), problem=problem,
-                  data_dir=get_data_dir(), computer_dir=local_dir(), shortcuts=install.made(),
+                  data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
                   shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not problem else "library")
 
 
@@ -1709,7 +1709,7 @@ async def save_settings(request: Request):
 
 @app.get("/services", response_class=HTMLResponse)
 def services_page(request: Request):
-    return render(request, "services.html", services=http.status_report(), usage=http.usage_report())
+    return render(request, "services.html", services=http.status_report())
 
 
 @app.post("/services/check", response_class=HTMLResponse)

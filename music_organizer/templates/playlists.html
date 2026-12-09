@@ -7,9 +7,6 @@
   </form>
 </div>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
-<p class="muted">Each song is stored once in the library. Playlists are saved as <code>.m3u8</code> files in
-  <code>{{ cfg.library_root }}{% if cfg.playlist_dir %}\{{ cfg.playlist_dir }}{% endif %}</code> and written into each
-  song's Grouping/PLAYLISTS tag.</p>
 
 <div class="plcards">
   {% for p in playlists %}
@@ -20,7 +17,7 @@
       {% if p.origin_url %}<a class="muted small" href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
     </div>
     <div class="plcard-actions">
-      <label class="inline">Default category
+      <label class="inline" title="Set on every song of the playlist whose category is only a guess. Categories you chose, or that were clearly detected, stay. Saved as you type.">Default category
         <input name="category" value="{{ p.default_category }}" list="pl-cats" placeholder="e.g. Music" size="12"
                hx-post="/playlists/{{ p.id }}/category" hx-trigger="input changed delay:600ms"
                hx-target="next .saved" hx-swap="innerHTML"></label>
@@ -41,10 +38,9 @@
   {% else %}<p class="muted">No playlists yet.</p>{% endfor %}
 </div>
 
+<p class="muted small cathint">Default category: given to a playlist's songs whose category is only a guess.</p>
 <form method="post" action="/playlists" class="row newpl">
   <input name="name" placeholder="New playlist name" required><button>Create playlist</button>
 </form>
-<p class="muted small">The default category is saved as you type and set on every song in the playlist whose category is
-  only a guess. Categories you chose yourself, or that were clearly detected, stay.</p>
 <datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
 {% endblock %}

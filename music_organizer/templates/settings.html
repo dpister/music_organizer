@@ -13,24 +13,23 @@
 <form id="shortcuts" method="post" action="/app/shortcuts"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
-  <p class="muted small">Saved in the library, so they are the same on every computer that opens it.</p>
   <fieldset class="box">
     <legend>Library folder</legend>
     <div class="pathline"><code>{{ c.library_root }}</code>
       <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "library"}' hx-swap="none">Show in Explorer</button></div>
-    <p class="muted small">One copy of every song: sync this folder to your phone. Its hidden <code>.libsync</code> folder
-      holds the database, covers, backups and these settings. Leave it out in your phone's sync tool (it doesn't need it),
-      but keep it when you copy the library to another computer: LibSync there opens it with everything.</p>
+    <p class="muted small">Pick a folder to store your library: Sync this folder across your devices.</p>
     {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
     <details class="libchange"{% if problem %} open{% endif %}>
       <summary>Open another library, or move this one…</summary>
       <div class="stack">
         <label>Folder
           <span class="row"><input name="folder" form="libchange" id="libfolder" required size="60" placeholder="e.g. D:\Music\LibSync">
-            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose…</button></span></label>
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose…</button></span>
+          <span class="muted small">A hidden folder in it holds the database, covers, backups and these settings.
+            It is required to load the library into LibSync but does not need to be synced to your phone.</span></label>
         <div class="row">
           <button form="libchange" formaction="/library/open" data-confirm="Open this library?" data-confirm-ok="Open"
-            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library (.libsync) opens with everything in it; any other folder starts a new, empty library. This library stays as it is.">{{ L.library_open }}</button>
+            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library ({{ library_data }}) opens with everything in it; any other folder starts a new, empty library. This library stays as it is.">{{ L.library_open }}</button>
           <button form="libchange" formaction="/library/move" data-confirm="Move the library?" data-confirm-ok="Move"
             data-confirm-text="Everything in {{ c.library_root }} is copied to that folder (it must be empty). Then LibSync restarts there and removes the old copy."
             data-confirm-note="Don't change songs while it copies: the progress is in the jobs panel.">{{ L.library_move }}</button>
@@ -46,10 +45,10 @@
       <span class="muted small">Contains the .m3u8 playlist files; point your player's playlist import or folder scan at it.</span></label>
     <label>Audio format
       <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
-      <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted (V0), plays everywhere. Musicolet, Poweramp, MusicBee and foobar play all three.</span></label>
+      <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted, plays everywhere.</span></label>
     <label>File name <input name="filename_template" value="{{ c.filename_template }}">
       <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
-        {category} {year} {variant_suffix} (" (Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
+        {category} {year} {variant_suffix} ("(Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
         Empty brackets and dashes are removed, e.g. <code>{main_artist} - {title} ({series} {theme})</code>.</span></label>
     <div class="stack tight">
       <strong>File name per category</strong>
@@ -57,7 +56,6 @@
       <label class="catname"><span>{{ cat }}</span> <input name="filename_template__{{ cat }}" value="{{ c.filename_templates.get(cat, '') }}"
         placeholder="{{ c.filename_template }}"></label>
       {% endfor %}
-      <span class="muted small">Empty = the file name above.</span>
     </div>
   </fieldset>
 
@@ -81,7 +79,6 @@
 </div>
 
 <div class="stack setpanel" data-panel="computer" {% if tab != 'computer' %}hidden{% endif %}>
-  <p class="muted small">Saved on this computer only: programs and paths differ per computer.</p>
   <fieldset class="box">
     <legend>Programs</legend>
     <label>fpcalc (Chromaprint, for audio fingerprints)
@@ -97,10 +94,11 @@
     <legend>YouTube cookies</legend>
     <label>Cookies file
       <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt">
-      <span class="muted small">cookies.txt from your browser; used for importing and downloading. Takes priority over the option below.</span></label>
+      <span class="muted small">cookies.txt from your browser; used for importing and downloading. Takes priority over the option below.<br>
+      Export it with a browser extension like <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a>.</span></label>
     <label>Cookies from browser
       <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
-      <span class="muted small">The alternative: firefox, chrome, edge…</span></label>
+      <span class="muted small">Alternatively, type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
   </fieldset>
 
   <fieldset class="box">
@@ -110,9 +108,10 @@
         <option value="window" {% if c.open_in == 'window' %}selected{% endif %}>Its own window</option>
         <option value="tab" {% if c.open_in == 'tab' %}selected{% endif %}>A tab in my browser</option>
       </select>
-      <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
-        job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
-        LibSync then runs until you quit it, and its icon by the clock stays visible.</span></label>
+      <span class="muted small">Takes effect the next time LibSync starts.<br>
+        Closing the window closes LibSync (a running job can finish in the background).
+        If run in a browser tab, LibSync can't tell it was closed:
+        LibSync then runs until you quit it using the button on the top right, and an icon in the taskbar tray stays visible.</span></label>
   </fieldset>
 
   <fieldset class="box">
@@ -126,8 +125,8 @@
           data-confirm-ok="Remove" data-confirm-text="LibSync.lnk on the desktop and in the Start menu are removed. LibSync itself stays: setup.bat or this button makes them again.">{{ L.shortcuts_remove }}</button>{% endif %}
       </div>
       {% if shortcut_note %}<span class="small {% if 'could not' in shortcut_note %}err{% else %}found{% endif %}">{{ shortcut_note }}</span>{% endif %}
-      <span class="muted small">LibSync on the desktop and in the Start menu (Win key, "LibSync"). After moving the LibSync
-        folder, run setup.bat in the new place: it repairs them. uninstall.bat removes them with the rest.</span>
+      <span class="muted small">LibSync on the desktop and in the Start menu. If you want to move the LibSync
+        folder, run setup.bat in the new place.</span>
     </div>
   </fieldset>
 

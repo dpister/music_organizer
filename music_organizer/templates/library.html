@@ -39,17 +39,17 @@
 {% endif %}
 
 <p class="help">
-  Every song is looked up in music and anime databases; if no entry is found, the best alternative is used (using
-  the YouTube video title, thumbnail, and description).<br>
+  Every song is looked up in music and anime databases; without a match, its names come from the YouTube video.<br>
   An orange flag like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
   Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
-  Download songs for a better search: their audio can then be recognised too.
+  Downloaded songs are also recognised by their audio. <br>
+  Other spellings of an artist or anime are on the <a href="/names">Names</a> page.
 </p>
 
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">
   <input type="hidden" name="back" value="{{ back }}">
   <div class="selhead">
-    <strong id="selinfo">Select songs with the checkboxes to use these buttons</strong>
+    <strong id="selinfo">Select songs to use these buttons</strong>
     <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
     {% include "_recheck_button.html" %}
   </div>
@@ -84,7 +84,7 @@
       </div>
       <div class="row actrow">
         <span class="steplabel">File</span>
-        <button name="action" value="download" class="primary" title="Download the selected songs">{{ L.download }}</button>
+        <button name="action" value="download" class="primary" title="Download the selected songs. A downloaded song can be recognised by its audio too, for a better database search.">{{ L.download }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Other</span>
@@ -155,7 +155,7 @@
     const n = sels().filter(c => c.checked).length;
     document.getElementById('selinfo').textContent = n
       ? `${n} song${n === 1 ? '' : 's'} selected`
-      : 'Select songs with the checkboxes to use these buttons';
+      : 'Select songs to use these buttons';
     document.getElementById('selclear').hidden = n === 0;
     bar.querySelectorAll('fieldset').forEach(f => f.disabled = n === 0);
   }

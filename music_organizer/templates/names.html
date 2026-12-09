@@ -2,15 +2,12 @@
 {% block title %}Names · LibSync{% endblock %}
 {% block content %}
 <div class="pagehead"><h2>Alternative names</h2></div>
-<p class="muted">Other spellings of the same artist, song or anime: romaji / English / Japanese, old artist names, typos.
-  Any of them is turned into the <strong>library name</strong> (left) when songs are detected, and all of them are used
-  when searching the databases. Most are learned automatically from AniList, MusicBrainz, iTunes and confirmed matches.
-  A name with a <span class="guessmark">dashed</span> border is a guess: no database lists it, the app concluded it
-  from how the names read.</p>
-<p class="muted">{{ icon('star') }} makes a name the library name. {{ icon('corner-right-up') }} takes out a name that is somebody or something else: it becomes
-  its own library name, and the songs it named are searched again. {{ icon('x') }} forgets a name. What you take out is never
-  added back automatically; <strong>My corrections</strong> lists it, with a way back. “Merge into…” joins a library name
-  into another one. “Change spelling…” writes the library name another way.</p>
+<p class="muted">Other spellings of the same artist, song or anime: romaji, English, Japanese, old names, typos. Songs
+  display the <strong>library name</strong> but every spelling is used to search the databases. Most are learned
+  automatically; a <span class="guessmark">dashed</span> name is a guess.</p>
+<p class="muted">{{ icon('star') }} makes a name the library name, {{ icon('corner-right-up') }} takes out a name that is
+  someone else, {{ icon('x') }} forgets it. What you take out or forget is listed in <strong>My corrections</strong>
+  and can be undone.</p>
 
 <div class="tabs">
   {% for k in kinds %}<a class="tab {% if kind == k %}on{% endif %}" href="/names?kind={{ k }}">{{ {'artist': 'Artists', 'title': 'Song titles', 'series': 'Anime / series'}[k] }}</a>{% endfor %}
@@ -30,8 +27,7 @@
 {% if kind == 'corrections' %}
 {% set kindname = {'artist': 'Artist', 'title': 'Song title', 'series': 'Anime / series'} %}
 <h3>Names kept apart</h3>
-<p class="muted">Library names you said are not the same ({{ icon('corner-right-up') }} on a name, or “Not the same” on a suggestion). They are
-  never joined or suggested automatically.</p>
+<p class="muted">Never joined or suggested again.</p>
 <table class="plain names corrections">
   <tbody>
   {% for k, one, other in kept %}
@@ -58,7 +54,7 @@
 </table>
 
 <h3>Forbidden names</h3>
-<p class="muted">Names you removed with {{ icon('x') }}. They are never added to that library name automatically.</p>
+<p class="muted">Never added to that library name again.</p>
 <table class="plain names corrections">
   <tbody>
   {% for k, name, canon in forbidden %}

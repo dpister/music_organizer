@@ -89,8 +89,9 @@ publishes nothing, the limit is a conservative one of ours.
 
 ## Counting
 - Every call is counted per service: today and all time, in `%LOCALAPPDATA%\LibSync\api_usage.json` (per computer).
-- The **Services** page shows, per service, today's calls as a bar against the budget and the last known state;
-  below it, the table with the last minute against the per-minute limit and the all-time count.
+- The **Services** page shows, per service, today's calls as a bar against the budget, the per-minute limit, what
+  the limit is based on and the last known state (`http.status_report`); hovering over today's calls shows the
+  last minute's calls and the all-time count.
 - The daily counts start again at midnight (local date), also while the app keeps running.
 
 ## What is sent

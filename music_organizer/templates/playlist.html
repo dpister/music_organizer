@@ -13,7 +13,7 @@
     {% if pl.origin_url %}<a class="muted small" href="{{ pl.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
   </div>
   <div class="plcard-actions">
-    <label class="inline">Default category
+    <label class="inline" title="Set on every song of the playlist whose category is only a guess. Categories you chose, or that were clearly detected, stay. Saved as you type.">Default category
       <input name="category" value="{{ pl.default_category }}" list="pl-cats" placeholder="e.g. Music" size="12"
              hx-post="/playlists/{{ pl.id }}/category" hx-trigger="input changed delay:600ms"
              hx-target="next .saved" hx-swap="innerHTML"></label>
@@ -29,8 +29,7 @@
       <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ pl.name }}”?"
               data-confirm-note="The songs stay in your library; only the playlist is removed." data-confirm-ok="Delete playlist">Delete playlist</button></form>
   </div>
-  <p class="muted small">The default category is saved as you type and set on every song whose category is only a guess.
-    Deleting a playlist never deletes songs.</p>
+  <p class="muted small cathint">Default category: given to songs whose category is only a guess.</p>
 </div>
 <datalist id="pl-cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
 

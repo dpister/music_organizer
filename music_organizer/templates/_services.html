@@ -7,17 +7,21 @@
             title="Ask every service one small question to see whether it answers right now">
       <span class="idle">{{ icon('refresh-cw') }} Check now</span><span class="busy">Checking…</span></button>
   </div>
+  <p class="muted small">A service is skipped for the day when its budget is used up, and for 5 minutes when it fails.
+    Hover over today's calls for the last minute and all-time counts.</p>
   <div class="tablewrap"><table class="plain services">
-    <thead><tr><th>Service</th><th>Used for</th><th>Today's calls</th><th>Status</th></tr></thead>
+    <thead><tr><th>Service</th><th>Used for</th><th>Today's calls</th><th>Per minute</th><th>Limit based on</th><th>Status</th></tr></thead>
     {% for s in services %}
     <tr>
       <td><strong>{{ s.name }}</strong></td>
       <td class="muted small">{{ s.used_for }}</td>
-      <td class="budget">
+      <td class="budget" title="{% if s.per_minute %}{{ s.last_minute }} of {{ s.per_minute }} calls in the last minute · {% endif %}{{ s.total }} calls in all">
         {% if s.per_day %}<progress value="{{ [s.today, s.per_day]|min }}" max="{{ s.per_day }}"
           title="{{ s.today }} of {{ s.per_day }} calls today ({{ (100 * s.today / s.per_day)|round(1) }}%)"></progress>{% endif %}
         <span class="small muted">{{ s.today }}{% if s.per_day %} / {{ s.per_day }}{% endif %}</span>
       </td>
+      <td class="small muted">{{ s.per_minute or '' }}</td>
+      <td class="muted small">{{ s.source }}</td>
       <td class="nowrap">
         {% if s.state == 'up' %}<span class="pill good" title="It answered the last time it was asked"><span class="dot"></span>Up</span>
         {% elif s.state == 'down' %}<span class="pill bad" title="It failed the last time it was asked"><span class="dot"></span>Down</span>

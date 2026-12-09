@@ -383,3 +383,12 @@ def test_the_window_fits_the_screens_there_are():
     assert _fit(saved, big) == saved
     # saved on a second monitor that is gone: same size, centred on the main one
     assert _fit({**saved, "x": 3000}, big) == {"width": 1600, "height": 1000, "maximized": False}
+
+
+def test_pinned_window_starts_libsync_from_the_repo():
+    """Pinning the window pins this command (desktop.set_relaunch), not pythonw.exe: it runs in the repo folder,
+    because the package isn't installed in the venv."""
+    from music_organizer import desktop, install
+    cmd = desktop.relaunch_command()
+    assert cmd.startswith(f'"{install.target()}" -c "')
+    assert f"os.chdir(r'{install.PROJECT_ROOT}')" in cmd and "run_module('music_organizer'" in cmd

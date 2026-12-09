@@ -725,7 +725,7 @@ def test_services_page_status_and_check_now(env, session, monkeypatch):
     monkeypatch.setattr(http.time, "sleep", lambda _s: None)
     with TestClient(app) as client:
         page = client.get("/services").text
-        assert page.count("hollow\"></span>Unknown") == len(http.SERVICES) and "Usage and limits" in page and "<progress" in page
+        assert page.count("hollow\"></span>Unknown") == len(http.SERVICES) and "calls in all" in page and "<progress" in page
         assert 'href="/services"' in page and "usage and limits" not in client.get("/settings").text
         part = client.post("/services/check").text
     assert len(set(asked)) == len(http.SERVICES)

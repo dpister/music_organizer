@@ -173,23 +173,6 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
             save_usage()
 
 
-def usage_report() -> list[dict]:
-    """For the Services page: calls today / last minute vs. the limits."""
-    with _lock:
-        _load_usage()
-        now = time.monotonic()
-        out = []
-        for name in sorted(set(LIMITS) | set(_usage["calls"])):
-            lim = _limit(name)
-            recent = [t for t in _recent.get(name, ()) if now - t <= 60]
-            out.append({
-                "provider": name, "today": _usage["calls"].get(name, 0), "per_day": lim.per_day,
-                "last_minute": len(recent), "per_minute": lim.per_minute, "total": _usage["total"].get(name, 0),
-                "source": lim.source, "paused": _down_until.get(name, 0) > now,
-            })
-        return out
-
-
 def _note_status(provider: str, ok: bool, note: str = "") -> None:
     """Remember what the provider did last: answered (ok) or failed (note says how)."""
     with _lock:
@@ -252,7 +235,8 @@ def check_all() -> None:
 
 
 def status_report() -> list[dict]:
-    """For the Services page: every service with today's calls against its budget and its last known state:
+    """For the Services page: every service with today's calls against its budget, the other limits (per minute,
+    all time, what the limit is based on) and its last known state:
     'up' | 'down' | 'paused' (failed, skipped for a few minutes) | 'budget' (today's calls used up) | 'unknown'."""
     with _lock:
         _load_usage()
@@ -275,7 +259,9 @@ def status_report() -> list[dict]:
             out.append({"provider": key, "name": service.name if service else key,
                         "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
                         "state": state, "note": (last or {}).get("note", ""), "when": when,
-                        "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0})
+                        "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0,
+                        "per_minute": lim.per_minute, "total": _usage["total"].get(key, 0), "source": lim.source,
+                        "last_minute": sum(1 for t in _recent.get(key, ()) if now - t <= 60)})
         return out
 
 

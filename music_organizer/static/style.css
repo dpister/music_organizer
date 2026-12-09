@@ -558,3 +558,19 @@ details.appmenu > summary svg.i { width: 17px; height: 17px; }
   border: 1px solid var(--g700); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .7); }
 .suggest .opt { padding: 5px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; color: var(--g200); }
 .suggest .opt:hover, .suggest .opt.on { background: var(--g800); color: var(--g50); }
+/* Import: room between the heading, its intro, the form and the hint under it */
+.pagehead + form.stack { margin-top: 16px; }
+.pageintro { margin: 10px 0 24px; max-width: 640px; line-height: 1.55; }
+.pageintro + form.stack { gap: 18px; }
+.pageintro + form.stack + p { margin-top: 14px; }
+/* Playlists: the default category hint */
+.cathint { margin: 0 0 14px; }
+.plcard .cathint { margin: 0; }
+/* Settings: room under the tabs. A dropdown's text starts where a text field's does */
+.setpanel { margin-top: 12px; }
+select { padding-left: 4px; }
+.setpanel .plainlist { margin-bottom: 8px; }
+/* Settings fields start 3px left of their label and help text */
+.setpanel .box label > input:not([type=checkbox]), .setpanel .box label > select, .setpanel .box label > .row > input:first-child, .setpanel .box .pathline code { margin-left: -3px; }
+/* Library folder: its note sits as close under the path as a help text under a field */
+.setpanel .box > .pathline + p.muted.small { margin-top: -10px; }

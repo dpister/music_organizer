@@ -70,6 +70,57 @@ def register_app() -> None:
         log.exception("Could not register LibSync's name for notifications")
 
 
+class _PropVariant(ctypes.Structure):
+    _fields_ = [("vt", ctypes.c_ushort), ("r1", ctypes.c_ushort), ("r2", ctypes.c_ushort), ("r3", ctypes.c_ushort),
+                ("value", ctypes.c_wchar_p), ("pad", ctypes.c_void_p)]
+
+
+class _Guid(ctypes.Structure):
+    _fields_ = [("d1", ctypes.c_ulong), ("d2", ctypes.c_ushort), ("d3", ctypes.c_ushort), ("d4", ctypes.c_ubyte * 8)]
+
+    def __init__(self, text: str):
+        import uuid  # noqa: PLC0415
+        u = uuid.UUID(text)
+        super().__init__(u.time_low, u.time_mid, u.time_hi_version, (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+
+
+class _PropKey(ctypes.Structure):
+    _fields_ = [("fmtid", _Guid), ("pid", ctypes.c_ulong)]
+
+
+def relaunch_command() -> str:
+    """What a pinned LibSync starts: this venv's pythonw.exe in the repo folder (the package isn't installed, so
+    it must run from there; the server it starts inherits that folder)."""
+    from music_organizer.install import PROJECT_ROOT, target  # noqa: PLC0415
+    code = (f"import os,runpy;os.chdir(r'{PROJECT_ROOT}');"
+            "runpy.run_module('music_organizer',run_name='__main__',alter_sys=True)")
+    return f'"{target()}" -c "{code}"'
+
+
+def set_relaunch(hwnd: int) -> None:
+    """Pinning the window to the taskbar pins LibSync (its name, icon and start command), not pythonw.exe. Windows
+    reads these from the window's property store (System.AppUserModel.ID and Relaunch*). Already pinned with the
+    Python icon: unpin and pin again."""
+    aumid = "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"  # PKEY_AppUserModel_*: 5 ID, 2 command, 3 icon, 4 name
+    store = ctypes.c_void_p()
+    hr = ctypes.windll.shell32.SHGetPropertyStoreForWindow(
+        ctypes.c_void_p(hwnd), ctypes.byref(_Guid("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")), ctypes.byref(store))
+    if hr != 0 or not store:
+        raise OSError(f"SHGetPropertyStoreForWindow failed: {hr:#x}")
+    vtable = ctypes.cast(ctypes.cast(store, ctypes.POINTER(ctypes.c_void_p)).contents.value,
+                         ctypes.POINTER(ctypes.c_void_p))
+    proto = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(_PropKey), ctypes.POINTER(_PropVariant))
+    set_value = proto(vtable[6])
+    release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtable[2])
+    try:
+        for pid, value in ((5, APP_ID), (2, relaunch_command()), (3, f"{ICON},0"), (4, "LibSync")):
+            hr = set_value(store, ctypes.byref(_PropKey(_Guid(aumid), pid)), ctypes.byref(_PropVariant(vt=31, value=value)))
+            if hr != 0:
+                raise OSError(f"IPropertyStore.SetValue({pid}) failed: {hr & 0xFFFFFFFF:#x}")
+    finally:
+        release(store)
+
+
 NIIF_USER = 0x4  # the notification shows the tray icon (pystray sends none)
 
 
@@ -153,6 +204,11 @@ class Window:
             form.Invoke(Action(lambda: setattr(form, "Icon", Icon(str(ICON)))))
         except Exception:  # noqa: BLE001 - the default icon is fine too
             log.exception("Could not set the window icon")
+        try:
+            form = self.w.native
+            form.Invoke(Action(lambda: set_relaunch(int(form.Handle.ToInt64()))))
+        except Exception:  # noqa: BLE001 - pinning then pins pythonw.exe
+            log.exception("Could not set what a pinned LibSync starts")
 
     def _load_geometry(self) -> dict:
         try:
