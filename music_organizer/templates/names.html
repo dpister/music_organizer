@@ -7,8 +7,8 @@
   when searching the databases. Most are learned automatically from AniList, MusicBrainz, iTunes and confirmed matches.
   A name with a <span class="guessmark">dashed</span> border is a guess: no database lists it, the app concluded it
   from how the names read.</p>
-<p class="muted">★ makes a name the library name. ⤴ takes out a name that is somebody or something else: it becomes
-  its own library name, and the songs it named are searched again. ✕ forgets a name. What you take out is never
+<p class="muted">{{ icon('star') }} makes a name the library name. {{ icon('corner-right-up') }} takes out a name that is somebody or something else: it becomes
+  its own library name, and the songs it named are searched again. {{ icon('x') }} forgets a name. What you take out is never
   added back automatically; <strong>My corrections</strong> lists it, with a way back. “Merge into…” joins a library name
   into another one. “Change spelling…” writes the library name another way.</p>
 
@@ -19,7 +19,7 @@
   {% if kind != 'corrections' %}
   <form class="search" method="get" action="/names">
     <input type="hidden" name="kind" value="{{ kind }}">
-    <span class="search-icon" aria-hidden="true">🔍</span>
+    <span class="search-icon">{{ icon('search') }}</span>
     <input type="search" name="q" value="{{ q }}" placeholder="Search names…" autocomplete="off" aria-label="Search"
            hx-get="/names" hx-trigger="input changed delay:300ms, search" hx-target="#name-rows" hx-select="#name-rows"
            hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
@@ -30,7 +30,7 @@
 {% if kind == 'corrections' %}
 {% set kindname = {'artist': 'Artist', 'title': 'Song title', 'series': 'Anime / series'} %}
 <h3>Names kept apart</h3>
-<p class="muted">Library names you said are not the same (⤴ on a name, or “Not the same” on a suggestion). They are
+<p class="muted">Library names you said are not the same ({{ icon('corner-right-up') }} on a name, or “Not the same” on a suggestion). They are
   never joined or suggested automatically.</p>
 <table class="plain names corrections">
   <tbody>
@@ -58,7 +58,7 @@
 </table>
 
 <h3>Forbidden names</h3>
-<p class="muted">Names you removed with ✕. They are never added to that library name automatically.</p>
+<p class="muted">Names you removed with {{ icon('x') }}. They are never added to that library name automatically.</p>
 <table class="plain names corrections">
   <tbody>
   {% for k, name, canon in forbidden %}
@@ -127,7 +127,7 @@
             data-confirm-note="No song changes. The names may be learned again." data-confirm-ok="Forget names">
         <input type="hidden" name="kind" value="{{ kind }}">
         <input type="hidden" name="canonical" value="{{ canon }}">
-        <button class="x" title="Forget this library name and all its other names. No song changes; the names may be learned again.">✕</button>
+        <button class="x" title="Forget this library name and all its other names. No song changes; the names may be learned again.">{{ icon('x') }}</button>
       </form></span>
     </td>
     <td class="chips"><div class="chiprow withtools">
@@ -136,15 +136,15 @@
       <span class="chip{% if a.guess %} guess{% endif %}" title="{% if a.guess %}a guess, {% endif %}from {{ a.source or 'unknown' }}">{{ a.name }}
         <form method="post" action="/names/{{ a.id }}/prefer" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
-          <button class="x star" title="Use this name in the library (songs with any of these names switch to it)">★</button>
+          <button class="x star" title="Use this name in the library (songs with any of these names switch to it)">{{ icon('star') }}</button>
         </form>
         <form method="post" action="/names/{{ a.id }}/split" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
-          <button class="x out" title="Not {{ canon }}: make it its own library name. Songs it named are searched again; it is never added back automatically.">⤴</button>
+          <button class="x out" title="Not {{ canon }}: make it its own library name. Songs it named are searched again; it is never added back automatically.">{{ icon('corner-right-up') }}</button>
         </form>
         <form method="post" action="/names/{{ a.id }}/delete" class="namechip">
           <input type="hidden" name="kind" value="{{ kind }}">
-          <button class="x" title="Forget this name (it is not added to {{ canon }} automatically again)">✕</button>
+          <button class="x" title="Forget this name (it is not added to {{ canon }} automatically again)">{{ icon('x') }}</button>
         </form>
       </span>
       {% endfor %}
@@ -153,13 +153,13 @@
       <form method="post" action="/names/merge" class="namechip addalias">
         <input type="hidden" name="kind" value="{{ kind }}">
         <input type="hidden" name="source" value="{{ canon }}">
-        <input name="target" list="library-names" placeholder="Merge into…" required size="14" autocomplete="off"><button title="“{{ canon }}” is the same as that library name: all its names become names of the other one, and its songs switch to that library name">⇢</button>
+        <input name="target" list="library-names" placeholder="Merge into…" required size="14" autocomplete="off"><button title="“{{ canon }}” is the same as that library name: all its names become names of the other one, and its songs switch to that library name">{{ icon('arrow-right') }}</button>
       </form>
       <form method="post" action="/names/spelling" class="namechip addalias">
         <input type="hidden" name="kind" value="{{ kind }}">
         <input type="hidden" name="canonical" value="{{ canon }}">
         <input name="name" placeholder="Change spelling…" required size="14" autocomplete="off" data-name="{{ canon }}"
-               onfocus="if (!this.value) { this.value = this.dataset.name; this.select() }"><button title="Write the library name this way. Another capitalization or punctuation replaces the spelling; a different name is added and becomes the library name. Songs switch to it.">✓</button>
+               onfocus="if (!this.value) { this.value = this.dataset.name; this.select() }"><button title="Write the library name this way. Another capitalization or punctuation replaces the spelling; a different name is added and becomes the library name. Songs switch to it.">{{ icon('check') }}</button>
       </form>
       </span>
     </div></td>

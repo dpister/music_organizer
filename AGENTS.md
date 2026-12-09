@@ -51,7 +51,7 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   `fetch_entry`) judges one given entry with the same checks (`check_track(own=...)`).
 - The **State** of a song has five parts (Video, Database, Data, Cover, File). Actions on one part change others:
   every action and its side effects are in [docs/song-states.md](docs/song-states.md). Button names live in
-  `app.ACTION_LABELS`: one name and emoji per action, everywhere. A search of one song is always `app.run_check`.
+  `app.ACTIONS`: one name and one icon per action, everywhere (`L.<action>` renders both, `N.<action>` the name). A search of one song is always `app.run_check`.
   Names and cover are either automatic or yours: "Fill in Data automatically" (`app.fill_data`) / "Automatic Cover"
   (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
   is unreachable.
@@ -105,6 +105,8 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
   must never run in the next test.
 - Title parsing is rule-based (`metadata/title_parser.py`); add real-world titles as test cases in `tests/test_title_parser.py`.
 - Never delete user files outside what the app created (m3u8 marker).
+- No emoji or symbol characters as icons in the UI: `icon('name')` (a Lucide icon from `static/icons.svg`, in the
+  text colour). A new icon: add its Lucide SVG to the sprite as a `<symbol id="name">`.
 - A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.
 - Anything that deletes or resets asks in the app's own window, never `confirm()`: put `data-confirm="Title?"`
   (plus `-text`, `-note`, `-ok`) on the form or its button (script and `<dialog>` in `templates/base.html`).

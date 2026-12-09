@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}LibSync{% endblock %}</title>
-  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>💿</text></svg>">
+  <link rel="icon" href="/static/libsync.ico">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
   <script src="/static/htmx.min.js"></script>
   <script>
@@ -43,7 +43,7 @@
 </head>
 <body>
   <header class="top">
-    <a class="brand" href="/">💿 Lib<span class="accent">Sync</span></a>
+    <a class="brand" href="/"><img class="logo" src="/static/libsync.png" alt=""><span>Lib<span class="accent">Sync</span></span></a>
     {% set here = request.url.path %}
     <nav>
       {% for href, label in [("/", "Library"), ("/playlists", "Playlists"), ("/names", "Names"), ("/import", "Import"),
@@ -54,7 +54,7 @@
     {% set job = running_job() %}
     {% set job_note = ('"' ~ job ~ '" is still running: it stops after the song it is on, and that song stays as it was.') if job else '' %}
     <details class="appmenu">
-      <summary title="Restart or quit LibSync">⏻</summary>
+      <summary title="Restart or quit LibSync">{{ icon('power') }}</summary>
       <div class="menu-list">
         {% if can_restart() %}
         <form method="post" action="/app/restart">
@@ -66,7 +66,7 @@
         </form>
       </div>
     </details>
-    <script>  // the ⏻ menu closes when you click anywhere else
+    <script>  // the power menu closes when you click anywhere else
       document.addEventListener('click', e => {
         const m = document.querySelector('details.appmenu[open]');
         if (m && !m.contains(e.target)) m.open = false;
@@ -129,6 +129,60 @@
       };
       setTimeout(poll, 1000);
     });
+    // Suggestions under a text field with a <datalist> (`list="…"`), drawn by the page itself: the browser's own popup
+    // swallowed the next click, so the hint / lock buttons next to a field didn't work while it was open.
+    // Shown while you type (and on click, or on focus of an empty field); ↑ ↓ choose, Enter takes, Escape closes.
+    (() => {
+      let box = null, field = null, active = -1;
+      const close = () => { if (box) box.remove(); box = null; field = null; active = -1; };
+      const mark = i => {
+        const opts = box ? [...box.children] : [];
+        active = opts.length ? (i + opts.length) % opts.length : -1;
+        opts.forEach((o, n) => o.classList.toggle('on', n === active));
+        if (active >= 0) opts[active].scrollIntoView({block: 'nearest'});
+      };
+      const take = (input, value) => {
+        input.value = value;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new Event('change', {bubbles: true}));
+        close();
+      };
+      const open = input => {
+        const list = document.getElementById(input.dataset.list);
+        const q = input.value.trim().toLowerCase();
+        const values = list ? [...list.options].map(o => o.value).filter(v => !q || v.toLowerCase().includes(q)) : [];
+        if (!values.length || (values.length === 1 && values[0] === input.value)) { close(); return; }
+        if (!box) { box = document.createElement('div'); box.className = 'suggest'; document.body.append(box); }
+        field = input; active = -1;
+        box.replaceChildren(...values.slice(0, 100).map(v => {
+          const opt = document.createElement('div');
+          opt.className = 'opt'; opt.textContent = v;
+          // mousedown, not click: the field keeps its focus, and nothing else on the page sees the click
+          opt.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); take(input, v); });
+          return opt;
+        }));
+        const r = input.getBoundingClientRect();
+        Object.assign(box.style, {left: r.left + 'px', top: r.bottom + 4 + 'px', minWidth: r.width + 'px'});
+      };
+      const adopt = root => (root.querySelectorAll ? root : document).querySelectorAll('input[list]').forEach(input => {
+        input.dataset.list = input.getAttribute('list');
+        input.removeAttribute('list');  // no browser popup
+      });
+      const ours = el => el && el.dataset && el.dataset.list;
+      document.addEventListener('focusin', e => { if (ours(e.target) && !e.target.value) open(e.target); });
+      document.addEventListener('input', e => { if (ours(e.target) && e.isTrusted) open(e.target); });
+      document.addEventListener('click', e => { if (ours(e.target) && !box) open(e.target); });
+      document.addEventListener('focusout', e => { if (e.target === field) close(); });
+      document.addEventListener('keydown', e => {  // capture: before the field's own Enter / Escape handling
+        if (!box || e.target !== field) return;
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); mark(active + (e.key === 'ArrowDown' ? 1 : -1)); }
+        else if (e.key === 'Enter' && active >= 0) { e.preventDefault(); e.stopPropagation(); take(field, box.children[active].textContent); }
+        else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+      }, true);
+      addEventListener('scroll', e => { if (box && !box.contains(e.target)) close(); }, true);
+      addEventListener('resize', close);
+      htmx.onLoad(adopt);  // the page, and every part htmx swaps in (a table cell being edited)
+    })();
   </script>
 </body>
 </html>

@@ -8,7 +8,7 @@
   <div class="chiprow">
     {% for w in c.noise_words %}
     <span class="chip" title="Added by you">{{ w }}
-      <span class="namechip"><button type="button" class="x" title="Remove" data-word="{{ w }}" onclick="noiseWord('remove', this.dataset.word)">✕</button></span>
+      <span class="namechip"><button type="button" class="x" title="Remove" data-word="{{ w }}" onclick="noiseWord('remove', this.dataset.word)">{{ icon('x') }}</button></span>
     </span>
     {% endfor %}
     {% for label in BUILTIN_NOISE %}<span class="chip builtin" title="Built in: always removed">{{ label }}</span>{% endfor %}

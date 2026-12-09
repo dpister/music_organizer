@@ -1,5 +1,5 @@
 {# The wrapper re-fetches itself every 2 seconds, so the count stays right after edits and checks #}
 <span class="recheck" hx-get="/recheck-button" hx-trigger="every 2s" hx-swap="outerHTML">
   <button name="action" value="recheck-changed" {% if not changed_count %}disabled{% endif %}
-          title="Search the databases for every song you edited by hand (a 💡 hint or 🔒 lock on title, artist, series, Info or variant) since its last search. No selection needed. Songs that were never searched are not included: select them and use Search Databases.">↻ Recheck changed songs ({{ changed_count }})</button>
+          title="Search the databases for every song you edited by hand (a hint or lock on title, artist, series, Info or variant) since its last search. No selection needed. Songs that were never searched are not included: select them and use Search Databases.">{{ icon('refresh-cw') }} Recheck changed songs ({{ changed_count }})</button>
 </span>

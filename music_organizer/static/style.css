@@ -137,7 +137,7 @@ button.ghost { border-color: transparent; color: var(--muted); }
 .step { display: inline-block; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 10px; border: 1px solid var(--line); margin: 1px 1px; line-height: 1.4; background: transparent; cursor: default; }
 a.step, button.step { cursor: pointer; text-decoration: none; }
 .step.ok { color: var(--good); border-color: var(--good); }
-.step.ok::before { content: "✓ "; }
+
 .step.todo { color: var(--warn); border-color: var(--warn); background: var(--review-row); }
 .step.bad { color: var(--bad); border-color: var(--bad); }
 .step.wait { color: var(--accent); border-color: var(--accent); }
@@ -150,7 +150,7 @@ h3 { margin-top: 24px; }
 .bulkline { display: grid; grid-template-columns: 110px minmax(160px, 1fr) max-content; gap: 8px; align-items: center; }
 .bulkline label { font-weight: 600; }
 .step.ok.alt { border-style: dashed; }
-.step.ok.alt::before { content: "✓ "; }
+
 .dbbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
 .selhead .recheck { margin-left: auto; }
 .selhead .recheck button { white-space: nowrap; }
@@ -186,12 +186,10 @@ details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
 .names .chip { gap: 4px; padding: 4px 5px 4px 11px; }
 .names .chip .namechip:first-of-type { margin-left: 6px; }
 .names .chip .x { display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px;
-  padding: 0; border-radius: 50%; font-size: 18px; line-height: 1; cursor: pointer; color: var(--g300); }
+  padding: 0; border-radius: 50%; font-size: 13px; line-height: 1; cursor: pointer; color: var(--g200); }
 .names .chip .x, .names .chip .x:hover { background: var(--g800); border: 1px solid var(--g700); }
-.names .chip .x:hover { background: var(--g700); border-color: var(--g500); }
-.names .chip .x.star { font-size: 16px; padding: 0 0 1px; vertical-align: 0; }
-.names .chip .x.out { font-size: 16px; padding: 0 1px 1px 0; }  /* the glyph's ink sits right of its box */
-.names .chip .x:not(.star):not(.out) { font-size: 12px; }
+.names .chip .x:hover { background: var(--g700); border-color: var(--g500); color: var(--g50); }
+.names .chip .x .i { width: 13px; height: 13px; vertical-align: 0; }  /* the three icons the same size */
 .names.corrections td:first-child { min-width: 0; width: 120px; }
 .corrections td.hintactions { display: table-cell; text-align: right; white-space: nowrap; }
 .corrections .namechip { margin-left: 6px; }
@@ -228,8 +226,9 @@ td.empty { padding: 40px; text-align: center; color: var(--muted); }
 td.pls { text-align: center; }
 td.pls details.plmenu { display: block; margin: 2px auto 0; width: max-content; }
 .tabs .search { position: relative; align-items: center; }
-.tabs .search .search-icon { position: absolute; left: 9px; top: 50%; transform: translateY(-60%); font-size: 13px;
-  opacity: .6; pointer-events: none; }
+.tabs .search .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); display: flex;
+  color: var(--g200); pointer-events: none; }
+.tabs .search .search-icon .i { width: 14px; height: 14px; vertical-align: 0; }
 .tabs .search input[type=search] { padding-left: 30px; width: 280px; }
 
 /* playlists pages */
@@ -325,12 +324,11 @@ strong { color: var(--g100); font-weight: 600; }
 .brand:hover { text-decoration: none; color: var(--g400); }
 .top nav a { position: relative; color: var(--g400); font-weight: 500; }
 .top nav a:hover { color: var(--g200); text-decoration: none; }
-/* the page you are on: bright, with a dot under it */
+/* the page you are on: bright, with a line under it */
 .top nav a.on { color: var(--g50); }
-.top nav a.on::after { content: ""; position: absolute; left: 50%; bottom: -6px; width: 4px; height: 4px; margin-left: -2px;
-  border-radius: 50%; background: var(--accent-hi); }
-.help { color: var(--g500); }
-.help strong, .help em { color: var(--g300); }
+.top nav a.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -6px; height: 2px;
+  border-radius: 1px; background: var(--accent-hi); }
+.help strong, .help em { color: var(--g200); }
 
 /* controls */
 input:not([type=checkbox]):not([type=file]), select, textarea { background: var(--g950); border-color: var(--g700);
@@ -380,13 +378,21 @@ td.fname.planned, td.pls, .orig { color: var(--g500); }
 .variant { background: var(--g800); color: var(--g300); }
 .thumb.none, .cover.none { background: var(--g800); }
 
-/* boxes */
+/* boxes: cards with a small heading inside (not a title cut into the border), rows set apart by space */
 .selbar { background: #08070b; border-color: var(--g800); border-left: 3px solid var(--accent); border-radius: 12px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
-.box { border-color: var(--g800); }
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .6); padding: 10px 12px 12px; gap: 10px; }
+.box { background: var(--g900); border: 1px solid var(--g800); border-radius: 10px; padding: 12px 14px 14px; gap: 10px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03); }
+.box > legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; }  /* float: the legend leaves the border */
 .box legend, .steplabel { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
   color: var(--g500); }
-.actrow { border-top-color: var(--g800); }
+.actrow { border-top: 0; padding: 0 0 0 76px; gap: 6px; position: relative; }
+/* the label in its own column: buttons that wrap line up with the ones above */
+.actrow > .steplabel { position: absolute; left: 0; top: 7px; }
+.boxes .box button, .boxes .box .btnlike { font-size: 13px; padding: 4px 10px; border-radius: 7px; }
+.boxes .box .markbtns button { padding: 4px 7px; }
+.boxes .box input:not([type=checkbox]):not([type=file]) { padding: 4px 8px; }
+.bulkgrid { gap: 6px; }
 .job, .dbbox, .plcard, .desc, table, .menu-list, dialog.dialog { border-radius: 12px; }
 .job, .dbbox, .plcard, .desc { background: var(--g900); border-color: var(--g800); }
 .thumb { border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
@@ -483,10 +489,9 @@ table.library th:nth-child(11) { white-space: nowrap; overflow-wrap: normal; }
 /* Library: headers start where their cells start (Playlists is centred, a plain variant has no pill) */
 table.library th:nth-child(11) { text-align: center; }
 table.library .variant.v-original { padding-left: 0; }
-.help { margin-top: 14px; line-height: 1.7; }
-/* Help text: the flag and the emoji are no taller than the words */
-.help .step { font-size: 10px; padding: 0 6px; line-height: 1.5; vertical-align: 1px; }
-.help .emo { font-size: 11px; }
+.help { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }  /* as the intro of other pages */
+/* Help text: the flag is no taller than the words */
+.help .step { font-size: 11px; padding: 0 6px; line-height: 1.4; vertical-align: 1px; }
 .filterchips { margin-top: 18px; }
 
 /* Settings: two tabs (This library / This computer), each a column of boxes like the Library's Actions */
@@ -494,7 +499,7 @@ table.library .variant.v-original { padding-left: 0; }
 .setpanel { gap: 16px; }
 .setpanel > p { margin: 4px 0 0; }
 .setpanel .box { flex: none; gap: 16px; padding: 10px 16px 16px; }
-.setpanel .box legend { padding: 0 6px; margin-left: -6px; }
+.setpanel .box > legend { margin-bottom: 0; }
 .setpanel .muted.small { font-weight: 400; line-height: 1.45; }
 .setpanel label > .muted.small { margin-top: 2px; }
 .setpanel .stack.field { gap: 4px; }
@@ -515,3 +520,41 @@ table.library .variant.v-original { padding-left: 0; }
 #app-away { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 60; padding: 6px 14px;
   border-radius: 8px; background: var(--panel); border: 1px solid var(--accent); font-size: 13px; }
 .plainlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+
+/* Icons (static/icons.svg, Lucide): line icons in the text colour, everywhere a symbol was.
+   In running text an icon sits on the middle of the letters (vertical-align; no margins: an inline SVG is aligned by
+   its margin box, so a margin would move it). In a button, menu item, pill or link, icon and text are flex items
+   centred on each other, with a fixed gap (spaces between flex items are dropped). */
+svg.i { width: 1.15em; height: 1.15em; vertical-align: -.22em; flex: none; overflow: visible; }
+svg.i.caret { width: .95em; height: .95em; opacity: .85; }
+svg.i.sortmark { width: 1em; height: 1em; }
+button:has(> svg.i), summary:has(> svg.i), a:has(> svg.i), label.btnlike:has(> svg.i), .step {
+  display: inline-flex; align-items: center; justify-content: center; gap: .4em; vertical-align: middle; }
+button:has(> svg.i) > svg.i, summary:has(> svg.i) > svg.i, a:has(> svg.i) > svg.i, label.btnlike > svg.i { vertical-align: 0; }
+.step { gap: .3em; }
+.steps .step, .steps button.step { display: flex; }  /* the state pills of a row: full width, text centred */
+.menu-list button:has(> svg.i), .menu-link:has(> svg.i), th.sortable a:has(> svg.i) { display: flex; justify-content: flex-start;
+  align-items: center; gap: .4em; }
+button:has(> .idle), button .idle:has(> svg.i) { display: inline-flex; align-items: center; gap: .4em; }
+th.sortable a:has(> svg.i) { gap: .3em; }
+/* the tick of a done state: the same check icon, drawn by CSS */
+.step.ok::before { content: ""; flex: none; width: 1.05em; height: 1.05em; background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat; }
+.lock svg.i { width: 12px; height: 12px; vertical-align: -1px; color: var(--g300); }
+details.appmenu > summary { display: inline-flex; align-items: center; justify-content: center; padding: 6px; }
+details.appmenu > summary svg.i { width: 17px; height: 17px; }
+.pltracks td.grip svg.i { width: 16px; height: 16px; vertical-align: middle; }
+.pill .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: currentColor; margin-right: 5px;
+  vertical-align: 1px; }
+.pill .dot.hollow { background: transparent; box-shadow: inset 0 0 0 1.5px currentColor; }
+/* the logo: LibSync's own icon (the window's and the shortcuts'), as tall as the name */
+.brand { display: inline-flex; align-items: center; gap: 8px; }
+.brand img.logo { width: 22px; height: 22px; display: block; }
+
+/* Suggestions under a text field (script in base.html; replaces the browser's own datalist popup, which swallowed
+   the next click: you could not use the hint / lock buttons while it was open) */
+.suggest { position: fixed; z-index: 70; max-height: 260px; overflow-y: auto; padding: 4px; background: var(--g900);
+  border: 1px solid var(--g700); border-radius: 10px; box-shadow: 0 12px 32px rgba(0, 0, 0, .7); }
+.suggest .opt { padding: 5px 10px; border-radius: 6px; cursor: pointer; white-space: nowrap; color: var(--g200); }
+.suggest .opt:hover, .suggest .opt.on { background: var(--g800); color: var(--g50); }

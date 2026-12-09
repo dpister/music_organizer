@@ -1,7 +1,7 @@
 {# The same buttons everywhere a field is edited (table cell, bulk editing, song page):
-   💡 hint: search with it, a database match may correct it (the corrected value stays a hint)
-   🔒 lock: absolutely true, never changed automatically
-   🗑 reset: forget hint / lock, back to what an import of the video gives #}
-<button name="mark" value="hint" title="Save as a hint (Enter): used to search the databases, which may still correct it">💡</button>
-<button name="mark" value="lock" title="Save and lock: taken as true, never changed automatically">🔒</button>
-<button name="mark" value="reset" formnovalidate title="Reset: forget the hint / lock and go back to what the video says (as on import)">🗑</button>
+   hint (lightbulb): search with it, a database match may correct it (the corrected value stays a hint)
+   lock: absolutely true, never changed automatically
+   reset (trash): forget hint / lock, back to what an import of the video gives #}
+<button name="mark" value="hint" title="Save as a hint (Enter): used to search the databases, which may still correct it">{{ icon('lightbulb') }}</button>
+<button name="mark" value="lock" title="Save and lock: taken as true, never changed automatically">{{ icon('lock') }}</button>
+<button name="mark" value="reset" formnovalidate title="Reset: forget the hint / lock and go back to what the video says (as on import)">{{ icon('trash-2') }}</button>

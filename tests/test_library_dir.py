@@ -357,7 +357,7 @@ def test_settings_page_has_the_library_and_this_computer(env):
         assert 'data-panel="computer" hidden' in page and 'data-panel="library" hidden' not in page
         page = client.get("/settings?tab=computer").text
         assert 'data-panel="library" hidden' in page and 'data-panel="computer" hidden' not in page
-        assert "📂 Open another library" in page and "🚚 Move library here" in page
+        assert "</svg> Open another library" in page and "</svg> Move library here" in page
         assert str(config.get_data_dir()) in page
         r = client.post("/settings", data={"library_root": "C:/elsewhere", "audio_format": "opus"})
         assert r.json()["ok"]

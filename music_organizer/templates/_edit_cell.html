@@ -12,7 +12,7 @@
       <input name="value" value="{{ value }}" list="labels-{{ field }}" autocomplete="off" autofocus onfocus="this.select()">
     {% endif %}
     {% include "_mark_buttons.html" %}
-    <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">✕</button>
+    <button type="button" hx-get="/tracks/{{ t.id }}/row" hx-target="closest tr" hx-swap="outerHTML" title="Cancel">{{ icon('x') }}</button>
     {% if error %}<div class="err">{{ error }}</div>{% endif %}
   </form>
 </td>

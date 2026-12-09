@@ -86,11 +86,11 @@
     <legend>Programs</legend>
     <label>fpcalc (Chromaprint, for audio fingerprints)
       <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH)">
-      <span class="muted small">{% if fpcalc %}Found ✓ {{ fpcalc }}{% else %}NOT found: download it from
+      <span class="muted small">{% if fpcalc %}{{ icon('check', 'ok') }} Found {{ fpcalc }}{% else %}NOT found: download it from
         <a href="https://acoustid.org/chromaprint" target="_blank" rel="noopener">acoustid.org/chromaprint</a> and enter its folder.{% endif %}</span></label>
     <label>ffmpeg folder
       <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)">
-      <span class="muted small">{% if ffmpeg_ok %}ffmpeg found ✓{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
+      <span class="muted small">{% if ffmpeg_ok %}{{ icon('check', 'ok') }} ffmpeg found{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
   </fieldset>
 
   <fieldset class="box">
@@ -112,7 +112,7 @@
       </select>
       <span class="muted small">Takes effect the next time LibSync starts. Closing the window closes LibSync (a running
         job can finish in the background, with an icon by the clock). A browser tab can't tell LibSync it was closed:
-        LibSync then runs until ⏻ Quit, and its icon by the clock stays visible.</span></label>
+        LibSync then runs until you quit it, and its icon by the clock stays visible.</span></label>
   </fieldset>
 
   <fieldset class="box">
@@ -149,7 +149,10 @@
   // Every setting is saved when its field changes (leaving a text field, or Enter): there is no Save button.
   (() => {
     const form = document.getElementById('settings'), state = document.getElementById('save-state');
-    const show = (text, cls) => { state.textContent = text; state.className = 'small ' + cls; };
+    const show = (text, cls, ok) => {
+      state.textContent = text; state.className = 'small ' + cls;
+      if (ok) state.insertAdjacentHTML('afterbegin', `{{ icon('check') }} `);
+    };
     let running = Promise.resolve();
     async function save() {
       show('Saving…', 'muted');
@@ -158,7 +161,7 @@
       if (!r || !answer) return show('Not saved: the app did not answer', 'err');
       if (!r.ok) return show('Not saved: ' + answer.error, 'err');
       const at = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
-      show(`Saved ✓ ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found');
+      show(`Saved ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found', true);
     }
     const queue = () => { running = running.then(save); };  // one after the other, in the order you changed things
     form.addEventListener('change', e => { if (e.target.form === form) queue(); });  // not the library folder field

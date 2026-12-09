@@ -12,7 +12,7 @@
 {# 1st click: ascending, 2nd: descending, 3rd: back to the normal order #}
 {% set next = link(sort_='', dir_='') if sort == key and dir == 'desc'
               else link(sort_=key, dir_='desc' if sort == key else 'asc') %}
-<th class="sortable {% if sort == key %}sorted{% endif %}"><a href="{{ next }}">{{ label }}{% if sort == key %} {{ '▲' if dir == 'asc' else '▼' }}{% endif %}</a></th>
+<th class="sortable {% if sort == key %}sorted{% endif %}"><a href="{{ next }}">{{ label }}{% if sort == key %} {{ icon('chevron-up' if dir == 'asc' else 'chevron-down', 'sortmark') }}{% endif %}</a></th>
 {%- endmacro %}
 
 <div class="tabs">
@@ -20,7 +20,7 @@
   <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count" data-tab="{{ key }}">{{ count }}</span></a>
   {% endfor %}
   <form class="search" method="get" action="/">
-    <span class="search-icon" aria-hidden="true">🔍</span>
+    <span class="search-icon">{{ icon('search') }}</span>
     <input type="search" name="q" value="{{ q }}" placeholder="Search title, artist, series…" autocomplete="off" aria-label="Search"
            hx-get="/" hx-trigger="input changed delay:300ms, search" hx-target="#track-rows" hx-select="#track-rows"
            hx-swap="outerHTML" hx-push-url="true" hx-include="closest form">
@@ -42,7 +42,7 @@
   Every song is looked up in music and anime databases; if no entry is found, the best alternative is used (using
   the YouTube video title, thumbnail, and description).<br>
   An orange flag like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
-  Click a cell to edit it: <span class="emo">💡</span> saves a hint for the search, <span class="emo">🔒</span> locks it so it never changes.<br>
+  Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
   Download songs for a better search: their audio can then be recognised too.
 </p>
 
@@ -64,10 +64,10 @@
         <button name="action" value="check" title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
         <button name="action" value="own-entry" id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
         <button name="action" value="approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
-        <button name="action" value="unapprove" title="Take back '{{ L.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
+        <button name="action" value="unapprove" title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
         <button name="action" value="remove-entry" title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
         <button name="action" value="reset" title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
-        <button name="action" value="forget-rejections" title="Undo '{{ L.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
+        <button name="action" value="forget-rejections" title="Undo '{{ N.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Data</span>
@@ -93,7 +93,7 @@
                 data-confirm-note="Names and covers go back to what the videos say. The downloaded files stay." data-confirm-ok="Reset songs">{{ L.reset_song }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
-          <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">+ Add to playlist ▾</summary>
+          <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">{{ icon('list-plus') }} Add to playlist {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             {% for p in playlists %}
             <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"> {{ p.name }}</label>
@@ -101,7 +101,7 @@
           </div>
         </details>
         {% endif %}
-        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}">− Remove from this playlist</button>{% endif %}
+        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}">{{ icon('list-minus') }} Remove from this playlist</button>{% endif %}
       </div>
     </fieldset>
     <fieldset class="box" disabled>
@@ -115,10 +115,10 @@
                  placeholder="pick a label or type…" data-apply="set:{{ f }}">
           <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
           <span class="row nowrap markbtns">
-            <button name="action" value="set:{{ f }}" title="Save as a hint (Enter): used to search the databases, which may still correct it">💡</button>
-            <button name="action" value="setlock:{{ f }}" title="Save and lock: taken as true, never changed automatically">🔒</button>
-            <button name="action" value="reset:{{ f }}" title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">🗑</button>
-            <button type="button" title="Clear this box" onclick="this.closest('.bulkline').querySelector('input').value=''">✕</button>
+            <button name="action" value="set:{{ f }}" title="Save as a hint (Enter): used to search the databases, which may still correct it">{{ icon('lightbulb') }}</button>
+            <button name="action" value="setlock:{{ f }}" title="Save and lock: taken as true, never changed automatically">{{ icon('lock') }}</button>
+            <button name="action" value="reset:{{ f }}" title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">{{ icon('trash-2') }}</button>
+            <button type="button" title="Clear this box" onclick="this.closest('.bulkline').querySelector('input').value=''">{{ icon('x') }}</button>
           </span>
         </div>
         {% endfor %}

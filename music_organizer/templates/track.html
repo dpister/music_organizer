@@ -2,7 +2,7 @@
 {% set t = r.t %}
 {% block title %}{{ t.title }} · LibSync{% endblock %}
 {% block content %}
-<p><a href="/">← Library</a></p>
+<p><a href="/">{{ icon('arrow-left') }} Library</a></p>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 
 <div class="detail">
@@ -28,7 +28,7 @@
       <form method="post" action="/tracks/{{ t.id }}/field/{{ field }}" class="fieldform">
         <input type="hidden" name="page" value="detail">
         <label for="f-{{ field }}">{{ label }}
-          {% if t.is_locked(field) %}<span class="lock" title="Locked: taken as true">🔒</span>{% elif t.is_hinted(field) %}<span class="lock" title="Your hint">💡</span>{% endif %}</label>
+          {% if t.is_locked(field) %}<span class="lock" title="Locked: taken as true">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %}<span class="lock" title="Your hint">{{ icon('lightbulb') }}</span>{% endif %}</label>
         <span class="row nowrap">
           {% if field == 'variant' %}
           <select id="f-{{ field }}" name="value" data-orig="{{ t.variant }}">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
@@ -36,7 +36,7 @@
           <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %} autocomplete="off">
           {% endif %}
           {% include "_mark_buttons.html" %}
-          <button type="button" title="Cancel: undo your typing" onclick="const i=this.form.elements.value; i.value=i.dataset.orig">✕</button>
+          <button type="button" title="Cancel: undo your typing" onclick="const i=this.form.elements.value; i.value=i.dataset.orig">{{ icon('x') }}</button>
         </span>
       </form>
       {% endfor %}
@@ -44,7 +44,7 @@
     </div>
 
     <div class="row actions">
-      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/do/reset-song" data-confirm="Reset this song?" data-confirm-text="Its database entry, wrong-entry marks, hints, locks, approvals and own cover are forgotten."
             data-confirm-note="Names and cover go back to what the video says. The downloaded file stays." data-confirm-ok="Reset song">
         <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
@@ -68,11 +68,11 @@
       {%- endmacro %}
       {% if t.db_stale and t.db_dirty %}<p><strong>Something changed since the last search</strong> (a download, another video, forgotten wrong entries): the song may be found now. Search again.</p>
       {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
-      {% if t.user_approved %}<p>✓ Approved by you without a database entry.</p>{% endif %}
+      {% if t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you without a database entry.</p>{% endif %}
       {% if not t.db_status %}<p>Not checked yet.</p>
-      {% elif t.db_status == 'matched' %}<p>✓ Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
+      {% elif t.db_status == 'matched' %}<p>{{ icon('check', 'ok') }} Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
         {% if t.db_note %}<span class="muted small">{{ t.db_note }}</span>{% endif %}</p>
-      {% elif t.db_status == 'doubt' %}<p>⚠ Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
+      {% elif t.db_status == 'doubt' %}<p>{{ icon('triangle-alert', 'warn') }} Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
         but it doesn't fit: {{ t.db_note }}</p>
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Check again later.</p>
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
@@ -102,7 +102,7 @@
           <span>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}
             {{ preview(e) }}</span>
           <form method="post" action="/tracks/{{ t.id }}/forget-entry"><input type="hidden" name="entry" value="{{ e }}">
-            <button title="Forget only this one: it may be found again at the next search">↶ Forget</button></form>
+            <button title="Forget only this one: it may be found again at the next search">{{ icon('undo-2') }} Forget</button></form>
         </li>{% endfor %}
       </ul>
       <p class="muted small">You marked these as wrong: they are never matched to this song again.</p>
@@ -112,10 +112,10 @@
 
     <h3>Data</h3>
     <div class="dbbox">
-      {% if t.data_status == 'conflict' %}<p>{{ '✓ Approved by you, despite' if t.data_approved or t.user_approved else '⚠' }}
+      {% if t.data_status == 'conflict' %}<p>{% if t.data_approved or t.user_approved %}{{ icon('check', 'ok') }} Approved by you, despite{% else %}{{ icon('triangle-alert', 'warn') }}{% endif %}
         <strong>conflicting data</strong>: {{ t.data_note }}</p>
-      {% elif t.data_status == 'confident' %}<p>✓ {{ t.data_note }}.</p>
-      {% elif t.data_approved or t.user_approved %}<p>✓ Approved by you.</p>
+      {% elif t.data_status == 'confident' %}<p>{{ icon('check', 'ok') }} {{ t.data_note }}.</p>
+      {% elif t.data_approved or t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you.</p>
       {% else %}<p>{{ t.data_note or 'Not judged yet: check the database' }}.</p>{% endif %}
       <p class="muted small">How far the title, artist, series and Info can be trusted: a database entry must fit what the
         video says. Fields you locked or gave as a hint count as what the video says.</p>
@@ -142,7 +142,7 @@
       <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
       {% for s in sources %}
       <tr class="{% if not s.alive %}dead{% endif %} {% if s.rejected %}rejected{% endif %}">
-        <td>{% if r.src and r.src.id == s.id %}★{% endif %}</td>
+        <td>{% if r.src and r.src.id == s.id %}{{ icon('star') }}{% endif %}</td>
         <td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or s.external_id }}</a><div class="muted small">{{ s.platform }}:{{ s.external_id }}</div></td>
         <td>{{ s.uploader }}</td>
         <td>{% if s.duration %}{{ (s.duration // 60)|int }}:{{ '%02d'|format((s.duration % 60)|int) }}{% endif %}</td>

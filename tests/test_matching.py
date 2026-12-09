@@ -244,7 +244,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
     session.commit()
     with TestClient(app_module.app) as client:
         html = client.get("/").text
-        assert "Re-detect names" not in html and "✕ Mark wrong DB Entry" in html
+        assert "Re-detect names" not in html and "</svg> Mark wrong DB Entry" in html
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
     session.expire_all()
     t = session.get(Track, track.id)

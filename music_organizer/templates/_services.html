@@ -5,7 +5,7 @@
     <h2>Online services</h2>
     <button class="primary" hx-post="/services/check" hx-target="#services" hx-swap="outerHTML" hx-disabled-elt="this"
             title="Ask every service one small question to see whether it answers right now">
-      <span class="idle">↻ Check now</span><span class="busy">Checking…</span></button>
+      <span class="idle">{{ icon('refresh-cw') }} Check now</span><span class="busy">Checking…</span></button>
   </div>
   <div class="tablewrap"><table class="plain services">
     <thead><tr><th>Service</th><th>Used for</th><th>Today's calls</th><th>Status</th></tr></thead>
@@ -19,11 +19,11 @@
         <span class="small muted">{{ s.today }}{% if s.per_day %} / {{ s.per_day }}{% endif %}</span>
       </td>
       <td class="nowrap">
-        {% if s.state == 'up' %}<span class="pill good" title="It answered the last time it was asked">● Up</span>
-        {% elif s.state == 'down' %}<span class="pill bad" title="It failed the last time it was asked">● Down</span>
-        {% elif s.state == 'paused' %}<span class="pill bad" title="It failed and is skipped for a few minutes, so one outage doesn't slow down every song">● Down</span>
-        {% elif s.state == 'budget' %}<span class="pill warnp" title="Today's budget of calls is used up: skipped until tomorrow">● Budget used</span>
-        {% else %}<span class="pill" title="Not asked yet since this was first tracked">○ Unknown</span>{% endif %}
+        {% if s.state == 'up' %}<span class="pill good" title="It answered the last time it was asked"><span class="dot"></span>Up</span>
+        {% elif s.state == 'down' %}<span class="pill bad" title="It failed the last time it was asked"><span class="dot"></span>Down</span>
+        {% elif s.state == 'paused' %}<span class="pill bad" title="It failed and is skipped for a few minutes, so one outage doesn't slow down every song"><span class="dot"></span>Down</span>
+        {% elif s.state == 'budget' %}<span class="pill warnp" title="Today's budget of calls is used up: skipped until tomorrow"><span class="dot"></span>Budget used</span>
+        {% else %}<span class="pill" title="Not asked yet since this was first tracked"><span class="dot hollow"></span>Unknown</span>{% endif %}
         <span class="small muted">{% if s.note %}{{ s.note }} · {% endif %}{% if s.when %}{{ s.when }}{% else %}never asked{% endif %}{% if s.state == 'paused' %} · skipped for {{ s.resumes_in or 1 }} min{% endif %}</span>
       </td>
     </tr>

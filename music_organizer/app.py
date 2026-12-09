@@ -17,6 +17,7 @@ from starlette.background import BackgroundTask
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup
 from sqlmodel import Session, select
 
 from music_organizer import install, procs, server
@@ -103,37 +104,51 @@ async def library_gate(request: Request, call_next):
 templates = Jinja2Templates(directory=HERE / "templates")
 # One name (and emoji) per action, used by the state menus of a row, the Actions box and the song page alike.
 # What each action does to the other states of a song: docs/song-states.md.
-ACTION_LABELS = {
-    "db_accept": "✓ Use found DB Entry",
-    "db_search": "🔎 Search Databases",
-    "db_own": "➕ Add own DB Entry",
-    "db_approve": "✓ Approve without DB Entry",
-    "db_unapprove": "✕ Remove DB approval",
-    "db_remove": "➖ Remove DB Entry",
-    "db_wrong": "✕ Mark wrong DB Entry",
-    "db_forget": "↶ Forget wrong DB Entries",
-    "data_auto": "↺ Fill in Data automatically",
-    "data_approve": "✓ Approve Data",
-    "data_unapprove": "✕ Remove Data approval",
-    "cover_auto": "↺ Automatic Cover",
-    "cover_thumbnail": "▶ Use YouTube thumbnail",
-    "cover_upload": "⬆ Upload my own Cover",
-    "cover_none": "✕ No cover",
-    "download": "⬇ Download",
-    "reset_song": "♻ Reset Song",
-    "job_stop": "✕ Stop",
-    "app_restart": "⟳ Restart LibSync",
-    "app_quit": "⏻ Quit LibSync",
-    "library_open": "📂 Open another library",
-    "library_move": "🚚 Move library here",
-    "shortcuts_create": "🔗 Create shortcuts",
-    "shortcuts_remove": "✕ Remove shortcuts",
+# One name and one icon per action, everywhere (buttons, menus, help texts): L.<action> is the button content
+# (icon + name), N.<action> the plain name for titles and confirmations. Icons: static/icons.svg (Lucide).
+ACTIONS = {
+    "db_accept": ("check", "Use found DB Entry"),
+    "db_search": ("search", "Search Databases"),
+    "db_own": ("plus", "Add own DB Entry"),
+    "db_approve": ("circle-check", "Approve without DB Entry"),
+    "db_unapprove": ("x", "Remove DB approval"),
+    "db_remove": ("minus", "Remove DB Entry"),
+    "db_wrong": ("ban", "Mark wrong DB Entry"),
+    "db_forget": ("undo-2", "Forget wrong DB Entries"),
+    "data_auto": ("wand-sparkles", "Fill in Data automatically"),
+    "data_approve": ("circle-check", "Approve Data"),
+    "data_unapprove": ("x", "Remove Data approval"),
+    "cover_auto": ("wand-sparkles", "Automatic Cover"),
+    "cover_thumbnail": ("square-play", "Use YouTube thumbnail"),
+    "cover_upload": ("upload", "Upload my own Cover"),
+    "cover_none": ("image-off", "No cover"),
+    "download": ("download", "Download"),
+    "reset_song": ("rotate-ccw", "Reset Song"),
+    "job_stop": ("square", "Stop"),
+    "app_restart": ("rotate-cw", "Restart LibSync"),
+    "app_quit": ("power", "Quit LibSync"),
+    "library_open": ("folder-open", "Open another library"),
+    "library_move": ("folder-input", "Move library here"),
+    "shortcuts_create": ("link", "Create shortcuts"),
+    "shortcuts_remove": ("unlink", "Remove shortcuts"),
 }
+ICONS = HERE / "static" / "icons.svg"
+ICONS_VERSION = int(ICONS.stat().st_mtime)  # browsers never use a stale cached copy
+
+
+def icon(name: str, cls: str = "") -> Markup:
+    """An icon from static/icons.svg, drawn in the text colour at the text size (CSS: svg.i)."""
+    return Markup('<svg class="i{}" aria-hidden="true"><use href="/static/icons.svg?v={}#{}"></use></svg>').format(
+        f" {cls}" if cls else "", ICONS_VERSION, name)
+
+
+ACTION_NAMES = {key: name for key, (_icon, name) in ACTIONS.items()}
+ACTION_LABELS = {key: icon(ic) + Markup(" ") + name for key, (ic, name) in ACTIONS.items()}
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure\" until you use it.")
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
-                             L=ACTION_LABELS, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
+                             L=ACTION_LABELS, N=ACTION_NAMES, icon=icon, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))

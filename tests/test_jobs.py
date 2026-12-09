@@ -1,4 +1,4 @@
-"""Stopping jobs: ✕ Stop in the jobs panel and the app closing."""
+"""Stopping jobs: </svg> Stop in the jobs panel and the app closing."""
 import threading
 import time
 
@@ -142,7 +142,7 @@ def test_stop_button_in_the_jobs_panel(env):
         job_id = jobs.submit("check", "Panel job", lambda ctx: (gate.wait(5), ctx.progress(1, 2))[-1])
         _wait_for(lambda: jobs.running_label() == "Panel job")
         html = client.get("/jobs").text
-        assert f'hx-post="/jobs/{job_id}/stop"' in html and "✕ Stop" in html
+        assert f'hx-post="/jobs/{job_id}/stop"' in html and "</svg> Stop" in html
         html = client.post(f"/jobs/{job_id}/stop").text
         assert "stopping…" in html
         gate.set()

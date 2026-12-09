@@ -90,11 +90,11 @@ def test_settings_creates_and_removes_shortcuts(env, places):
     desk, start, _, _ = places
     with TestClient(app) as client:
         page = client.get("/settings?tab=computer").text
-        assert "No shortcuts yet." in page and "🔗 Create shortcuts" in page and "✕ Remove shortcuts" not in page
+        assert "No shortcuts yet." in page and "</svg> Create shortcuts" in page and "</svg> Remove shortcuts" not in page
         r = client.post("/app/shortcuts", data={"action": "create"}, follow_redirects=False)
         assert r.headers["location"].startswith("/settings?tab=computer&shortcut_note=Shortcuts+made")
         page = client.get(r.headers["location"]).text
-        assert str(desk / "LibSync.lnk") in page and "✕ Remove shortcuts" in page and 'data-panel="library" hidden' in page
+        assert str(desk / "LibSync.lnk") in page and "</svg> Remove shortcuts" in page and 'data-panel="library" hidden' in page
         r = client.post("/app/shortcuts", data={"action": "remove"}, follow_redirects=False)
         assert "Removed+2+shortcut" in r.headers["location"]
     assert install.made() == []

@@ -6,12 +6,12 @@
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
   {% for field in ['title', 'artist', 'series', 'theme', 'category'] %}
   <td class="editable" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
-    {{ t[field] or '—' }}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">🔒</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">💡</span>{% endif %}
+    {{ t[field] or '—' }}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}
     {% if field == 'title' and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
   </td>
   {% endfor %}
   <td class="editable" hx-get="/tracks/{{ t.id }}/edit/variant" hx-swap="outerHTML" title="Click to edit">
-    <span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>{% if t.is_locked('variant') %} <span class="lock">🔒</span>{% elif t.is_hinted('variant') %} <span class="lock">💡</span>{% endif %}
+    <span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>{% if t.is_locked('variant') %} <span class="lock">{{ icon('lock') }}</span>{% elif t.is_hinted('variant') %} <span class="lock">{{ icon('lightbulb') }}</span>{% endif %}
   </td>
   <td class="pipeline">
     {% include "_pipeline.html" %}

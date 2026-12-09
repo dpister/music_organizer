@@ -55,10 +55,10 @@ def test_restart_only_under_the_launcher(client, exits, monkeypatch):
     monkeypatch.delenv(server.LAUNCHER_ENV, raising=False)
     assert client.post("/app/restart").status_code == 400
     assert exits == []
-    assert "⟳ Restart LibSync" not in client.get("/").text and "⏻ Quit LibSync" in client.get("/").text
+    assert "</svg> Restart LibSync" not in client.get("/").text and "</svg> Quit LibSync" in client.get("/").text
 
     monkeypatch.setenv(server.LAUNCHER_ENV, "1")
-    assert "⟳ Restart LibSync" in client.get("/").text
+    assert "</svg> Restart LibSync" in client.get("/").text
     html = client.post("/app/restart", headers={"referer": "http://127.0.0.1:8765/names?kind=series&q=a"}).text
     assert "Restarting LibSync…" in html and '"/names?kind=series\\u0026q=a"' in html
     assert exits == [EXIT_RESTART]

@@ -3,7 +3,7 @@
 <div class="pagehead">
   <h2>Playlists</h2>
   <form method="post" action="/export">
-    <button title="Rewrite all .m3u8 playlist files and the playlist tags in the songs now (normally automatic)">↻ Refresh playlists</button>
+    <button title="Rewrite all .m3u8 playlist files and the playlist tags in the songs now (normally automatic)">{{ icon('refresh-cw') }} Refresh playlists</button>
   </form>
 </div>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
@@ -17,7 +17,7 @@
     <div class="plcard-head">
       <a class="plname" href="/playlists/{{ p.id }}">{{ p.name }}</a>
       <span class="muted">{{ counts[p.id] }} songs{% if missing[p.id] %} · {{ missing[p.id] }} not downloaded{% endif %}</span>
-      {% if p.origin_url %}<a class="muted small" href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube playlist ↗</a>{% endif %}
+      {% if p.origin_url %}<a class="muted small" href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
     </div>
     <div class="plcard-actions">
       <label class="inline">Default category
@@ -27,11 +27,11 @@
       <span class="saved"></span>
       <span class="spacer"></span>
       <form method="post" action="/playlists/{{ p.id }}/download"><input type="hidden" name="back" value="list">
-        <button class="primary" {% if not missing[p.id] %}disabled{% endif %}>⬇ Download missing</button></form>
+        <button class="primary" {% if not missing[p.id] %}disabled{% endif %}>{{ icon('download') }} Download missing</button></form>
       {% if p.origin_url %}
       <form method="post" action="/import"><input type="hidden" name="url" value="{{ p.origin_url }}">
         <input type="hidden" name="name" value="{{ p.name }}"><input type="hidden" name="back" value="/playlists">
-        <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
+        <button title="Fetch new songs from the YouTube playlist and detect deleted videos">{{ icon('refresh-cw') }} Re-sync from YouTube</button></form>
       {% endif %}
       <form method="post" action="/playlists/{{ p.id }}/delete">
       <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ p.name }}”?"

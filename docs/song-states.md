@@ -9,7 +9,7 @@ How a search decides is in [matching-rules.md](matching-rules.md); what names sh
 `fill_data`, `reset_song`, `row_action`, `bulk_edit`) and `services/matching.py` (`check_track`, `approve`, `unapprove`,
 `mark_not_found`, `remove_entry`, `forget_wrong_entries`, `judge_data`, `redetect_cover`).
 
-Every action has one name and one emoji (`ACTION_LABELS` in `app.py`), used in the state menu of a row, in the
+Every action has one name and one icon (`ACTIONS` in `app.py`), used in the state menu of a row, in the
 Actions box and on the song page. The Actions box has one line per part, with the buttons in the order of the
 row's menu. A row's menu only shows the actions that apply to that song; the Actions box always shows all of
 them and skips the selected songs an action doesn't apply to.

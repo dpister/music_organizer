@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}{{ pl.name }} · LibSync{% endblock %}
 {% block content %}
-<p><a href="/playlists">← Playlists</a></p>
+<p><a href="/playlists">{{ icon('arrow-left') }} Playlists</a></p>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 
 <div class="plcard single">
@@ -10,7 +10,7 @@
       <input name="name" value="{{ pl.name }}" class="h2input" aria-label="Playlist name"><button>Rename</button>
     </form>
     <span class="muted">{{ rows|length }} songs</span>
-    {% if pl.origin_url %}<a class="muted small" href="{{ pl.origin_url }}" target="_blank" rel="noopener">YouTube playlist ↗</a>{% endif %}
+    {% if pl.origin_url %}<a class="muted small" href="{{ pl.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
   </div>
   <div class="plcard-actions">
     <label class="inline">Default category
@@ -19,11 +19,11 @@
              hx-target="next .saved" hx-swap="innerHTML"></label>
     <span class="saved"></span>
     <span class="spacer"></span>
-    <form method="post" action="/playlists/{{ pl.id }}/download"><button class="primary">⬇ Download missing</button></form>
+    <form method="post" action="/playlists/{{ pl.id }}/download"><button class="primary">{{ icon('download') }} Download missing</button></form>
     {% if pl.origin_url %}
     <form method="post" action="/import"><input type="hidden" name="url" value="{{ pl.origin_url }}">
       <input type="hidden" name="name" value="{{ pl.name }}"><input type="hidden" name="back" value="/playlists/{{ pl.id }}">
-      <button title="Fetch new songs from the YouTube playlist and detect deleted videos">↻ Re-sync from YouTube</button></form>
+      <button title="Fetch new songs from the YouTube playlist and detect deleted videos">{{ icon('refresh-cw') }} Re-sync from YouTube</button></form>
     {% endif %}
     <form method="post" action="/playlists/{{ pl.id }}/delete">
       <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ pl.name }}”?"
@@ -38,7 +38,7 @@
   <tbody id="pl-rows" data-order-url="/playlists/{{ pl.id }}/order">
   {% for r in rows %}{% set t = r.t %}
   <tr class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}" data-id="{{ t.id }}">
-    <td class="grip" title="Hold and drag to move this song">⠿</td>
+    <td class="grip" title="Hold and drag to move this song">{{ icon('grip-vertical') }}</td>
     <td class="muted plnum">{{ loop.index }}</td>
     <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}" alt="" loading="lazy">{% endif %}</td>
     <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a></td>
@@ -46,14 +46,14 @@
     <td><span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span></td>
     <td class="pipeline">{% include "_state_flags.html" %}</td>
     <td class="rowbtns">
-      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist">✕</button></form>
+      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist">{{ icon('x') }}</button></form>
     </td>
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}
   </tbody>
 </table>
 <script>
-  // Drag a song by its handle (⠿) to another place; the new order is saved when you let go.
+  // Drag a song by its handle to another place; the new order is saved when you let go.
   (() => {
     const body = document.getElementById('pl-rows');
     let drag = null, before = '';
