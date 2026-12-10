@@ -45,26 +45,35 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
 - Syncing to your phone: leave `.libsync` out (Syncthing: add `.libsync` to the folder's ignore patterns). Your
   player doesn't need it, and it has a `.nomedia` file so Android's media scan skips it anyway.
 - Only one computer should have a library open at a time: LibSync warns when another computer has it open.
+- A folder without `.libsync\library.db` is not opened as a library without asking: LibSync asks whether to
+  create a new, empty library there. On a new computer, wait until Syncthing has brought `.libsync\library.db`
+  over before you choose the folder.
+- If Syncthing kept two versions of the database (`library.sync-conflict-….db`), every page says so, with the
+  song count of each. **Use the other one** restarts LibSync with it; **Keep this one** moves the other into
+  `.libsync\backups`. Nothing is deleted either way.
 - Older versions kept everything in the repo's `data` folder. The first start moves it into the library and
   renames `data` to `data.moved`: delete that folder when everything looks right.
 
 ## Setup (Windows)
 
 ### ffmpeg (needed for downloads)
-```
-winget install Gyan.FFmpeg
-```
-Restart the app afterwards. If ffmpeg isn't on PATH, enter its folder in **Settings → This computer → ffmpeg folder**.
+Click **Download it** in the "ffmpeg wasn't found" banner, or in **Settings → This computer**. LibSync downloads
+yt-dlp's ffmpeg build from GitHub (about 90 MB), checks it and keeps it in `%LOCALAPPDATA%\LibSync\tools`. No
+restart needed. **Download the latest version** there updates it.
+
+Or install it yourself (`winget install Gyan.FFmpeg`, then ⏻ → Restart LibSync), or enter the folder of an
+ffmpeg you already have in **Settings → This computer → ffmpeg folder**. That setting comes first, then PATH,
+then the downloaded copy.
 
 ### Audio fingerprinting (optional, recommended)
 Identifies downloaded songs by their sound (AcoustID → MusicBrainz). It needs two things:
 
 1. **fpcalc (Chromaprint)**
-   - Download the Windows build from https://acoustid.org/chromaprint
-     (the file is called `chromaprint-fpcalc-<version>-windows-x86_64.zip`).
-   - Extract it to a folder of your choice, e.g. `C:\Tools\chromaprint\` (it contains `fpcalc.exe`).
-   - Either enter that folder in **Settings → This computer → fpcalc**, or add it to your PATH.
-   - Check: **Settings** shows "found ✓" next to fpcalc. In a terminal, `fpcalc -version` prints the version.
+   - Click **Download it** next to fpcalc in **Settings → This computer** (Chromaprint's release on GitHub,
+     about 2 MB).
+   - Or download it yourself from https://acoustid.org/chromaprint, extract it and enter its folder in
+     **Settings → This computer → fpcalc**, or add it to your PATH.
+   - Check: **Settings** shows that fpcalc is found.
 2. **AcoustID API key** (free)
    - Log in at https://acoustid.org/new-application and register an application (any name).
    - Paste the key into **Settings → AcoustID API key**.

@@ -29,7 +29,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 `python -m music_organizer` is the launcher (`launcher.py`; window and tray in `desktop.py`): it updates yt-dlp
 once a day, starts the server (`server.py`) as a child process, shows the app in its own window (pywebview +
 WebView2; `open_in = "tab"` or no WebView2: a browser tab) and starts the server again when it exits with
-`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. Pinning the window pins LibSync, not pythonw.exe (`desktop.set_relaunch`). A second start brings the
+`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. Pinning the window pins LibSync, not pythonw.exe (`desktop.set_relaunch`: `pythonw.exe "<repo>\LibSync.pyw"`, at most 255 characters). A second start brings the
 first one's window back. Closing the window quits (during a job: finish in the background, or stop). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
 usage saved, WAL written back). Logs: `%LOCALAPPDATA%\LibSync\logs` (`logs.py`, `config.local_dir()`).
 `setup.bat` (venv, packages, shortcuts) and `uninstall.bat` call `install.py` (shortcuts via WScript.Shell, listed
@@ -67,6 +67,10 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   its next `ctx.progress()` or while waiting (`jobs.sleep`, used by `metadata/http.py`) by raising `JobCancelled`
   (a BaseException: `except Exception` doesn't catch it); the song it was on is not committed. So a job calls
   `ctx.progress()` at the start of each song, makes its online calls before it renames files, and commits per song.
+- ffmpeg and fpcalc: the folder set in Settings, else PATH, else the copy downloaded on request (Settings, ffmpeg
+  banner) into `config.local_dir()\tools` (`services/tools.py`: GitHub release, SHA-256 checked; `ffmpeg_dir`,
+  `fpcalc_path`). The launcher gives each server start the registry's current PATH (`launcher.server_env`), so
+  a program installed while LibSync runs is found after ⏻ Restart.
 - **Every program the app starts goes through `procs.py`** (`procs.run` / `procs.popen`: no console window flashes
   when LibSync runs without a console). Never call `subprocess` directly.
 
@@ -97,7 +101,10 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
   (`config.get_data_dir()`); this computer's (`settings.json` with `library_root` and the `config.COMPUTER_FIELDS`,
   usage, logs, staging, window size) in `%LOCALAPPDATA%\LibSync` (`config.local_dir()`). `load_config` /
   `save_config` merge and split the two `settings.json`. No library chosen yet (`config.is_set_up()`): every page
-  leads to the welcome page and the database isn't opened. The repo's old `data/` is moved once at server start
+  leads to the welcome page and the database isn't opened. A folder without `.libsync\library.db` becomes a new library only after "Create a new, empty library?"
+  (welcome page, Open another library). Syncthing's `library.sync-conflict-*.db` in `.libsync`: a banner on every
+  page (`library_dir.db_conflicts`); "Use the other one" swaps at the next start (`finish_swap`), "Keep this one"
+  moves it to `backups`. The repo's old `data/` is moved once at server start
   (`library_dir.migrate_legacy`, renamed to `data.moved`). A trial run on a database copy (`MUSIC_ORGANIZER_DATA`) keeps its computer
   settings in that folder's `local` (never the real library folder). Tests use a temp library and `LIBSYNC_LOCAL` and never hit the network
   (`anime_lookup=False`, `music_db_lookup=False`; providers are monkeypatched).

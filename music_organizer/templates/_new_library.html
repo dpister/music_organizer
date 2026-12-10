@@ -1,0 +1,19 @@
+{# "Create a new, empty library?": the chosen folder has no .libsync\library.db (welcome page, Settings → Open
+   another library). q = library_dir.new_library_question; action = where "yes" is sent; back = "No". #}
+<div class="banner warn stack newlib">
+  <strong>There is no LibSync library in <code>{{ q.folder }}</code> yet.</strong>
+  {% if q.music or q.has_data_dir %}
+  <span>
+    {% if q.has_data_dir %}It has a <code>.libsync</code> folder, but no database (<code>library.db</code>) in it.
+    {% else %}It has {{ q.music }}{% if q.music >= 5000 %}+{% endif %} music files, but no <code>.libsync</code> folder.{% endif %}
+    If this library is still syncing from another computer, wait until <code>.libsync\library.db</code> has arrived
+    and choose the folder again: a new library now would make an empty database that Syncthing then has to choose between.
+  </span>
+  {% elif not q.exists %}<span>The folder doesn't exist yet: LibSync creates it.</span>{% endif %}
+  <span>Create a new, empty library there? Its songs, database and covers start from nothing.</span>
+  <form method="post" action="{{ action }}" class="row">
+    <input type="hidden" name="folder" value="{{ q.folder }}">
+    <button class="{% if not (q.music or q.has_data_dir) %}primary{% endif %}" name="new" value="yes">{{ L.library_new }}</button>
+    <a href="{{ back }}">No, choose another folder</a>
+  </form>
+</div>

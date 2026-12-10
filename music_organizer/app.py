@@ -7,6 +7,7 @@ import os
 import sys
 from contextlib import asynccontextmanager
 from dataclasses import asdict, fields
+from datetime import datetime
 from pathlib import Path
 from typing import Annotated
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
@@ -18,7 +19,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
-from sqlmodel import Session, select
+from sqlmodel import Session, func, select
 
 from music_organizer import install, procs, server
 from music_organizer.config import (
@@ -26,6 +27,7 @@ from music_organizer.config import (
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
+from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
 from music_organizer.importers.youtube_playlist import import_playlist, snapshot_source
@@ -34,7 +36,7 @@ from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import jobs, library_dir, search
+from music_organizer.services import jobs, library_dir, search, tools
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
@@ -131,6 +133,11 @@ ACTIONS = {
     "library_move": ("folder-input", "Move library here"),
     "shortcuts_create": ("link", "Create shortcuts"),
     "shortcuts_remove": ("unlink", "Remove shortcuts"),
+    "tool_download": ("download", "Download it"),
+    "db_use_other": ("rotate-ccw", "Use the other one"),
+    "db_keep_this": ("check", "Keep this one"),
+    "library_new": ("plus", "Create a new, empty library"),
+    "tool_update": ("refresh-cw", "Download the latest version"),
 }
 ICONS = HERE / "static" / "icons.svg"
 ICONS_VERSION = int(ICONS.stat().st_mtime)  # browsers never use a stale cached copy
@@ -159,7 +166,25 @@ def cfg() -> Config:
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
-    return templates.TemplateResponse(request, name, {"cfg": cfg(), **ctx})
+    return templates.TemplateResponse(request, name, {"cfg": cfg(), "db_conflict": db_conflict(), **ctx})
+
+
+def db_conflict() -> dict | None:
+    """Two versions of the database (Syncthing): the banner on every page (base.html) compares them."""
+    if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
+        return None
+    try:
+        others = library_dir.db_conflicts()
+    except OSError:
+        return None
+    if not others:
+        return None
+    db = get_data_dir() / library_dir.DB
+    with Session(get_engine()) as s:
+        songs = s.exec(select(func.count()).select_from(Track)).one()
+    changed = datetime.fromtimestamp(max(p.stat().st_mtime for p in (db, db.with_name(db.name + "-wal"))
+                                         if p.exists())).strftime("%d %b %Y, %H:%M")
+    return {"songs": songs, "changed": changed, "others": others}
 
 
 # ---------------- background jobs ----------------
@@ -518,7 +543,7 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
                   tabs=tabs, back=request.url.query, labels=labels_found(session, c), sort=sort, dir=dir,
                   changed_count=len(changed_track_ids(session)),
-                  ffmpeg_ok=ffmpeg_available(c))
+                  tools=tools.status(c), tool_job=tool_job_running())
 
 
 @app.get("/library-state")
@@ -1352,20 +1377,24 @@ def _restart_into(request: Request, back: str = "/") -> HTMLResponse:
 
 
 @app.get("/welcome", response_class=HTMLResponse)
-def welcome_page(request: Request, problem: str = "", folder: str = ""):
-    """First start on this computer: where is the library?"""
+def welcome_page(request: Request, problem: str = "", folder: str = "", ask_new: bool = False):
+    """First start on this computer: where is the library? ask_new: that folder has no library yet."""
     from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
     c = cfg()
-    return render(request, "welcome.html", problem=problem, folder=folder or c.library_root,
+    folder = folder or c.library_root
+    return render(request, "welcome.html", problem=problem, folder=folder,
+                  new_library=library_dir.new_library_question(Path(folder)) if ask_new else None,
                   ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location))
 
 
 @app.post("/welcome", response_class=HTMLResponse)
-def welcome_choose(request: Request, folder: Annotated[str, Form()]):
+def welcome_choose(request: Request, folder: Annotated[str, Form()], new: Annotated[str, Form()] = ""):
     path = Path(folder.strip().strip('"'))
     choice = library_dir.welcome_choice(path)
     if choice not in ("existing", "new"):
         return RedirectResponse("/welcome?" + urlencode({"problem": choice, "folder": folder}), status_code=303)
+    if choice == "new" and new != "yes":  # no .libsync\library.db there: ask before starting an empty library
+        return welcome_page(request, folder=str(path), ask_new=True)
     library_dir.set_library_root(path)
     if not server.under_launcher():  # nothing was opened yet: the new place is used from now on
         return RedirectResponse("/", status_code=303)
@@ -1388,16 +1417,40 @@ def in_use_open_anyway(request: Request):
 
 
 @app.post("/library/open", response_class=HTMLResponse)
-def library_open(request: Request, folder: Annotated[str, Form()]):
-    """📂 Open another library: a folder with a .libsync (switch to it) or any other (a new library there)."""
+def library_open(request: Request, folder: Annotated[str, Form()], new: Annotated[str, Form()] = ""):
+    """📂 Open another library: a folder with a .libsync (switch to it) or any other (a new library there, after
+    asking)."""
     path = Path(folder.strip().strip('"'))
     choice = library_dir.welcome_choice(path)
     if choice in ("existing", "new") and path.resolve() == cfg().library_path.resolve():
         choice = "That is the library that is open now."
     if choice not in ("existing", "new"):
         return RedirectResponse("/settings?" + urlencode({"problem": choice}), status_code=303)
+    if choice == "new" and new != "yes":
+        return RedirectResponse("/settings?" + urlencode({"ask_new": str(path)}), status_code=303)
     library_dir.set_library_root(path)
     return _restart_into(request)
+
+
+@app.post("/library/db-keep")
+def library_db_keep(request: Request, name: Annotated[str, Form()]):
+    """Two versions of the database: keep the one in use; the other goes to .libsync\backups."""
+    try:
+        library_dir.keep_current_db(name)
+    except (library_dir.MoveError, OSError) as e:
+        raise HTTPException(400, str(e)) from e
+    return RedirectResponse(_back_path(request), status_code=303)
+
+
+@app.post("/library/db-use", response_class=HTMLResponse)
+def library_db_use(request: Request, name: Annotated[str, Form()]):
+    """Two versions of the database: use the other one. It can't be swapped while open: LibSync restarts and
+    swaps them before it opens the database (library_dir.finish_swap)."""
+    try:
+        library_dir.request_swap(name)
+    except library_dir.MoveError as e:
+        raise HTTPException(400, str(e)) from e
+    return _restart_into(request, _back_path(request))
 
 
 def job_move_library(ctx: jobs.JobContext, new: str) -> str:
@@ -1443,6 +1496,31 @@ def app_open_folder(which: Annotated[str, Form()]):
         raise HTTPException(404, "No such folder")
     procs.popen(["explorer", str(folder)])
     return Response(status_code=204)
+
+
+def tool_job_running() -> str | None:
+    """The tool being downloaded now (its button then says so instead of starting a second download)."""
+    label = jobs.running_label() or ""
+    return next((name for name in tools.TOOLS if label == f"Download {name}"), None)
+
+
+@app.post("/app/hide-fpcalc-banner")
+def app_hide_fpcalc_banner(request: Request):
+    """"Don't show again" on the fpcalc line of the library's banner (optional program; Settings still offers it)."""
+    c = cfg()
+    c.fpcalc_banner_hidden = True
+    save_config(c)
+    return RedirectResponse(_back_path(request), status_code=303)
+
+
+@app.post("/app/download-tool")
+def app_download_tool(request: Request, name: Annotated[str, Form()]):
+    """Download ffmpeg / fpcalc into this computer's tools folder (services/tools.py); progress in the jobs panel."""
+    if name not in tools.TOOLS:
+        raise HTTPException(404, "No such program")
+    if tool_job_running() != name:
+        jobs.submit("tool", f"Download {name}", tools.job_download, name)
+    return RedirectResponse(_back_path(request), status_code=303)
 
 
 def _back_path(request: Request) -> str:
@@ -1659,14 +1737,15 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 # ---------------- settings ----------------
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = ""):
+def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = "",
+                  ask_new: str = ""):
     """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
-    from music_organizer.metadata.fingerprint import fpcalc_path  # noqa: PLC0415
-    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS,
-                  ffmpeg_ok=ffmpeg_available(c), fpcalc=fpcalc_path(c.fpcalc_location), problem=problem,
+    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
+                  tool_job=tool_job_running(), problem=problem,
                   data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
-                  shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not problem else "library")
+                  shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
+                  new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)
 
 
 @app.post("/settings")

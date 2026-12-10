@@ -275,7 +275,10 @@ def test_first_start_asks_where_the_library_is(tmp_path):
         bad = client.post("/welcome", data={"folder": "relative"}, follow_redirects=False)
         assert "full+path" in bad.headers["location"]
         lib = tmp_path / "Chosen"
-        r = client.post("/welcome", data={"folder": str(lib)}, follow_redirects=False)
+        page = client.post("/welcome", data={"folder": str(lib)}, follow_redirects=False).text
+        assert "Create a new, empty library" in page and "doesn't exist yet" in page  # asked first
+        assert not config.is_set_up() and not lib.exists()
+        r = client.post("/welcome", data={"folder": str(lib), "new": "yes"}, follow_redirects=False)
         assert r.headers["location"] == "/"
         assert config.is_set_up() and load_config().library_root == str(lib)
         assert client.get("/").status_code == 200
@@ -289,7 +292,7 @@ def test_welcome_restarts_under_the_launcher(tmp_path, monkeypatch, exits):
     monkeypatch.setenv(config.LAUNCHER_ENV, "1")
     db_session.reset_engine()
     with TestClient(app) as client:
-        html = client.post("/welcome", data={"folder": str(tmp_path / "Chosen")}).text
+        html = client.post("/welcome", data={"folder": str(tmp_path / "Chosen"), "new": "yes"}).text
     assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
 
 
@@ -358,7 +361,8 @@ def test_settings_page_has_the_library_and_this_computer(env):
         page = client.get("/settings?tab=computer").text
         assert 'data-panel="library" hidden' in page and 'data-panel="computer" hidden' not in page
         assert "</svg> Open another library" in page and "</svg> Move library here" in page
-        assert str(config.get_data_dir()) in page
+        assert "Library data subfolder" in library_tab and "<code>.libsync</code>" in library_tab
+        assert "Library data subfolder" not in computer_tab
         r = client.post("/settings", data={"library_root": "C:/elsewhere", "audio_format": "opus"})
         assert r.json()["ok"]
     c = load_config()
@@ -372,3 +376,114 @@ def test_notices_show_in_the_jobs_panel_at_start(env):
         jobs.wait_idle()
         html = client.get("/jobs").text
     assert "Your data moved into the library" in html and "It is in X now." in html
+
+
+# ---- a new library is asked for; two versions of the database ----
+
+def test_a_folder_with_music_but_no_database_is_asked_about(tmp_path):
+    """The library is still syncing from another computer: its songs are there, .libsync\\library.db isn't yet."""
+    from music_organizer.app import app
+    lib = tmp_path / "Music"
+    (lib / "Anime").mkdir(parents=True)
+    for name in ("a.mp3", "Anime/b.opus", "cover.jpg"):
+        (lib / name).write_bytes(b"x")
+    (lib / ".libsync").mkdir()
+    (lib / ".libsync" / "covers").mkdir()
+    db_session.reset_engine()
+    with TestClient(app) as client:
+        page = client.post("/welcome", data={"folder": str(lib)}).text
+        assert "no database (<code>library.db</code>)" in page and "still syncing" in page
+        assert not config.is_set_up() and not (lib / ".libsync" / "library.db").exists()
+    q = library_dir.new_library_question(lib)
+    assert q["music"] == 2 and q["has_data_dir"] and q["exists"]
+    db_session.reset_engine()
+
+
+def test_an_existing_library_opens_without_asking(tmp_path):
+    from music_organizer.app import app
+    lib = tmp_path / "Music"
+    make_db(lib / ".libsync" / "library.db", 3)
+    db_session.reset_engine()
+    with TestClient(app) as client:
+        r = client.post("/welcome", data={"folder": str(lib)}, follow_redirects=False)
+        assert r.headers["location"] == "/" and load_config().library_root == str(lib)
+    jobs.wait_idle()
+    db_session.reset_engine()
+
+
+def test_open_another_library_asks_before_a_new_one(env, tmp_path, exits, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setenv(config.LAUNCHER_ENV, "1")
+    empty = tmp_path / "Empty"
+    with TestClient(app) as client:
+        r = client.post("/library/open", data={"folder": str(empty)}, follow_redirects=False)
+        assert r.headers["location"].startswith("/settings?ask_new=") and exits == []
+        page = client.get(r.headers["location"]).text
+        assert 'action="/library/open"' in page and "Create a new, empty library" in page
+        html = client.post("/library/open", data={"folder": str(empty), "new": "yes"}).text
+        assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
+    assert load_config().library_root == str(empty)
+
+
+def conflict(env, songs: int, stamp: str = "20261210-010240-GIR4PFJ") -> Path:
+    path = config.get_data_dir() / f"library.sync-conflict-{stamp}.db"
+    make_db(path, songs)
+    return path
+
+
+def test_two_versions_of_the_database_are_shown_on_every_page(env, session):
+    from music_organizer.app import app
+    with TestClient(app) as client:
+        assert "two versions" not in client.get("/").text
+        other = conflict(env, 183)
+        for page in ("/", "/settings", "/playlists"):
+            html = client.get(page).text
+            assert "There are two versions of this library" in html and "183 songs" in html and "0 songs" in html
+        assert not other.with_name(other.name + "-shm").exists()  # only looked at: nothing made next to it
+
+
+def test_keep_this_one_moves_the_other_into_backups(env, session):
+    from music_organizer.app import app
+    other = conflict(env, 183)
+    with TestClient(app) as client:
+        r = client.post("/library/db-keep", data={"name": other.name}, headers={"referer": "http://x/playlists"},
+                        follow_redirects=False)
+        assert r.headers["location"] == "/playlists"
+        assert "two versions" not in client.get("/").text
+        assert client.post("/library/db-keep", data={"name": "../settings.json"}).status_code == 400
+    kept = config.get_data_dir() / "backups" / "library-other-20261210-010240-GIR4PFJ.db"
+    assert not other.exists() and songs_in(kept) == 183
+
+
+def test_use_the_other_one_swaps_them_at_the_next_start(env, exits, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setenv(config.LAUNCHER_ENV, "1")
+    other = conflict(env, 183)
+    with TestClient(app) as client:
+        html = client.post("/library/db-use", data={"name": other.name}).text
+        assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
+    db_session.reset_engine()  # the restart: before the database is opened
+    data = config.get_data_dir()
+    (data / "library.db-wal").write_bytes(b"")  # the old database's: must not stay next to the other one
+    library_dir.finish_swap()
+    assert songs_in(data / "library.db") == 183 and not other.exists() and not (data / "library.db-wal").exists()
+    kept = list((data / "backups").glob("library-replaced-*.db"))
+    assert len(kept) == 1 and songs_in(kept[0]) == 0
+    notes = library_dir.take_notices()
+    assert notes[0]["label"] == "The other database is in use" and "183 songs" in notes[0]["message"]
+    library_dir.finish_swap()  # done once
+    assert songs_in(data / "library.db") == 183
+
+
+def test_a_damaged_other_version_is_not_used(env):
+    make_db(config.get_data_dir() / "library.db", 7)
+    other = conflict(env, 5)
+    other.write_bytes(b"not a database" * 100)
+    songs, ok = library_dir.db_check(other)
+    assert ok != "ok"
+    library_dir.write_json(library_dir._swap_path(), {"data": str(config.get_data_dir()), "name": other.name})
+    db_session.reset_engine()
+    before = (config.get_data_dir() / "library.db").read_bytes()
+    library_dir.finish_swap()
+    assert (config.get_data_dir() / "library.db").read_bytes() == before and other.exists()
+    assert library_dir.take_notices()[0]["label"] == "Database not changed"

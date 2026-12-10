@@ -1,10 +1,10 @@
 """Shared yt-dlp helpers."""
 from __future__ import annotations
 
-import shutil
 from typing import Any
 
 from music_organizer.config import Config
+from music_organizer.services.tools import ffmpeg_dir
 
 DEAD_TITLES = {"[deleted video]", "[private video]", "[unavailable video]"}
 
@@ -29,18 +29,15 @@ def base_opts(cfg: Config, **extra: Any) -> dict[str, Any]:
         opts["cookiefile"] = cfg.cookies_file.strip()
     elif cfg.cookies_from_browser.strip():
         opts["cookiesfrombrowser"] = (cfg.cookies_from_browser.strip(),)
-    if cfg.ffmpeg_location.strip():
-        opts["ffmpeg_location"] = cfg.ffmpeg_location.strip()
+    ffmpeg = ffmpeg_dir(cfg)
+    if ffmpeg:  # set in Settings, or the downloaded copy ("": on PATH, yt-dlp finds it itself)
+        opts["ffmpeg_location"] = ffmpeg
     opts.update(extra)
     return opts
 
 
 def ffmpeg_available(cfg: Config) -> bool:
-    if cfg.ffmpeg_location.strip():
-        from pathlib import Path
-        loc = Path(cfg.ffmpeg_location.strip())
-        return (loc / "ffmpeg.exe").exists() or (loc / "ffmpeg").exists() or loc.is_file()
-    return shutil.which("ffmpeg") is not None
+    return ffmpeg_dir(cfg) is not None
 
 
 def entry_is_dead(entry: dict[str, Any]) -> tuple[bool, str]:

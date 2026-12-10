@@ -2,6 +2,7 @@
 in for the real ones (no process, no window, no icon)."""
 import queue
 import subprocess
+import sys
 import threading
 import time
 from datetime import date
@@ -24,10 +25,12 @@ class FakeServer:
         self.running = False
         self.job = None
         self.starts = []
+        self.paths = []
         self._exits: queue.Queue = queue.Queue()
 
     def popen(self, args, keep_console=False, env=None):
         self.starts.append((args, (env or {}).get(LAUNCHER_ENV), keep_console))
+        self.paths.append((env or {}).get("PATH", ""))
         self.running = True
         return FakeChild(self)
 
@@ -267,6 +270,35 @@ def test_restart_starts_the_server_again_and_keeps_the_window(setup):
     finished(t, result)
 
 
+def test_restart_finds_a_program_installed_meanwhile(setup, monkeypatch):
+    """winget install Gyan.FFmpeg while LibSync runs: ⏻ Restart gives the server the new PATH entry."""
+    server, ui, _ = setup
+    monkeypatch.setenv("PATH", r"C:\Windows;C:\venv\Scripts")
+    registry = [r"C:\Windows", r"C:\Tools"]
+    monkeypatch.setattr(launcher, "registry_path", lambda: list(registry))
+    owner, t, result = start(ui)
+    wait_for(lambda: owner.window is not None and owner.window.loaded)
+    assert server.paths[0].split(";")[:2] == [r"C:\Windows", r"C:\venv\Scripts"]
+    registry.append(r"C:\ffmpeg\bin")  # installed now
+    server.end(EXIT_RESTART)
+    wait_for(lambda: len(server.starts) == 2 and server.running)
+    assert server.paths[1].split(";") == [r"C:\Windows", r"C:\venv\Scripts", r"C:\Tools",
+                                          r"C:\ffmpeg\bin"]
+    owner.window.user_closes()
+    finished(t, result)
+
+
+def test_fresh_path_keeps_the_process_path_first_and_adds_new_folders():
+    assert launcher.fresh_path(r"C:\venv\Scripts;C:\Windows", [r"c:\windows\\", r"C:\ffmpeg\bin", r"C:\ffmpeg\bin"]) \
+        == r"C:\venv\Scripts;C:\Windows;C:\ffmpeg\bin"
+
+
+def test_registry_path_reads_the_real_path():
+    folders = launcher.registry_path()
+    assert any(f.lower().rstrip("\\").endswith(r"\system32") for f in folders)
+    assert not any("%SystemRoot%".lower() in f.lower() for f in folders)  # variables are expanded
+
+
 def test_a_crash_asks_to_start_again(setup):
     server, ui, _ = setup
     owner, t, result = start(ui)
@@ -386,9 +418,42 @@ def test_the_window_fits_the_screens_there_are():
 
 
 def test_pinned_window_starts_libsync_from_the_repo():
-    """Pinning the window pins this command (desktop.set_relaunch), not pythonw.exe: it runs in the repo folder,
-    because the package isn't installed in the venv."""
+    """Pinning the window pins this command (desktop.set_relaunch), not pythonw.exe: LibSync.pyw in the repo, with
+    no code in the command (a path like C:\\Dan's Folders broke the old one) and short enough for Windows."""
     from music_organizer import desktop, install
     cmd = desktop.relaunch_command()
-    assert cmd.startswith(f'"{install.target()}" -c "')
-    assert f"os.chdir(r'{install.PROJECT_ROOT}')" in cmd and "run_module('music_organizer'" in cmd
+    assert cmd == f'"{install.target()}" "{install.PROJECT_ROOT / 'LibSync.pyw'}"'
+    assert len(cmd) <= desktop.RELAUNCH_MAX
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows' taskbar")
+def test_windows_takes_the_pinned_start_command():
+    """Windows refuses a RelaunchCommand over 255 characters: set it on a real (hidden) window."""
+    import ctypes
+    import tkinter
+
+    from music_organizer import desktop
+    root = tkinter.Tk()
+    try:
+        root.withdraw()
+        root.update()
+        desktop.set_relaunch(ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id())
+    finally:
+        root.destroy()
+
+
+def test_too_long_a_start_command_says_why(monkeypatch):
+    from music_organizer import desktop
+    monkeypatch.setattr(desktop, "relaunch_command", lambda: '"C:\\x.exe" ' + "a" * 300)
+    with pytest.raises(OSError, match="shorter path"):
+        desktop.set_relaunch(1)
+
+
+def test_libsync_pyw_starts_libsync_from_any_folder(tmp_path):
+    """The pinned command has no working folder: LibSync.pyw goes to the repo and runs the package."""
+    from music_organizer import install
+    code = ("import runpy, os, sys; runpy.run_module = lambda name, **k: print(name, os.getcwd()); "
+            "exec(open(sys.argv[1], encoding='utf-8').read(), {'__file__': sys.argv[1]})")
+    out = subprocess.run([sys.executable, "-c", code, str(install.PROJECT_ROOT / "LibSync.pyw")], cwd=tmp_path,
+                         capture_output=True, text=True, check=True).stdout.strip()
+    assert out == f"music_organizer {install.PROJECT_ROOT}"

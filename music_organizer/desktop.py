@@ -88,13 +88,24 @@ class _PropKey(ctypes.Structure):
     _fields_ = [("fmtid", _Guid), ("pid", ctypes.c_ulong)]
 
 
+RELAUNCH_MAX = 255  # Windows refuses a longer System.AppUserModel.RelaunchCommand (E_INVALIDARG)
+
+
 def relaunch_command() -> str:
-    """What a pinned LibSync starts: this venv's pythonw.exe in the repo folder (the package isn't installed, so
-    it must run from there; the server it starts inherits that folder)."""
+    """What a pinned LibSync starts: this venv's pythonw.exe with the repo's LibSync.pyw, which goes to the repo
+    folder first (the package isn't installed; the server it starts inherits that folder). No code in the
+    command: a path with a quote in it (C:\\Dan's Folders) can't break it, and it stays short."""
     from music_organizer.install import PROJECT_ROOT, target  # noqa: PLC0415
-    code = (f"import os,runpy;os.chdir(r'{PROJECT_ROOT}');"
-            "runpy.run_module('music_organizer',run_name='__main__',alter_sys=True)")
-    return f'"{target()}" -c "{code}"'
+    command = f'"{target()}" "{PROJECT_ROOT / "LibSync.pyw"}"'
+    if len(command) > RELAUNCH_MAX:  # a very deep folder: Windows' short (8.3) names, where the drive has them
+        command = f'"{_short_path(target())}" "{_short_path(PROJECT_ROOT / "LibSync.pyw")}"'
+    return command
+
+
+def _short_path(path: Path) -> str:
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+    return buf.value if 0 < n < len(buf) else str(path)
 
 
 def set_relaunch(hwnd: int) -> None:
@@ -102,6 +113,10 @@ def set_relaunch(hwnd: int) -> None:
     reads these from the window's property store (System.AppUserModel.ID and Relaunch*). Already pinned with the
     Python icon: unpin and pin again."""
     aumid = "{9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}"  # PKEY_AppUserModel_*: 5 ID, 2 command, 3 icon, 4 name
+    command = relaunch_command()
+    if len(command) > RELAUNCH_MAX:
+        raise OSError(f"The start command is {len(command)} characters, Windows takes {RELAUNCH_MAX}: "
+                      f"move the LibSync folder to a shorter path. {command}")
     store = ctypes.c_void_p()
     hr = ctypes.windll.shell32.SHGetPropertyStoreForWindow(
         ctypes.c_void_p(hwnd), ctypes.byref(_Guid("{886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99}")), ctypes.byref(store))
@@ -113,7 +128,7 @@ def set_relaunch(hwnd: int) -> None:
     set_value = proto(vtable[6])
     release = ctypes.WINFUNCTYPE(ctypes.c_ulong, ctypes.c_void_p)(vtable[2])
     try:
-        for pid, value in ((5, APP_ID), (2, relaunch_command()), (3, f"{ICON},0"), (4, "LibSync")):
+        for pid, value in ((5, APP_ID), (2, command), (3, f"{ICON},0"), (4, "LibSync")):
             hr = set_value(store, ctypes.byref(_PropKey(_Guid(aumid), pid)), ctypes.byref(_PropVariant(vt=31, value=value)))
             if hr != 0:
                 raise OSError(f"IPropertyStore.SetValue({pid}) failed: {hr & 0xFFFFFFFF:#x}")
@@ -204,7 +219,8 @@ class Window:
             form.Invoke(Action(lambda: setattr(form, "Icon", Icon(str(ICON)))))
         except Exception:  # noqa: BLE001 - the default icon is fine too
             log.exception("Could not set the window icon")
-        try:
+        try:  # its own import: a failed icon must not lose the pinning too
+            from System import Action  # noqa: PLC0415
             form = self.w.native
             form.Invoke(Action(lambda: set_relaunch(int(form.Handle.ToInt64()))))
         except Exception:  # noqa: BLE001 - pinning then pins pythonw.exe

@@ -1,0 +1,264 @@
+"""ffmpeg and fpcalc downloads (services/tools.py). GitHub is faked: a release answer and a zip made here."""
+import hashlib
+import shutil
+import zipfile
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlmodel import Session, select
+
+from music_organizer.config import Config
+from music_organizer.db import session as db_session
+from music_organizer.db.models import Job
+from music_organizer.metadata import fingerprint
+from music_organizer.services import jobs, tools
+from music_organizer.sources import ytdlp
+
+FFMPEG_ZIP = "ffmpeg-master-latest-win64-gpl-shared.zip"
+FPCALC_ZIP = "chromaprint-fpcalc-1.6.2-windows-x86_64.zip"
+
+
+class Ctx:
+    def __init__(self):
+        self.steps = []
+
+    def progress(self, done, total, message=""):
+        self.steps.append((done, total, message))
+
+
+def make_zip(path, files: dict[str, bytes]):
+    with zipfile.ZipFile(path, "w") as z:
+        for name, data in files.items():
+            z.writestr(name, data)
+    return path
+
+
+@pytest.fixture
+def github(tmp_path, monkeypatch):
+    """A fake GitHub: `release(zip, name=...)` makes it serve that file as the latest release."""
+    served = {}
+
+    def release(zip_path, name, digest=None, release_name="Latest"):
+        data = zip_path.read_bytes()
+        served.update(zip=zip_path, asked=[], api=[], release={"name": release_name, "assets": [
+            {"name": "checksums.sha256", "size": 10, "browser_download_url": "https://x/checksums"},
+            {"name": name, "size": len(data), "browser_download_url": f"https://github.com/dl/{name}",
+             "digest": "sha256:" + hashlib.sha256(data).hexdigest() if digest is None else digest}]})
+
+    def get_json(url, provider, *a, **k):
+        assert provider == "github"
+        served["api"].append(url)
+        return served["release"]
+
+    def download(url, provider, dest, on_progress=None):
+        assert provider == "github"
+        served["asked"].append(url)
+        shutil.copyfile(served["zip"], dest)
+        size = served["zip"].stat().st_size
+        if on_progress:
+            on_progress(size, size)
+        return size
+
+    monkeypatch.setattr(tools.http, "get_json", get_json)
+    monkeypatch.setattr(tools.http, "download", download)
+    monkeypatch.setattr(tools, "runs", lambda exe: exe.is_file())
+    monkeypatch.setattr(tools.shutil, "which", lambda name: None)  # nothing on PATH
+    served["release_fn"] = release
+    return served
+
+
+def ffmpeg_zip(tmp_path, ffmpeg=b"ffmpeg v2"):
+    tmp_path.mkdir(exist_ok=True)
+    top = "ffmpeg-master-latest-win64-gpl-shared"
+    return make_zip(tmp_path / FFMPEG_ZIP, {
+        f"{top}/bin/ffmpeg.exe": ffmpeg, f"{top}/bin/ffprobe.exe": b"probe", f"{top}/bin/ffplay.exe": b"play",
+        f"{top}/bin/avcodec-62.dll": b"dll", f"{top}/doc/ffmpeg.html": b"doc", f"{top}/LICENSE.txt": b"GPL",
+        f"{top}/include/libavcodec/avcodec.h": b"h", "../evil.exe": b"no"})
+
+
+def test_ffmpeg_is_downloaded_checked_and_found(tmp_path, github):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP, release_name="Latest Auto-Build (2026-12-09)")
+    cfg = Config()
+    assert ytdlp.ffmpeg_available(cfg) is False
+    ctx = Ctx()
+    message = tools.job_download(ctx, "ffmpeg")
+    folder = tools.tools_dir() / "ffmpeg"
+    assert github["api"] == ["https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"]
+    assert github["asked"] == [f"https://github.com/dl/{FFMPEG_ZIP}"]
+    assert sorted(p.name for p in folder.iterdir()) == ["avcodec-62.dll", "ffmpeg.exe", "ffprobe.exe",
+                                                       tools.VERSION_FILE]  # no ffplay, docs or headers
+    assert (folder / "ffmpeg.exe").read_bytes() == b"ffmpeg v2"
+    assert sorted(p.name for p in tools.tools_dir().iterdir()) == ["ffmpeg"]  # no zip or half-done folder left
+    assert "(Latest Auto-Build (2026-12-09)) downloaded" in message
+    assert ctx.steps[0][2] == "Looking up the latest release" and ctx.steps[-1][2] == "Checking the file"
+    # found without a restart and without a setting; yt-dlp is told where
+    assert ytdlp.ffmpeg_available(cfg) and ytdlp.base_opts(cfg)["ffmpeg_location"] == str(folder)
+    status = tools.status(cfg)["ffmpeg"]
+    assert status["found"] and status["downloaded"] and status["info"]["release"] == "Latest Auto-Build (2026-12-09)"
+
+
+def test_ffmpeg_on_path_or_set_in_settings_comes_first(tmp_path, github, monkeypatch):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
+    tools.job_download(Ctx(), "ffmpeg")
+    own = tmp_path / "own"
+    own.mkdir()
+    (own / "ffmpeg.exe").write_bytes(b"x")
+    cfg = Config(ffmpeg_location=str(own))
+    assert ytdlp.base_opts(cfg)["ffmpeg_location"] == str(own) and not tools.status(cfg)["ffmpeg"]["downloaded"]
+    monkeypatch.setattr(tools.shutil, "which", lambda name: "C:/bin/ffmpeg.exe")
+    assert "ffmpeg_location" not in ytdlp.base_opts(Config())  # on PATH: yt-dlp finds it itself
+    status = tools.status(Config())["ffmpeg"]
+    assert status["found"] and not status["downloaded"]
+
+
+def test_a_newer_download_replaces_the_old_copy(tmp_path, github):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
+    tools.job_download(Ctx(), "ffmpeg")
+    github["release_fn"](ffmpeg_zip(tmp_path / "new", ffmpeg=b"ffmpeg v3"), FFMPEG_ZIP)
+    tools.job_download(Ctx(), "ffmpeg")
+    assert (tools.tools_dir() / "ffmpeg" / "ffmpeg.exe").read_bytes() == b"ffmpeg v3"
+    assert sorted(p.name for p in tools.tools_dir().iterdir()) == ["ffmpeg"]
+
+
+def test_a_file_that_differs_from_its_checksum_is_not_used(tmp_path, github):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP, digest="sha256:" + "0" * 64)
+    with pytest.raises(tools.ToolError, match="SHA-256 differs"):
+        tools.job_download(Ctx(), "ffmpeg")
+    assert list(tools.tools_dir().iterdir()) == [] and not ytdlp.ffmpeg_available(Config())
+
+
+def test_a_file_without_a_checksum_is_not_downloaded(tmp_path, github):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP, digest="")
+    with pytest.raises(tools.ToolError, match="no SHA-256"):
+        tools.job_download(Ctx(), "ffmpeg")
+    assert github["asked"] == []
+
+
+def test_a_failed_new_copy_keeps_the_old_one(tmp_path, github, monkeypatch):
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
+    tools.job_download(Ctx(), "ffmpeg")
+    github["release_fn"](ffmpeg_zip(tmp_path / "new", ffmpeg=b"broken"), FFMPEG_ZIP)
+    monkeypatch.setattr(tools, "runs", lambda exe: False)
+    with pytest.raises(tools.ToolError, match="does not start"):
+        tools.job_download(Ctx(), "ffmpeg")
+    assert (tools.tools_dir() / "ffmpeg" / "ffmpeg.exe").read_bytes() == b"ffmpeg v2"
+
+
+def test_a_release_without_a_file_for_this_computer(tmp_path, github):
+    github["release_fn"](ffmpeg_zip(tmp_path), "ffmpeg-master-latest-linux64-gpl.tar.xz")
+    with pytest.raises(tools.ToolError, match="no file for this computer"):
+        tools.job_download(Ctx(), "ffmpeg")
+
+
+def test_arm64_gets_the_arm_build(monkeypatch):
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "ARM64")
+    monkeypatch.delenv("PROCESSOR_ARCHITEW6432", raising=False)
+    assert tools.TOOLS["ffmpeg"].asset_pattern().fullmatch("ffmpeg-master-latest-winarm64-gpl-shared.zip")
+    monkeypatch.setenv("PROCESSOR_ARCHITECTURE", "AMD64")
+    assert tools.TOOLS["ffmpeg"].asset_pattern().fullmatch(FFMPEG_ZIP)
+
+
+def test_fpcalc_is_downloaded_and_found(tmp_path, github):
+    github["release_fn"](make_zip(tmp_path / FPCALC_ZIP, {
+        "chromaprint-fpcalc-1.6.2-windows-x86_64/fpcalc.exe": b"fp", "chromaprint-fpcalc-1.6.2-windows-x86_64/LICENSE.md": b"L"}),
+        FPCALC_ZIP, release_name="v1.6.2")
+    assert fingerprint.fpcalc_path() is None
+    tools.job_download(Ctx(), "fpcalc")
+    exe = tools.tools_dir() / "fpcalc" / "fpcalc.exe"
+    assert github["api"] == ["https://api.github.com/repos/acoustid/chromaprint/releases/latest"]
+    assert fingerprint.fpcalc_path() == str(exe)
+    assert tools.status(Config())["fpcalc"]["downloaded"]
+    own = tmp_path / "fpcalc.exe"
+    own.write_bytes(b"x")
+    assert fingerprint.fpcalc_path(str(tmp_path)) == str(own)  # the setting comes first
+    assert fingerprint.fpcalc_path(str(tmp_path / "missing")) is None  # a wrong setting is not overruled
+
+
+def test_settings_and_banner_offer_the_download_and_start_it(env, tmp_path, github):
+    from music_organizer.app import app
+    github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
+    with TestClient(app) as client:
+        page = client.get("/").text
+        assert 'action="/app/download-tool"' in page and "Download it" in page
+        settings = client.get("/settings?tab=computer").text
+        assert settings.count('form="tools" name="name"') == 2  # ffmpeg and fpcalc
+        r = client.post("/app/download-tool", data={"name": "ffmpeg"}, headers={"referer": "http://x/?status=fix"},
+                        follow_redirects=False)
+        assert r.status_code == 303 and r.headers["location"] == "/?status=fix"
+        jobs.wait_idle()
+        with Session(db_session.get_engine()) as s:
+            job = s.exec(select(Job).where(Job.kind == "tool")).one()
+        assert job.status == "done" and job.label == "Download ffmpeg"
+        page = client.get("/").text
+        assert "ffmpeg wasn't found" not in page and 'value="ffmpeg"' not in page  # found now: only fpcalc's line
+        settings = client.get("/settings?tab=computer").text
+        assert "Downloaded by LibSync" in settings and "Download the latest version" in settings
+        assert client.post("/app/download-tool", data={"name": "nothing"}).status_code == 404
+
+
+class FakeAnswer:
+    """What urlopen gives: read() in pieces, Content-Length."""
+    def __init__(self, data: bytes):
+        self.data, self.headers = data, {"Content-Length": str(len(data))}
+
+    def read(self, n):
+        piece, self.data = self.data[:n], self.data[n:]
+        return piece
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        return False
+
+
+def test_http_download_writes_the_file_in_pieces_and_counts_one_call(tmp_path, monkeypatch):
+    from music_organizer.metadata import http
+    sent = []
+    monkeypatch.setattr(http, "CHUNK", 4)
+    monkeypatch.setattr(http.urllib.request, "urlopen",
+                        lambda req, timeout: sent.append((req.full_url, req.headers)) or FakeAnswer(b"0123456789"))
+    seen = []
+    before = http.status_report()
+    n = http.download("https://github.com/dl/x.zip", "github", tmp_path / "x.zip", lambda d, t: seen.append((d, t)))
+    assert n == 10 and (tmp_path / "x.zip").read_bytes() == b"0123456789"
+    assert seen == [(4, 10), (8, 10), (10, 10)]
+    assert sent[0][1]["User-agent"] == http.UA
+    row = next(r for r in http.status_report() if r["provider"] == "github")
+    assert row["today"] == next(r for r in before if r["provider"] == "github")["today"] + 1 and row["state"] == "up"
+
+
+def test_http_download_stops_when_the_job_is_stopped(tmp_path, monkeypatch):
+    from music_organizer.metadata import http
+    monkeypatch.setattr(http, "CHUNK", 4)
+    monkeypatch.setattr(http.urllib.request, "urlopen", lambda req, timeout: FakeAnswer(b"0123456789"))
+
+    def stop(done, total):
+        raise jobs.JobCancelled
+    with pytest.raises(jobs.JobCancelled):
+        http.download("https://github.com/dl/x.zip", "github", tmp_path / "x.zip", stop)
+    assert not http.is_down("github")  # stopping is not a failure of GitHub
+
+
+def test_the_library_page_names_each_missing_program(env, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setattr(tools.shutil, "which", lambda name: None)
+    with TestClient(app) as client:
+        page = client.get("/").text
+        assert "ffmpeg wasn't found" in page and "fpcalc wasn't found" in page
+        assert 'value="ffmpeg"' in page and 'value="fpcalc"' in page and "AcoustID key" in page
+        r = client.post("/app/hide-fpcalc-banner", headers={"referer": "http://x/?status=fix"}, follow_redirects=False)
+        assert r.headers["location"] == "/?status=fix"
+        page = client.get("/").text
+        assert "fpcalc wasn't found" not in page and "ffmpeg wasn't found" in page  # ffmpeg can't be hidden
+        assert client.get("/settings?tab=computer").text.count('form="tools" name="name"') == 2  # still offered
+    from music_organizer.config import load_config, local_settings_path
+    assert load_config().fpcalc_banner_hidden and "fpcalc_banner_hidden" in local_settings_path().read_text()
+
+
+def test_no_banner_when_both_are_found(env, monkeypatch):
+    from music_organizer.app import app
+    monkeypatch.setattr(tools.shutil, "which", lambda name: f"C:/bin/{name}.exe")
+    with TestClient(app) as client:
+        page = client.get("/").text
+    assert "wasn't found" not in page and "tools-banner" not in page

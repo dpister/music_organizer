@@ -34,7 +34,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     if existing and file_exists(cfg, existing) and not force:
         return existing
     if not ffmpeg_available(cfg):
-        raise DownloadError("ffmpeg not found. Install it (winget install Gyan.FFmpeg) or set its folder in Settings.")
+        raise DownloadError("ffmpeg not found: download it (or set its folder) in Settings → This computer.")
     src = preferred_source(session, track)
     if src is None:
         raise DownloadError("Track has no source to download from")

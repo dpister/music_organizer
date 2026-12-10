@@ -27,6 +27,7 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 | AniList | `anilist` | Official anime names, AniList id, season number (prequel chain), "is this an anime at all?" | `graphql.anilist.co` (POST, GraphQL) | none |
 | YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download | yt-dlp | optional cookies (Settings) |
 | Cover images | `images` | Cover downloads: YouTube thumbnails (`i.ytimg.com`), Cover Art Archive, Deezer and Apple image servers | image URLs | none |
+| GitHub | `github` | Only when you click "Download it" / "Download the latest version" (Settings, ffmpeg banner): the latest release of ffmpeg (`yt-dlp/FFmpeg-Builds`) or fpcalc (`acoustid/chromaprint`), then its zip (`services/tools.py`) | `api.github.com/repos/<repo>/releases/latest`, the release file's download URL | none |
 
 Order of use:
 - **Music databases:** Deezer → iTunes → MusicBrainz; Japanese-script names also go to iTunes Japan and
@@ -36,6 +37,16 @@ Order of use:
 
 Not a service of the app: once a day the launcher runs `pip install -U yt-dlp` (PyPI), before the server starts.
 Nothing about your library is sent.
+
+## Program downloads (ffmpeg, fpcalc)
+- `http.download(url, provider, dest, on_progress)` saves a large file piece by piece (1 MB) and counts as one
+  call. It gives up after 30 s without a byte, and stops at once when the job is stopped. A failure doesn't pause
+  the service: you asked for it and may try again at once.
+- `services/tools.py` picks the release file for this computer (ffmpeg: `win64` or `winarm64`, the "shared" build
+  with its DLLs; fpcalc: `windows-x86_64`). The file is refused if GitHub gives no SHA-256 for it, and not used
+  if the SHA-256 differs. Only the programs (and ffmpeg's DLLs) are taken out of the zip, by name, into
+  `%LOCALAPPDATA%\LibSync\tools\<program>`. An older copy is replaced only once the new one starts.
+- Sent: the User-Agent and the two URLs. Nothing about your library.
 
 ## Limits
 
@@ -55,6 +66,7 @@ publishes nothing, the limit is a conservative one of ours.
 | AnisongDB | 1 s | 40 | 3 000 | ours (none published) |
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (polite, avoids blocks) |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
+| GitHub | 2 s | 10 | 50 | GitHub: 60 API requests / hour without an account; ours (2 calls per download) |
 | any other name | 1 s | 30 | 1 000 | default |
 
 - The per-minute limit is a rolling 60 seconds; the daily budget resets at midnight (local date).

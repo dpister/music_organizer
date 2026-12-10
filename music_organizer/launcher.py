@@ -1,6 +1,7 @@
 """The launcher: `python -m music_organizer` (run.bat, with a console) or `pythonw -m music_organizer` (no console).
 
-- Starts the server (server.py) as a child process and starts it again when it ends with EXIT_RESTART.
+- Starts the server (server.py) as a child process and starts it again when it ends with EXIT_RESTART. Each start
+  gets PATH as the registry has it now (server_env), so a program installed meanwhile (ffmpeg) is found.
 - Shows LibSync in its own window (desktop.Window: pywebview + WebView2), or in a browser tab.
 - While LibSync runs you can always see it: the window, or (only without a window) the tray icon by the clock.
   Closing the window quits LibSync; while a job runs it asks: finish in the background (window hidden, tray icon
@@ -81,6 +82,47 @@ def update_ytdlp() -> None:
             log.warning("yt-dlp update failed: %s", (r.stderr or r.stdout).strip()[-500:])
     except Exception as e:  # noqa: BLE001 - offline, pip missing...: the installed version is used
         log.warning("yt-dlp update failed: %s", e)
+
+
+def registry_path() -> list[str]:
+    """PATH as Windows has it now (system, then user), also folders added after LibSync started (winget install)."""
+    try:
+        import winreg  # noqa: PLC0415
+    except ImportError:  # not Windows
+        return []
+    keys = [(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"),
+            (winreg.HKEY_CURRENT_USER, "Environment")]
+    folders = []
+    for root, sub in keys:
+        try:
+            with winreg.OpenKey(root, sub) as key:
+                value, _ = winreg.QueryValueEx(key, "Path")
+        except OSError:
+            continue
+        folders += [os.path.expandvars(p) for p in str(value).split(os.pathsep) if p.strip()]
+    return folders
+
+
+def fresh_path(current: str, registry: list[str]) -> str:
+    """The process's PATH plus the registry's folders it doesn't have yet (at the end: nothing it finds changes)."""
+    have = [p for p in current.split(os.pathsep) if p]
+    seen = {os.path.normcase(p.rstrip("\\/")) for p in have}
+    for p in registry:
+        if os.path.normcase(p.rstrip("\\/")) not in seen:
+            seen.add(os.path.normcase(p.rstrip("\\/")))
+            have.append(p)
+    return os.pathsep.join(have)
+
+
+def server_env() -> dict[str, str]:
+    """The server's environment: this process's, with PATH brought up to date, so a program installed while
+    LibSync runs (ffmpeg, fpcalc) is found after ⏻ Restart, not only after logging off."""
+    env = {**os.environ, LAUNCHER_ENV: "1"}
+    try:
+        env["PATH"] = fresh_path(os.environ.get("PATH", ""), registry_path())
+    except Exception as e:  # noqa: BLE001 - the old PATH still works
+        log.warning("Could not read PATH from the registry: %s", e)
+    return env
 
 
 class Launcher:
@@ -169,10 +211,10 @@ class Launcher:
     # ---- the server ----
 
     def _supervise(self) -> None:
-        env = {**os.environ, LAUNCHER_ENV: "1"}
         first = True
         while True:
-            self.child = procs.popen([sys.executable, "-m", "music_organizer.server"], keep_console=True, env=env)
+            self.child = procs.popen([sys.executable, "-m", "music_organizer.server"], keep_console=True,
+                                     env=server_env())
             threading.Thread(target=self._when_ready, args=(first,), daemon=True).start()
             first = False
             code = _wait(self.child)

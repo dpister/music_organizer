@@ -129,6 +129,7 @@ a.chip.on { background: var(--accent); color: var(--accent-text); border-color: 
 .dbbox h4 { margin: 12px 0 4px; }
 .steplabel { flex: 0 0 68px; font-size: 12px; font-weight: 700; color: var(--muted); }
 label.inline { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; }
+form.inline { display: inline; }
 label.check { flex-direction: row !important; align-items: center; gap: 8px; font-weight: 400 !important; }
 textarea { font: inherit; color: inherit; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
 .found { color: var(--accent); }
@@ -574,3 +575,9 @@ select { padding-left: 4px; }
 .setpanel .box label > input:not([type=checkbox]), .setpanel .box label > select, .setpanel .box label > .row > input:first-child, .setpanel .box .pathline code { margin-left: -3px; }
 /* Library folder: its note sits as close under the path as a help text under a field */
 .setpanel .box > .pathline + p.muted.small { margin-top: -10px; }
+.dbconflict table { margin-top: 8px; }
+.dbconflict td { padding: 4px 16px 4px 0; vertical-align: middle; }
+.newlib { gap: 8px; }
+.tools-banner { gap: 6px; }
+.tools-banner .row { flex-wrap: wrap; align-items: center; gap: 8px; }
+button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }

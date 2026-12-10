@@ -49,6 +49,7 @@ LIMITS: dict[str, Limit] = {
     "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
+    "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
 }
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
 
@@ -84,6 +85,8 @@ SERVICES: dict[str, Service] = {
     "youtube": Service("YouTube", "Playlist import, video details, downloads (yt-dlp)",
                        "https://www.youtube.com/generate_204"),
     "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
+    # rate_limit is not counted against GitHub's limit
+    "github": Service("GitHub", "Downloads of ffmpeg and fpcalc (Settings)", "https://api.github.com/rate_limit"),
 }
 
 
@@ -323,6 +326,38 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
                 continue
             raise
     raise RuntimeError("unreachable")
+
+
+DOWNLOAD_TIMEOUT = 30   # seconds without a byte before a file download gives up
+CHUNK = 1 << 20
+
+
+def download(url: str, provider: str, dest, on_progress=None) -> int:
+    """Save a (large) file to `dest` piece by piece; one call of `provider`. `on_progress(bytes so far, total or
+    0)` after each piece. Stops at once when the job is stopped (JobCancelled; the part already written stays for
+    the caller to remove). Doesn't pause the provider when it fails: you asked for it and may try again at once.
+    Returns the number of bytes."""
+    if _down_until.get(provider, 0) > time.monotonic():
+        raise ProviderDown(provider)
+    acquire(provider)
+    request = urllib.request.Request(url, headers={"User-Agent": UA, "Accept": "application/octet-stream"})
+    done = 0
+    try:
+        with urllib.request.urlopen(request, timeout=DOWNLOAD_TIMEOUT) as resp, open(dest, "wb") as out:
+            total = int(resp.headers.get("Content-Length") or 0)
+            while chunk := resp.read(CHUNK):
+                out.write(chunk)
+                done += len(chunk)
+                if on_progress:
+                    on_progress(done, total)
+                jobs.check_stop()
+    except jobs.JobCancelled:
+        raise
+    except Exception as e:
+        _note_status(provider, _answered(e), "" if _answered(e) else _failure(e))
+        raise
+    _note_status(provider, True)
+    return done
 
 
 def _retry_after(e: urllib.error.HTTPError, default: float) -> float:

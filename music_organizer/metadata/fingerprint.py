@@ -2,13 +2,12 @@
 
 The strongest evidence there is, and safe for variants: a nightcore / slowed / remixed upload sounds different,
 so its fingerprint does not match the original recording. Needs:
-  - fpcalc (Chromaprint), on PATH or set in Settings
+  - fpcalc (Chromaprint), on PATH, set in Settings or downloaded there
   - a free AcoustID application API key (https://acoustid.org/new-application), set in Settings
 """
 from __future__ import annotations
 
 import json
-import shutil
 import urllib.error
 import urllib.parse
 from pathlib import Path
@@ -22,13 +21,9 @@ MIN_SCORE = 0.85  # AcoustID's own confidence that the audio is this recording
 
 
 def fpcalc_path(configured: str = "") -> str | None:
-    if configured.strip():
-        p = Path(configured.strip())
-        for candidate in (p, p / "fpcalc.exe", p / "fpcalc"):
-            if candidate.is_file():
-                return str(candidate)
-        return None
-    return shutil.which("fpcalc")
+    """The folder or file set in Settings, else PATH, else the downloaded copy (services/tools.py)."""
+    from music_organizer.services import tools  # noqa: PLC0415
+    return tools.fpcalc_path(configured)
 
 
 def fingerprint(audio_path: Path, fpcalc: str) -> tuple[float, str]:

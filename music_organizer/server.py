@@ -69,7 +69,8 @@ def _finish() -> None:
 
 
 def _prepare_library() -> int | None:
-    """Before the database is opened: move the old data/ folder (once), finish a library move, make the daily
+    """Before the database is opened: move the old data/ folder (once), finish a library move, use the other
+    version of the database if you chose it (Syncthing conflict), make the daily
     backup, and check that no other computer has the library open. An exit code if LibSync must not start."""
     from music_organizer.config import is_set_up  # noqa: PLC0415
     from music_organizer.services import library_dir  # noqa: PLC0415
@@ -85,6 +86,11 @@ def _prepare_library() -> int | None:
         library_dir.finish_move()
     except Exception:  # noqa: BLE001 - the old copy stays; nothing is lost
         log.exception("Removing the old copy of a moved library failed")
+    try:
+        library_dir.finish_swap()
+    except Exception:  # noqa: BLE001 - copied first: the database in use stays as it was
+        log.exception("Using the other version of the database failed")
+        library_dir.notice("Database not changed", "Using the other version failed; see the log. Nothing changed.")
     try:
         library_dir.daily_backup()
     except Exception:  # noqa: BLE001 - no backup today: LibSync still starts

@@ -8,9 +8,11 @@
   <a class="tab {% if tab == 'library' %}on{% endif %}" href="?tab=library" data-tab="library">This library</a>
   <a class="tab {% if tab == 'computer' %}on{% endif %}" href="?tab=computer" data-tab="computer">This computer</a>
 </div>
+{% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
 {# the Open / Move buttons have their own form: a form can't be inside the settings form #}
 <form id="libchange" method="post"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"></form>
+<form id="tools" method="post" action="/app/download-tool"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
   <fieldset class="box">
@@ -29,7 +31,7 @@
             It is required to load the library into LibSync but does not need to be synced to your phone.</span></label>
         <div class="row">
           <button form="libchange" formaction="/library/open" data-confirm="Open this library?" data-confirm-ok="Open"
-            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library ({{ library_data }}) opens with everything in it; any other folder starts a new, empty library. This library stays as it is.">{{ L.library_open }}</button>
+            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library ({{ library_data }}) opens with everything in it; for any other folder you're asked first whether to start a new, empty library there. This library stays as it is.">{{ L.library_open }}</button>
           <button form="libchange" formaction="/library/move" data-confirm="Move the library?" data-confirm-ok="Move"
             data-confirm-text="Everything in {{ c.library_root }} is copied to that folder (it must be empty). Then LibSync restarts there and removes the old copy."
             data-confirm-note="Don't change songs while it copies: the progress is in the jobs panel.">{{ L.library_move }}</button>
@@ -40,6 +42,11 @@
 
   <fieldset class="box">
     <legend>Files</legend>
+    <div class="stack field"><strong>Library data subfolder</strong>
+      <div class="pathline"><code>{{ library_data }}</code>
+        <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "data"}' hx-swap="none">Open</button></div>
+      <span class="muted small">Hidden; holds the database, covers, backups and these settings. Always this name, so
+        every computer that opens the library finds it. Your phone doesn't need it.</span></div>
     <label>Playlist subfolder
       <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)">
       <span class="muted small">Contains the .m3u8 playlist files; point your player's playlist import or folder scan at it.</span></label>
@@ -81,13 +88,25 @@
 <div class="stack setpanel" data-panel="computer" {% if tab != 'computer' %}hidden{% endif %}>
   <fieldset class="box">
     <legend>Programs</legend>
-    <label>fpcalc (Chromaprint, for audio fingerprints)
-      <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH)">
-      <span class="muted small">{% if fpcalc %}{{ icon('check', 'ok') }} Found {{ fpcalc }}{% else %}NOT found: download it from
-        <a href="https://acoustid.org/chromaprint" target="_blank" rel="noopener">acoustid.org/chromaprint</a> and enter its folder.{% endif %}</span></label>
-    <label>ffmpeg folder
-      <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH)">
-      <span class="muted small">{% if ffmpeg_ok %}{{ icon('check', 'ok') }} ffmpeg found{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
+    {% macro tool_line(name, t) -%}
+      {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>{% endif %}
+      {% if tool_job == name %}<span class="small">Downloading… (progress in the jobs panel)</span>
+      {% elif not t.found or t.downloaded %}<div class="row">
+        <button form="tools" name="name" value="{{ name }}">{{ L.tool_update if t.downloaded else L.tool_download }}</button>
+        <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
+    {%- endmacro %}
+    <div class="stack field">
+      <label>ffmpeg folder
+        <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH or the downloaded copy)">
+        <span class="muted small">{% if tools.ffmpeg.found %}{% if not tools.ffmpeg.downloaded %}{{ icon('check', 'ok') }} ffmpeg found{% endif %}{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
+      {{ tool_line('ffmpeg', tools.ffmpeg) }}
+    </div>
+    <div class="stack field">
+      <label>fpcalc (Chromaprint, for audio fingerprints)
+        <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH or the downloaded copy)">
+        <span class="muted small">{% if tools.fpcalc.found %}{% if not tools.fpcalc.downloaded %}{{ icon('check', 'ok') }} Found {{ tools.fpcalc.path }}{% endif %}{% else %}NOT found: only needed for audio fingerprints.{% endif %}</span></label>
+      {{ tool_line('fpcalc', tools.fpcalc) }}
+    </div>
   </fieldset>
 
   <fieldset class="box">
@@ -109,8 +128,7 @@
         <option value="tab" {% if c.open_in == 'tab' %}selected{% endif %}>A tab in my browser</option>
       </select>
       <span class="muted small">Takes effect the next time LibSync starts.<br>
-        Closing the window closes LibSync (a running job can finish in the background).
-        If run in a browser tab, LibSync can't tell it was closed:
+        If run in a browser tab, LibSync cannot tell it was closed.
         LibSync then runs until you quit it using the button on the top right, and an icon in the taskbar tray stays visible.</span></label>
   </fieldset>
 
@@ -132,15 +150,11 @@
 
   <fieldset class="box folders">
     <legend>Folders</legend>
-    <div class="stack field"><strong>The library's data</strong>
-      <div class="pathline"><code>{{ data_dir }}</code>
-        <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "data"}' hx-swap="none">Open</button></div>
-      <span class="muted small">Database, covers, backups: inside the library.</span></div>
     <div class="stack field"><strong>This computer's files</strong>
       <div class="pathline"><code>{{ computer_dir }}</code>
         <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "computer"}' hx-swap="none">Open</button>
         <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "logs"}' hx-swap="none">Logs</button></div>
-      <span class="muted small">These settings, logs, unfinished downloads.</span></div>
+      <span class="muted small">These settings, logs, unfinished downloads, downloaded programs (ffmpeg, fpcalc).</span></div>
   </fieldset>
 </div>
 </form>

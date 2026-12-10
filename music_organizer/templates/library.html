@@ -1,8 +1,23 @@
 {% extends "base.html" %}
 {% block content %}
-{% if not ffmpeg_ok %}
-<div class="banner warn">ffmpeg wasn't found, so downloads won't work yet. Install it with
-  <code>winget install Gyan.FFmpeg</code> (then restart this app) or set its folder in <a href="/settings">Settings</a>.</div>
+{# Programs LibSync needs and doesn't find (services/tools.py): ffmpeg always, fpcalc until you hide it #}
+{% set show_fpcalc = not tools.fpcalc.found and not cfg.fpcalc_banner_hidden %}
+{% if not tools.ffmpeg.found or show_fpcalc %}
+<div class="banner warn stack tools-banner">
+  {% if not tools.ffmpeg.found %}
+  <div class="row"><span><strong>ffmpeg wasn't found</strong>, so downloads won't work yet.</span>
+    {% if tool_job == 'ffmpeg' %}<span>Downloading… (progress in the jobs panel)</span>
+    {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="ffmpeg">{{ L.tool_download }}</button></form>
+    <span class="muted small">About 90 MB, from yt-dlp's ffmpeg builds on GitHub. Or set its folder in <a href="/settings?tab=computer">Settings</a>.</span>{% endif %}</div>
+  {% endif %}
+  {% if show_fpcalc %}
+  <div class="row"><span><strong>fpcalc wasn't found</strong>, so downloaded songs aren't recognised by their audio.</span>
+    {% if tool_job == 'fpcalc' %}<span>Downloading… (progress in the jobs panel)</span>
+    {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="fpcalc">{{ L.tool_download }}</button></form>
+    <span class="muted small">About 2 MB, Chromaprint on GitHub. Optional{% if not cfg.acoustid_api_key %}; it also needs a free AcoustID key (<a href="/settings">Settings</a>){% endif %}.</span>
+    <form method="post" action="/app/hide-fpcalc-banner" class="inline"><button class="link">Don't show again</button></form>{% endif %}</div>
+  {% endif %}
+</div>
 {% endif %}
 
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
@@ -43,7 +58,7 @@
   An orange flag like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
   Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
   Downloaded songs are also recognised by their audio. <br>
-  Other spellings of an artist or anime are on the <a href="/names">Names</a> page.
+  Alternative spellings or names of an artist or anime can be configured on the <a href="/names">Names</a> page.
 </p>
 
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">

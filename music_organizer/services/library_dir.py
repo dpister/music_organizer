@@ -6,6 +6,8 @@ r"""The library's own folder (<library>\.libsync) and this computer's pointer to
   computers is not opened on both at once by accident.
 - Moving the library: `copy_library` copies everything to the new folder (a job, while LibSync runs);
   after the restart `finish_move` removes the old copy (before the database is opened).
+- Two versions of the database (Syncthing's `library.sync-conflict-*.db`): every page says so (`db_conflicts`);
+  "Keep this one" moves the other into backups, "Use the other one" swaps them at the next start (`finish_swap`).
 - `notice` / `take_notice`: a message for the jobs panel at the next start.
 All of it except the job runs in the server before the database is opened (server.main), never in tests of the app.
 """
@@ -19,7 +21,7 @@ import shutil
 import sqlite3
 import threading
 import time
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 from typing import Callable
 
@@ -106,6 +108,107 @@ def _songs(con: sqlite3.Connection) -> int:
         return con.execute("SELECT COUNT(*) FROM track").fetchone()[0]
     except sqlite3.OperationalError:  # no songs table (an empty or very old database)
         return 0
+
+
+def _read_only(path: Path) -> sqlite3.Connection:
+    """A database file only looked at: no lock, no -wal/-shm file made next to it (it may be in a synced folder)."""
+    return sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro&immutable=1", uri=True)
+
+
+def db_check(path: Path) -> tuple[int, str]:
+    """(songs, "ok" or what is wrong) of a database file that isn't open."""
+    try:
+        con = _read_only(path)
+        try:
+            ok = con.execute("PRAGMA quick_check").fetchone()[0]
+            return _songs(con), ok
+        finally:
+            con.close()
+    except sqlite3.Error as e:
+        return 0, str(e)
+
+
+# ---- two versions of the database (Syncthing) ----
+
+# Syncthing keeps both versions when library.db changed on two computers: the other one is renamed to
+# library.sync-conflict-<date>-<time>-<device>.db. Opening a library before it finished syncing does this too.
+CONFLICT_GLOB = "library.sync-conflict-*.db"
+_conflict_cache: dict[tuple[str, int, float], tuple[int, str]] = {}
+
+
+def db_conflicts() -> list[dict]:
+    """The other versions of the database in .libsync: name, songs, whether it is readable, when it changed."""
+    out = []
+    for path in sorted(get_data_dir().glob(CONFLICT_GLOB)):
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        key = (str(path), st.st_size, st.st_mtime)
+        if key not in _conflict_cache:
+            _conflict_cache[key] = db_check(path)
+        songs, ok = _conflict_cache[key]
+        out.append({"name": path.name, "songs": songs, "ok": ok == "ok", "problem": "" if ok == "ok" else ok,
+                    "changed": datetime.fromtimestamp(st.st_mtime).strftime("%d %b %Y, %H:%M")})
+    return out
+
+
+def keep_current_db(name: str) -> Path:
+    """"Keep this one": the other version goes to .libsync\\backups (moved, never deleted). Returns where."""
+    src = _conflict_path(name)
+    target = get_data_dir() / "backups" / name.replace("library.sync-conflict-", "library-other-", 1)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(src, target)
+    log.info("Kept this database; the other version is now %s", target)
+    return target
+
+
+def _conflict_path(name: str) -> Path:
+    path = get_data_dir() / name
+    if Path(name).name != name or not path.match(CONFLICT_GLOB) or not path.is_file():
+        raise MoveError(f"There is no other version of the database called {name}.")
+    return path
+
+
+def _swap_path() -> Path:
+    return local_dir() / "db-swap.json"
+
+
+def request_swap(name: str) -> None:
+    """"Use the other one": done at the next start, before the database is opened (finish_swap)."""
+    _conflict_path(name)
+    write_json(_swap_path(), {"data": str(get_data_dir()), "name": name})  # type: ignore[arg-type]
+
+
+def finish_swap() -> None:
+    """At start, before the database is opened: the other version becomes library.db; the one that was in use
+    goes to .libsync\\backups\\library-replaced-<time>.db (with what was still in its -wal file)."""
+    try:
+        pending = json.loads(_swap_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return
+    _swap_path().unlink(missing_ok=True)
+    data = get_data_dir()
+    if Path(pending.get("data", "")) != data:
+        return  # asked in another library
+    other = data / pending["name"]
+    if not other.is_file():
+        notice("Database not changed", f"{pending['name']} is gone (Syncthing may have removed it): nothing changed.")
+        return
+    songs, ok = db_check(other)
+    if ok != "ok":
+        notice("Database not changed", f"{other.name} is damaged ({ok}): the database in use stays.")
+        return
+    db = data / DB
+    kept = data / "backups" / f"library-replaced-{datetime.now():%Y-%m-%d-%H%M%S}.db"
+    if db.exists():
+        copy_db(db, kept)
+    for suffix in ("-wal", "-shm"):  # the old database's: SQLite would apply them to the other one
+        (data / (DB + suffix)).unlink(missing_ok=True)
+    os.replace(other, db)  # one step: library.db is never missing
+    log.info("Database replaced by %s (%s songs); the old one is %s", other.name, songs, kept)
+    notice("The other database is in use", f"LibSync now uses {other.name} ({songs} songs). The database it used "
+           f"before is kept in {kept}." if kept.exists() else f"LibSync now uses {other.name} ({songs} songs).")
 
 
 # ---- the old data/ folder (once) ----
@@ -368,6 +471,27 @@ def _remove_empty_dirs(root: Path, keep_root: bool) -> None:
             root.rmdir()
         except OSError:
             pass
+
+
+AUDIO = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac", ".webm"}
+
+
+def music_files(folder: Path, limit: int = 5000) -> int:
+    """How many music files the folder has (counted up to `limit`): a folder with music but no library.db may be a
+    library still on its way from another computer."""
+    n = 0
+    for _root, dirs, files in os.walk(folder):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        n += sum(1 for f in files if Path(f).suffix.lower() in AUDIO)
+        if n >= limit:
+            break
+    return n
+
+
+def new_library_question(folder: Path) -> dict:
+    """What the "Create a new, empty library?" question says about the folder."""
+    return {"folder": str(folder), "exists": folder.is_dir(), "has_data_dir": data_dir_of(folder).is_dir(),
+            "music": music_files(folder) if folder.is_dir() else 0}
 
 
 def welcome_choice(folder: Path) -> str:

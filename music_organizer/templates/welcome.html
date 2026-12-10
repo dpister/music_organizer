@@ -7,6 +7,7 @@
     library's settings in a hidden <code>.libsync</code> folder inside it, so a library copied or synced from another
     computer opens here with everything in it.</p>
   {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
+  {% if new_library %}{% with q=new_library, action="/welcome", back="/welcome?folder=" ~ (new_library.folder|urlencode) %}{% include "_new_library.html" %}{% endwith %}{% endif %}
   <form method="post" action="/welcome" class="stack choice">
     <label>Library folder
       <span class="row"><input name="folder" id="welcomefolder" value="{{ folder }}" required size="60">
@@ -17,6 +18,6 @@
   </form>
   <p class="muted small">This computer: ffmpeg {% if ffmpeg_ok %}found{% else %}NOT found (needed for downloads){% endif %} ·
     fpcalc {% if fpcalc %}found{% else %}not found (optional, for audio fingerprints){% endif %}.
-    Both can be set later in Settings → This computer.</p>
+    Both can be downloaded later in Settings → This computer.</p>
 </div>
 {% endblock %}

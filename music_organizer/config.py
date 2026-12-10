@@ -32,7 +32,7 @@ EXIT_DATA_MOVE_FAILED = 76  # the server's exit code when moving the old data/ f
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
-                             "ffmpeg_location", "open_in"})
+                             "ffmpeg_location", "open_in", "fpcalc_banner_hidden"})
 
 
 def local_dir() -> Path:
@@ -115,6 +115,7 @@ class Config:
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
+    fpcalc_banner_hidden: bool = False  # "Don't show again" on the library page's "fpcalc wasn't found"
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)

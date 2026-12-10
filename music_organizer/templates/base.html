@@ -74,6 +74,30 @@
     </script>
   </header>
   <main>
+    {% if db_conflict %}{# Syncthing kept two versions of library.db (app.db_conflict, library_dir.db_conflicts) #}
+    <div class="banner warn dbconflict">
+      <strong>{{ icon('triangle-alert') }} There are two versions of this library's database.</strong>
+      Syncthing kept both because the database changed on two computers, or LibSync was opened here before the
+      library finished syncing.
+      <table class="plain small">
+        <tr><td>In use now</td><td>{{ db_conflict.songs }} songs</td><td>changed {{ db_conflict.changed }}</td><td></td></tr>
+        {% for o in db_conflict.others %}
+        <tr><td>The other one <span class="muted">({{ o.name }})</span></td>
+          <td>{% if o.ok %}{{ o.songs }} songs{% else %}<span class="err">damaged: {{ o.problem }}</span>{% endif %}</td>
+          <td>changed {{ o.changed }}</td>
+          <td class="row">
+            {% if o.ok %}<form method="post" action="/library/db-use" class="inline"><button name="name" value="{{ o.name }}"
+              data-confirm="Use the other database?" data-confirm-ok="{{ N.db_use_other }}"
+              data-confirm-text="LibSync restarts and opens the other version ({{ o.songs }} songs). The one in use now ({{ db_conflict.songs }} songs) is kept in .libsync\backups."
+              data-confirm-note="Syncthing then sends it to your other computers.">{{ L.db_use_other }}</button></form>{% endif %}
+            <form method="post" action="/library/db-keep" class="inline"><button name="name" value="{{ o.name }}"
+              data-confirm="Keep the database in use?" data-confirm-ok="{{ N.db_keep_this }}"
+              data-confirm-text="The other version ({% if o.ok %}{{ o.songs }} songs{% else %}damaged{% endif %}) is moved to .libsync\backups: nothing is deleted.">{{ L.db_keep_this }}</button></form>
+          </td></tr>
+        {% endfor %}
+      </table>
+    </div>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
   <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s" hx-swap="innerHTML"></aside>

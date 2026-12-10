@@ -341,7 +341,7 @@ and its data are not affected (they are not in the repo any more).
 ## Later: an .exe
 PyInstaller builds the launcher into `LibSync.exe`; the server runs as `LibSync.exe --server` (same file).
 Everything above carries over unchanged; an installer (e.g. Inno Setup) takes over the job of setup.bat /
-uninstall.bat and shows up in Apps & features. Still open then: bundling ffmpeg and fpcalc, updating yt-dlp
+uninstall.bat and shows up in Apps & features. Still open then: updating yt-dlp
 inside an .exe, code signing (SmartScreen warnings).
 
 ## Order and size
