@@ -85,16 +85,50 @@ def test_main_reports_a_failure(places, monkeypatch, tmp_path, capsys):
     assert install.main([]) == 1 and "Failed:" in capsys.readouterr().out
 
 
-def test_settings_creates_and_removes_shortcuts(env, places):
+def test_settings_lists_and_removes_shortcuts(env, places):
     from music_organizer.app import app
     desk, start, _, _ = places
     with TestClient(app) as client:
         page = client.get("/settings?tab=computer").text
-        assert "No shortcuts yet." in page and "</svg> Create shortcuts" in page and "</svg> Remove shortcuts" not in page
-        r = client.post("/app/shortcuts", data={"action": "create"}, follow_redirects=False)
-        assert r.headers["location"].startswith("/settings?tab=computer&shortcut_note=Shortcuts+made")
+        assert "No shortcuts yet." in page and "Create new shortcut" in page and "Create shortcuts" not in page
+        install.create_shortcuts()  # setup.bat
+        page = client.get("/settings?tab=computer").text
+        assert str(desk / "LibSync.lnk") in page and page.count('value="remove_one"') == 2 and 'data-panel="library" hidden' in page
+        r = client.post("/app/shortcuts", data={"action": "remove_one", "link": str(desk / "LibSync.lnk")}, follow_redirects=False)
+        assert r.headers["location"].startswith("/settings?tab=computer&shortcut_note=Removed")
+        r = client.post("/app/shortcuts", data={"action": "remove_one", "link": str(desk / "Other.lnk")}, follow_redirects=False)
+        assert "already+gone" in r.headers["location"]
+    assert install.made() == [start / "LibSync.lnk"]
+
+
+def test_a_shortcut_in_another_folder_is_kept_repaired_and_removed_alone(places, tmp_path):
+    desk, start, made, _ = places
+    install.create_shortcuts()
+    apps = tmp_path / "Apps"
+    apps.mkdir()
+    assert install.create_shortcuts(apps) == [apps / "LibSync.lnk"]
+    assert install.remove_shortcuts(desk / "LibSync.lnk") == [desk / "LibSync.lnk"]  # "moved" off the desktop
+    assert install.made() == sorted([apps / "LibSync.lnk", start / "LibSync.lnk"], key=str)
+    assert install.remove_shortcuts(desk / "Other.lnk") == []  # never a shortcut LibSync didn't make
+    links = install.create_shortcuts()  # setup.bat again: the defaults and the one in Apps
+    assert apps / "LibSync.lnk" in links and desk / "LibSync.lnk" in links
+    with pytest.raises(install.InstallError, match="not a folder"):
+        install.create_shortcuts(tmp_path / "missing")
+    with pytest.raises(install.InstallError, match="full folder path"):
+        install.create_shortcuts(install.Path("relative"))
+
+
+def test_settings_makes_a_shortcut_in_a_chosen_folder(env, places, tmp_path):
+    from music_organizer.app import app
+    desk, _, _, _ = places
+    apps = tmp_path / "Apps"
+    apps.mkdir()
+    with TestClient(app) as client:
+        r = client.post("/app/shortcuts", data={"action": "here", "folder": f'"{apps}"'}, follow_redirects=False)
+        assert "Shortcut+made" in r.headers["location"]
         page = client.get(r.headers["location"]).text
-        assert str(desk / "LibSync.lnk") in page and "</svg> Remove shortcuts" in page and 'data-panel="library" hidden' in page
-        r = client.post("/app/shortcuts", data={"action": "remove"}, follow_redirects=False)
-        assert "Removed+2+shortcut" in r.headers["location"]
-    assert install.made() == []
+        assert str(apps / "LibSync.lnk") in page and 'value="remove_one"' in page
+        r = client.post("/app/shortcuts", data={"action": "here", "folder": ""}, follow_redirects=False)
+        assert "could+not" in r.headers["location"]
+        client.post("/app/shortcuts", data={"action": "remove_one", "link": str(apps / "LibSync.lnk")})
+    assert install.made() == [] and not (desk / "LibSync.lnk").exists()

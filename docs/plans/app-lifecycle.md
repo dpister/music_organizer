@@ -322,7 +322,10 @@ Built as below (`setup.bat`, `uninstall.bat`, `music_organizer/install.py`), wit
    - Writes the list of shortcuts it made to `%LOCALAPPDATA%\LibSync\shortcuts.json`.
 3. Closes when it is done (it stays open with the messages only when something failed).
 
-Settings → This computer: **Create shortcuts** / **Remove shortcuts** buttons do the same from the app.
+Settings → This computer → Shortcuts lists the shortcuts LibSync made, each with its own remove button, and
+**Create new shortcut** (a typed or chosen folder, **Make a shortcut here**) adds a LibSync.lnk anywhere. A shortcut
+is moved by making it in the new place and removing the old one (one moved by hand isn't followed). setup.bat makes
+the desktop and Start menu ones and repairs every listed one, wherever it is.
 
 ### `uninstall.bat`
 - Asks to quit LibSync if it is running (`/app/quit`).

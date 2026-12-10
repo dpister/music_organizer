@@ -11,7 +11,7 @@
 {% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
 {# the Open / Move buttons have their own form: a form can't be inside the settings form #}
 <form id="libchange" method="post"></form>
-<form id="shortcuts" method="post" action="/app/shortcuts"></form>
+<form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
 <form id="tools" method="post" action="/app/download-tool"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
@@ -20,13 +20,13 @@
     <div class="pathline"><code>{{ c.library_root }}</code>
       <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "library"}' hx-swap="none">Show in Explorer</button></div>
     <p class="muted small">Pick a folder to store your library: Sync this folder across your devices.</p>
-    {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
+    {% if problem %}<p class="err" data-once="problem">{{ problem }}</p>{% endif %}
     <details class="libchange"{% if problem %} open{% endif %}>
       <summary>Open another library, or move this one…</summary>
       <div class="stack">
         <label>Folder
           <span class="row"><input name="folder" form="libchange" id="libfolder" required size="60" placeholder="e.g. D:\Music\LibSync">
-            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose…</button></span>
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose folder</button></span>
           <span class="muted small">A hidden folder in it holds the database, covers, backups and these settings.
             It is required to load the library into LibSync but does not need to be synced to your phone.</span></label>
         <div class="row">
@@ -134,18 +134,22 @@
 
   <fieldset class="box">
     <legend>Shortcuts</legend>
-    <div class="stack field">
-      {% if shortcuts %}<ul class="plainlist">{% for p in shortcuts %}<li><code>{{ p }}</code></li>{% endfor %}</ul>
-      {% else %}<span>No shortcuts yet.</span>{% endif %}
-      <div class="row">
-        <button form="shortcuts" name="action" value="create">{{ L.shortcuts_create }}</button>
-        {% if shortcuts %}<button form="shortcuts" name="action" value="remove" data-confirm="Remove the shortcuts?"
-          data-confirm-ok="Remove" data-confirm-text="LibSync.lnk on the desktop and in the Start menu are removed. LibSync itself stays: setup.bat or this button makes them again.">{{ L.shortcuts_remove }}</button>{% endif %}
-      </div>
-      {% if shortcut_note %}<span class="small {% if 'could not' in shortcut_note %}err{% else %}found{% endif %}">{{ shortcut_note }}</span>{% endif %}
-      <span class="muted small">LibSync on the desktop and in the Start menu. If you want to move the LibSync
-        folder, run setup.bat in the new place.</span>
+    <div class="stack field"><strong>LibSync shortcuts on this computer</strong>
+      {% for p in shortcuts %}<div class="pathline"><code>{{ p }}</code>
+        <button form="shortcuts" name="action" value="remove_one" class="iconbtn" title="{{ N.shortcut_remove }}"
+          onclick="this.form.elements.link.value = this.dataset.link" data-link="{{ p }}"
+          data-confirm="Remove this shortcut?" data-confirm-ok="Remove" data-confirm-text="{{ p }} is removed. LibSync itself and its other shortcuts stay.">{{ icon('x') }}</button></div>
+      {% else %}<span class="muted small">No shortcuts yet.</span>{% endfor %}
     </div>
+    <div class="stack field">
+      <label for="shortcutfolder">Create new shortcut</label>
+      <div class="row folderline"><input name="folder" form="shortcuts" id="shortcutfolder" placeholder="e.g. D:\Apps">
+        <button type="button" class="pickfolder" hidden onclick="pickFolder('shortcutfolder')">Choose folder</button>
+        <button form="shortcuts" name="action" value="here">{{ L.shortcut_here }}</button></div>
+      <span class="muted small">To move a shortcut, make one in the new folder and remove the old one above.
+        A shortcut moved by hand drops off this list.</span>
+    </div>
+    {% if shortcut_note %}<span data-once="shortcut_note" class="small {% if 'could not' in shortcut_note %}err{% else %}found{% endif %}">{{ shortcut_note }}</span>{% endif %}
   </fieldset>
 
   <fieldset class="box folders">

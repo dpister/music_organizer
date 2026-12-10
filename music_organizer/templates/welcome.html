@@ -6,12 +6,12 @@
   <p>Where is your library? It is the folder with one copy of every song. LibSync keeps its database, covers and the
     library's settings in a hidden <code>.libsync</code> folder inside it, so a library copied or synced from another
     computer opens here with everything in it.</p>
-  {% if problem %}<p class="err">{{ problem }}</p>{% endif %}
+  {% if problem %}<p class="err" data-once="problem">{{ problem }}</p>{% endif %}
   {% if new_library %}{% with q=new_library, action="/welcome", back="/welcome?folder=" ~ (new_library.folder|urlencode) %}{% include "_new_library.html" %}{% endwith %}{% endif %}
   <form method="post" action="/welcome" class="stack choice">
     <label>Library folder
       <span class="row"><input name="folder" id="welcomefolder" value="{{ folder }}" required size="60">
-        <button type="button" class="pickfolder" hidden onclick="pickFolder('welcomefolder')">Choose…</button></span></label>
+        <button type="button" class="pickfolder" hidden onclick="pickFolder('welcomefolder')">Choose folder</button></span></label>
     <p class="muted small">A folder with a LibSync library in it: LibSync opens it. Any other folder (or one that doesn't exist
       yet): a new, empty library starts there.</p>
     <div class="row"><button class="primary">Use this folder</button></div>

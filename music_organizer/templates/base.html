@@ -39,6 +39,17 @@
         if (path === location.pathname && Date.now() - at < 15000) scrollTo(x, y);
       } catch (e) { /* no place saved */ }
     });
+    // A message about the last action (data-once="<its query parameters>") shows once: it leaves the address, so
+    // a reload doesn't bring it back, and it goes away at your next action on the page.
+    addEventListener("DOMContentLoaded", () => {
+      const notes = [...document.querySelectorAll("[data-once]")];
+      if (!notes.length) return;
+      const url = new URL(location.href);
+      notes.forEach(n => n.dataset.once.split(" ").forEach(k => url.searchParams.delete(k)));
+      history.replaceState(history.state, "", url);
+      const clear = () => notes.forEach(n => n.remove());
+      ["submit", "change", "htmx:beforeRequest"].forEach(t => document.addEventListener(t, clear, {once: true}));
+    });
   </script>
 </head>
 <body>
@@ -130,7 +141,7 @@
       dialog.showModal();
       return true;
     };
-    // "Choose…" next to a folder field: Windows' folder dialog, only in the app window (a browser tab can't
+    // "Choose folder" next to a folder field: Windows' folder dialog, only in the app window (a browser tab can't
     // give a page a folder's path: the path is typed in there).
     async function pickFolder(id) {
       const input = document.getElementById(id);

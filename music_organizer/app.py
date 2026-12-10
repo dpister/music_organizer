@@ -131,8 +131,8 @@ ACTIONS = {
     "app_quit": ("power", "Quit LibSync"),
     "library_open": ("folder-open", "Open another library"),
     "library_move": ("folder-input", "Move library here"),
-    "shortcuts_create": ("link", "Create shortcuts"),
-    "shortcuts_remove": ("unlink", "Remove shortcuts"),
+    "shortcut_here": ("link", "Make a shortcut here"),
+    "shortcut_remove": ("x", "Remove this shortcut"),
     "tool_download": ("download", "Download it"),
     "db_use_other": ("rotate-ccw", "Use the other one"),
     "db_keep_this": ("check", "Keep this one"),
@@ -1474,15 +1474,22 @@ def library_move(folder: Annotated[str, Form()]):
 
 
 @app.post("/app/shortcuts")
-def app_shortcuts(action: Annotated[str, Form()]):
-    """Settings → This computer: create (or repair) / remove the LibSync shortcuts (music_organizer/install.py)."""
+def app_shortcuts(action: Annotated[str, Form()], folder: Annotated[str, Form()] = "",
+                  link: Annotated[str, Form()] = ""):
+    """Settings → This computer → Shortcuts (music_organizer/install.py; setup.bat makes the desktop and Start
+    menu ones). here: one in the folder typed or chosen; remove_one: one LibSync made (never another file)."""
     try:
-        if action == "remove":
-            note = f"Removed {len(install.remove_shortcuts())} shortcut(s)."
+        if action == "remove_one":
+            gone = install.remove_shortcuts(Path(link))
+            note = f"Removed {gone[0]}." if gone else "That shortcut was already gone."
+        elif action == "here":
+            if not folder.strip().strip('"'):
+                raise install.InstallError("type or choose a folder first")
+            note = "Shortcut made: " + str(install.create_shortcuts(Path(folder.strip().strip('"')))[0]) + "."
         else:
-            note = "Shortcuts made: " + " and ".join(str(p) for p in install.create_shortcuts()) + "."
+            raise HTTPException(400, "Unknown action")
     except (install.InstallError, OSError) as e:
-        note = f"The shortcuts could not be changed: {e}"
+        note = f"The shortcut could not be changed: {e}"
     return RedirectResponse("/settings?" + urlencode({"tab": "computer", "shortcut_note": note}), status_code=303)
 
 

@@ -4,10 +4,11 @@ r"""Shortcuts and removal (setup.bat, uninstall.bat, Settings → This computer)
     python -m music_organizer.install --remove     remove the shortcuts LibSync made
     python -m music_organizer.install --uninstall  remove LibSync from this computer (uninstall.bat)
 
-Shortcuts: LibSync.lnk on the desktop and in the Start menu (Win key → "LibSync"), pointing at this repo's
+Shortcuts: LibSync.lnk on the desktop and in the Start menu (Win key → "LibSync"), or in any folder you pick
+(Settings → This computer: Make a shortcut here; remove the desktop one to "move" it), pointing at this repo's
 `.venv\Scripts\pythonw.exe -m music_organizer`. They are made by Windows' own WScript.Shell (through PowerShell,
 no extra package). An existing LibSync.lnk in those places is pointed here, never duplicated, so running setup.bat
-again after moving the repo repairs them. The shortcuts made are listed in %LOCALAPPDATA%\LibSync\shortcuts.json
+again after moving the repo repairs them (every listed one, wherever it is). The shortcuts made are listed in %LOCALAPPDATA%\LibSync\shortcuts.json
 and only those are ever removed. Uninstalling never touches the library or its .libsync folder."""
 from __future__ import annotations
 
@@ -80,11 +81,20 @@ def made() -> list[Path]:
     return [Path(p) for p in listed if Path(p).exists()]
 
 
-def create_shortcuts() -> list[Path]:
-    """Create or repair LibSync.lnk on the desktop and in the Start menu. Returns them."""
+def create_shortcuts(folder: Path | None = None) -> list[Path]:
+    """Create or repair LibSync.lnk on the desktop and in the Start menu, plus every other one LibSync made
+    (repaired: pointed at this repo). With a folder: only LibSync.lnk in that folder. Returns the ones made."""
     if not target().exists():
         raise InstallError(f"{target()} is missing: run setup.bat first")
-    links = [folder / NAME for folder in folders()]
+    if folder is None:
+        links = [f / NAME for f in folders()]
+        links += [link for link in made() if link not in links]
+    else:
+        if not folder.is_absolute():
+            raise InstallError(f"{folder} is not a full folder path (e.g. C:\\Users\\you\\Apps)")
+        if not folder.is_dir():
+            raise InstallError(f"{folder} is not a folder")
+        links = [folder / NAME]
     for link in links:
         link.parent.mkdir(parents=True, exist_ok=True)
     _make_links(links)
@@ -92,14 +102,21 @@ def create_shortcuts() -> list[Path]:
     return links
 
 
-def remove_shortcuts() -> list[Path]:
-    """Remove the shortcuts LibSync made (only those listed in shortcuts.json). Returns them."""
+def remove_shortcuts(only: Path | None = None) -> list[Path]:
+    """Remove the shortcuts LibSync made (only those listed in shortcuts.json), or just `only` of them.
+    Returns the ones removed."""
+    listed = made()
+    chosen = [link for link in listed if only is None or link == only]
     gone = []
-    for link in made():
+    for link in chosen:
         if link.suffix.lower() == ".lnk":
             link.unlink(missing_ok=True)
             gone.append(link)
-    _list_path().unlink(missing_ok=True)
+    rest = [link for link in listed if link not in gone]
+    if rest:
+        write_json(_list_path(), sorted(str(p) for p in rest))  # type: ignore[arg-type]
+    else:
+        _list_path().unlink(missing_ok=True)
     return gone
 
 
