@@ -163,7 +163,7 @@ def test_export_m3u_and_tags(env, session, tmp_path):
     report = export_all(session, env)
     assert report.playlists_written == 2 and report.missing_files == 0
 
-    m3u = (env.library_path / "Mix_ Best_.m3u8").read_text(encoding="utf-8").splitlines()
+    m3u = (env.library_path / "Mix_ Best_.m3u").read_text(encoding="utf-8").splitlines()
     assert m3u[:2] == ["#EXTM3U", M3U_MARKER]
     assert m3u[4] == "Music/Kenshi Yonezu/Kenshi Yonezu - Lemon.mp3"
     assert m3u[6] == "Anime/Demon Slayer/LiSA - Gurenge.mp3"
@@ -171,13 +171,30 @@ def test_export_m3u_and_tags(env, session, tmp_path):
     tags = ID3(env.library_path / "Anime/Demon Slayer/LiSA - Gurenge.mp3")
     assert tags["TXXX:PLAYLISTS"].text == ["Anime; Mix: Best?"]
 
-    # Removing a playlist removes its m3u8 (only files we created).
-    (env.library_path / "my own.m3u8").write_text("#EXTM3U\nsomething.mp3\n", encoding="utf-8")
+    # Removing a playlist removes its m3u (only files we created).
+    (env.library_path / "my own.m3u").write_text("#EXTM3U\nsomething.mp3\n", encoding="utf-8")
     delete_playlist(session, mix)
     session.commit()
     report = export_all(session, env)
-    assert report.stale_removed == ["Mix_ Best_.m3u8"]
-    assert (env.library_path / "my own.m3u8").exists()
+    assert report.stale_removed == ["Mix_ Best_.m3u"]
+    assert (env.library_path / "my own.m3u").exists()
+
+
+def test_export_replaces_old_m3u8_and_keeps_your_files(env, session):
+    env.playlist_dir = "lists"
+    t = add_track_with_file(session, env, title="Lemon", artist="Kenshi Yonezu")
+    add_to_playlist(session, create_playlist(session, "Mix").id, t.id)
+    session.commit()
+    lists = env.library_path / "lists"
+    lists.mkdir(parents=True)
+    (lists / "Mix.m3u8").write_text(f"#EXTM3U\n{M3U_MARKER}\n", encoding="utf-8")  # an earlier version's
+    (lists / "other.m3u8").write_text("#EXTM3U\nsong.mp3\n", encoding="utf-8")
+
+    for _ in range(2):  # the second run writes the same file again
+        export_all(session, env)
+        assert {p.name for p in lists.iterdir()} == {"Mix.m3u", "other.m3u8"}
+    assert (lists / "Mix.m3u").read_text(encoding="utf-8").splitlines()[-1] == \
+        "../Music/Kenshi Yonezu/Kenshi Yonezu - Lemon.mp3"
 
 
 # ---------- covers ----------

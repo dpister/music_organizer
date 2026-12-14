@@ -1,6 +1,6 @@
 """Publish playlists so any player can use them, while each song is stored once.
 
-1. .m3u8 files with relative paths (PC players + Android: Musicolet, Poweramp, ...)
+1. .m3u files (UTF-8) with paths relative to the file (PC players + Android: Musicolet, Poweramp, ...)
 2. PLAYLISTS / Grouping tag inside every file (rebuild playlists from tags if needed)
 """
 from __future__ import annotations
@@ -30,6 +30,14 @@ class ExportReport:
     stale_removed: list[str] = field(default_factory=list)
 
 
+def _is_ours(path: Path) -> bool:
+    """Did LibSync write this playlist file? Only those are ever deleted."""
+    try:
+        return M3U_MARKER in path.read_text(encoding="utf-8", errors="ignore").splitlines()[:2]
+    except OSError:
+        return False
+
+
 def export_all(session: Session, cfg: Config) -> ExportReport:
     report = ExportReport()
     lib = cfg.library_path
@@ -38,10 +46,10 @@ def export_all(session: Session, cfg: Config) -> ExportReport:
     playlist_dir.mkdir(parents=True, exist_ok=True)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
 
-    # 1. m3u8
+    # 1. m3u
     written: set[str] = set()
     for pl in playlists:
-        fname = f"{sanitize_component(pl.name)}.m3u8"
+        fname = f"{sanitize_component(pl.name)}.m3u"
         lines = ["#EXTM3U", M3U_MARKER, f"#PLAYLIST:{pl.name}"]
         for _entry, track in playlist_tracks(session, pl.id):
             f = audio_file_for(session, track.id)
@@ -57,14 +65,9 @@ def export_all(session: Session, cfg: Config) -> ExportReport:
         written.add(fname.lower())
         report.playlists_written += 1
 
-    for old in playlist_dir.glob("*.m3u8"):
-        if old.name.lower() in written:
-            continue
-        try:
-            head = old.read_text(encoding="utf-8", errors="ignore").splitlines()[:2]
-        except OSError:
-            continue
-        if M3U_MARKER in head:  # only ever delete files we created
+    # Files of removed or renamed playlists, and the .m3u8 files earlier versions wrote
+    for old in [*playlist_dir.glob("*.m3u"), *playlist_dir.glob("*.m3u8")]:
+        if old.name.lower() not in written and _is_ours(old):
             old.unlink()
             report.stale_removed.append(old.name)
 

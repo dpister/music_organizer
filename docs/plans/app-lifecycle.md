@@ -256,7 +256,7 @@ Built as below, with these differences (code: `config.py`, `services/library_dir
 
 ### Syncing the library (to the phone, or between computers)
 - Phone: the `.libsync` folder should be excluded in the sync tool (Syncthing `.stignore`, etc.). The Settings
-  page says so next to the library folder. Paths in the `.m3u8` files don't change.
+  page says so next to the library folder. Paths in the `.m3u` files don't change.
 - Two computers: SQLite must not be open on both at once, and a synced database that is open can conflict.
   - `.libsync\in-use.json` = {computer, since, last_seen} (updated every minute while running, removed on quit). At
     start, if another computer has it and `last_seen` is recent: "LibSync is open on DESKTOP-X. Opening it here as
@@ -334,7 +334,7 @@ the desktop and Start menu ones and repairs every listed one, wherever it is.
 ### `uninstall.bat`
 - Asks to quit LibSync if it is running (`/app/quit`).
 - Removes the registry key `HKCU\Software\Classes\AppUserModelId\LibSync.App` (notification name and icon).
-- Removes the shortcuts listed in `shortcuts.json` (only those: the m3u8-marker rule), then
+- Removes the shortcuts listed in `shortcuts.json` (only those: the m3u-marker rule), then
   `%LOCALAPPDATA%\LibSync` (computer settings, logs, WebView2 storage, staging).
 - **Never touches the library or `.libsync`**: it says "Your library and its data stay in <library>. Delete that
   folder yourself if you want them gone." After that, deleting the repo leaves nothing behind.

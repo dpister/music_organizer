@@ -56,7 +56,7 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   Names and cover are either automatic or yours: "Fill in Data automatically" (`app.fill_data`) / "Automatic Cover"
   (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
   is unreachable.
-- Each song is stored once. Playlists are published as `.m3u8` files and a `PLAYLISTS`/Grouping tag (`export/playlists.py`).
+- Each song is stored once. Playlists are published as `.m3u` files (UTF-8, relative paths) and a `PLAYLISTS`/Grouping tag (`export/playlists.py`).
 - Dead videos (`services/videos.py`): what YouTube's answers mean is decided in `sources/ytdlp.classify_error` /
   `read_video` only ("try again later" never marks a video dead); `Source.video_state` gone | blocked | members | age.
   A video gone before the import gets its details from the Wayback Machine (`metadata/archive.py`). *Find another
@@ -122,7 +122,7 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
   The `env` fixture waits for the job worker (`jobs.wait_idle`) before it leaves a test's database: a job
   must never run in the next test.
 - Title parsing is rule-based (`metadata/title_parser.py`); add real-world titles as test cases in `tests/test_title_parser.py`.
-- Never delete user files outside what the app created (m3u8 marker).
+- Never delete user files outside what the app created (m3u marker, `playlists.M3U_MARKER`).
 - No emoji or symbol characters as icons in the UI: `icon('name')` (a Lucide icon from `static/icons.svg`, in the
   text colour). A new icon: add its Lucide SVG to the sprite as a `<symbol id="name">`.
 - A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.

@@ -93,7 +93,7 @@ Export your YouTube cookies to a `cookies.txt` file and enter its path in **Sett
   (never changed automatically). Every change has history and undo.
 - **Alternative names** (romaji / English / Japanese, old artist names) are collected on the **Names** page.
 - **Playlists without duplicates:** files live once in `/Library`. Each playlist is published as
-  1. an `.m3u8` file (relative paths) in the library,
+  1. an `.m3u` file (relative paths) in the library,
   2. the `Grouping` / `PLAYLISTS` tag inside each file.
 - All online services are rate limited and counted (**Settings → Online services**). Which services, their
   limits and what is sent: [docs/apis.md](docs/apis.md).

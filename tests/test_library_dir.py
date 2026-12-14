@@ -193,7 +193,7 @@ def library(env, session):
     (lib / "Anime").mkdir(parents=True)
     (lib / "Anime" / "a.mp3").write_bytes(b"a" * 1000)
     (lib / "b.mp3").write_bytes(b"b" * 500)
-    (lib / "Mix.m3u8").write_text("#EXTM3U\n", encoding="utf-8")
+    (lib / "Mix.m3u").write_text("#EXTM3U\n", encoding="utf-8")
     (lib / "desktop.ini").write_text("[.ShellClassInfo]\n", encoding="utf-8")
     (lib / ".libsync" / "covers").mkdir(parents=True, exist_ok=True)
     (lib / ".libsync" / "covers" / "1.jpg").write_bytes(b"jpg")
@@ -205,7 +205,7 @@ def test_moving_the_library_copies_everything_then_removes_the_old_copy(library,
     steps = []
     n = library_dir.copy_library(library, new, config.get_data_dir() / "library.db", lambda *a: steps.append(a))
     assert n == 3 and steps
-    assert (new / "Anime" / "a.mp3").read_bytes() == b"a" * 1000 and (new / "Mix.m3u8").exists()
+    assert (new / "Anime" / "a.mp3").read_bytes() == b"a" * 1000 and (new / "Mix.m3u").exists()
     assert (new / ".libsync" / "covers" / "1.jpg").exists() and (new / ".libsync" / "library.db").exists()
     assert (library / "b.mp3").exists()  # the old copy stays until the restart
     assert load_config().library_root == str(new)

@@ -103,7 +103,7 @@ class Config:
     # Per-category file names (empty = use the default above), e.g. Game: "{series|artist} - {title}",
     # Anime: "{main_artist} - {title} ({series} {theme})". Empty brackets/dashes are tidied away.
     filename_templates: dict[str, str] = field(default_factory=lambda: {"Game": "{series|main_artist} - {title}{variant_suffix}"})
-    # Where .m3u8 files go, relative to library_root ("" = library root, most compatible).
+    # Where .m3u files go, relative to library_root ("" = library root, most compatible).
     playlist_dir: str = ""
     # The categories the app knows (the parser and the databases give these three). Not on the Settings page.
     categories: list[str] = field(default_factory=lambda: ["Anime", "Game", "Music"])

@@ -49,7 +49,7 @@
         every computer that opens the library finds it. Your phone doesn't need it.</span></div>
     <label>Playlist subfolder
       <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)">
-      <span class="muted small">Contains the .m3u8 playlist files; point your player's playlist import or folder scan at it.</span></label>
+      <span class="muted small">Contains the .m3u playlist files; point your player's playlist import or folder scan at it.</span></label>
     <label>Audio format
       <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
       <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted, plays everywhere.</span></label>
