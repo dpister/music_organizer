@@ -129,7 +129,7 @@ def test_sorting_playlist_ticks_and_live_search(env, session):
         assert order("/?sort=artist&dir=asc") == ["alpha", "Beta", "Gamma"]   # empty artist last
         assert order("/?sort=artist&dir=desc") == ["Beta", "alpha", "Gamma"]  # ...in both directions
         html = client.get("/?sort=title&dir=asc").text
-        assert 'href="/?sort=title&dir=desc"' in html and "Title <svg class=\"i sortmark\"" in html and "#chevron-up" in html
+        assert 'href="/?sort=title&dir=desc"' in html and "Title</span> <svg class=\"i sortmark\"" in html and "#chevron-up" in html
         assert 'hx-trigger="input changed delay:300ms, search"' in html and 'id="track-rows"' in html
         # row tick boxes
         assert client.post(f"/tracks/{a.id}/playlist/{pl.id}", data={"member": "true"}).status_code == 204
@@ -152,7 +152,7 @@ def test_sort_cycles_back_and_recheck_count_is_live(env, session):
         assert 'href="/?sort=title&dir=asc"' in client.get("/").text
         assert 'href="/?sort=title&dir=desc"' in client.get("/?sort=title&dir=asc").text
         html = client.get("/?sort=title&dir=desc").text
-        assert '<a href="/?">Title' in html  # third click: normal order again
+        assert '<a href="/?"><span class="thlabel">Title' in html  # third click: normal order again
         assert "<button>Search</button>" not in html and "search-icon" in html
         assert "Recheck changed songs (0)" in client.get("/recheck-button").text  # never checked isn't "changed"
         client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})

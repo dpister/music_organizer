@@ -27,7 +27,7 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
 - **Closing the window quits LibSync.** While a job runs it asks: finish in the background (the window goes away,
   an icon by the clock shows LibSync is still working, and it quits when the job is done) or stop the job and quit.
   The icon by the clock appears only while LibSync runs without a window.
-- **Quit / Restart:** the ⏻ menu at the top right. Ctrl+C in the console also quits (once is enough). A running
+- **Quit / Restart:** the two buttons at the top right (they ask first only while a job runs). Ctrl+C in the console also quits (once is enough). A running
   job stops after the song it is on; that song stays as it was.
 - Starting it again while it runs brings its window back.
 - yt-dlp is updated once a day when LibSync starts (YouTube changes often).
@@ -61,7 +61,7 @@ Click **Download it** in the "ffmpeg wasn't found" banner, or in **Settings → 
 yt-dlp's ffmpeg build from GitHub (about 90 MB), checks it and keeps it in `%LOCALAPPDATA%\LibSync\tools`. No
 restart needed. **Download the latest version** there updates it.
 
-Or install it yourself (`winget install Gyan.FFmpeg`, then ⏻ → Restart LibSync), or enter the folder of an
+Or install it yourself (`winget install Gyan.FFmpeg`, then Restart LibSync at the top right), or enter the folder of an
 ffmpeg you already have in **Settings → This computer → ffmpeg folder**. That setting comes first, then PATH,
 then the downloaded copy.
 

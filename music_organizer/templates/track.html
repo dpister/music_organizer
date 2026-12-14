@@ -30,10 +30,11 @@
         <label for="f-{{ field }}">{{ label }}
           {% if t.is_locked(field) %}<span class="lock" title="Locked: taken as true">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %}<span class="lock" title="Your hint">{{ icon('lightbulb') }}</span>{% endif %}</label>
         <span class="row nowrap">
-          {% if field == 'variant' %}
-          <select id="f-{{ field }}" name="value" data-orig="{{ t.variant }}">{% for v in VARIANTS %}<option value="{{ v }}" {% if v == t.variant %}selected{% endif %}>{{ VARIANT_LABELS[v] }}</option>{% endfor %}</select>
+          {% if field == 'variant' %}{# a dropdown you can type in (class combo): the variant's name is saved #}
+          {% set v = VARIANT_LABELS.get(t.variant, t.variant) %}
+          <input id="f-{{ field }}" name="value" value="{{ v }}" data-orig="{{ v }}" list="variants" class="combo" autocomplete="off">
           {% else %}
-          <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats"{% endif %} autocomplete="off">
+          <input id="f-{{ field }}" name="value" value="{{ t[field] }}" data-orig="{{ t[field] }}" {% if field == 'category' %}list="cats" class="combo"{% endif %} autocomplete="off">
           {% endif %}
           {% include "_mark_buttons.html" %}
           <button type="button" title="Cancel: undo your typing" onclick="const i=this.form.elements.value; i.value=i.dataset.orig">{{ icon('x') }}</button>
@@ -41,6 +42,7 @@
       </form>
       {% endfor %}
       <datalist id="cats">{% for c in cfg.categories %}<option value="{{ c }}">{% endfor %}</datalist>
+      <datalist id="variants">{% for v in VARIANTS %}<option value="{{ VARIANT_LABELS[v] }}">{% endfor %}</datalist>
     </div>
 
     <div class="row actions">

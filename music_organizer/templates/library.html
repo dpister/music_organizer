@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block main_class %} class="wide"{% endblock %}
 {% block content %}
 {# Programs LibSync needs and doesn't find (services/tools.py): ffmpeg always, fpcalc until you hide it #}
 {% set show_fpcalc = not tools.fpcalc.found and not cfg.fpcalc_banner_hidden %}
@@ -23,11 +24,11 @@
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}
-{% macro th(key, label) -%}
+{% macro th(key, label, col, tip='') -%}
 {# 1st click: ascending, 2nd: descending, 3rd: back to the normal order #}
 {% set next = link(sort_='', dir_='') if sort == key and dir == 'desc'
               else link(sort_=key, dir_='desc' if sort == key else 'asc') %}
-<th class="sortable {% if sort == key %}sorted{% endif %}"><a href="{{ next }}">{{ label }}{% if sort == key %} {{ icon('chevron-up' if dir == 'asc' else 'chevron-down', 'sortmark') }}{% endif %}</a></th>
+<th class="sortable {{ col }} {% if sort == key %}sorted{% endif %}" title="{{ tip or label }}"><a href="{{ next }}"><span class="thlabel">{{ label }}</span>{% if sort == key %} {{ icon('chevron-up' if dir == 'asc' else 'chevron-down', 'sortmark') }}{% endif %}</a></th>
 {%- endmacro %}
 
 <div class="tabs">
@@ -46,11 +47,30 @@
 </div>
 
 {% if playlists %}
-<div class="chips filterchips">
+{# One row of chips; when they don't fit in it, a dropdown instead (script below) #}
+<div class="filterchips plfilter">
   <span class="muted small">Playlist:</span>
-  <a class="chip {% if not playlist %}on{% endif %}" href="{{ link(playlist_=None) }}">All</a>
-  {% for p in playlists %}<a class="chip {% if playlist == p.id %}on{% endif %}" href="{{ link(playlist_=p.id) }}">{{ p.name }}</a>{% endfor %}
+  <div class="chips plchips">
+    <a class="chip {% if not playlist %}on{% endif %}" href="{{ link(playlist_=None) }}">All</a>
+    {% for p in playlists %}<a class="chip {% if playlist == p.id %}on{% endif %}" href="{{ link(playlist_=p.id) }}">{{ p.name }}</a>{% endfor %}
+  </div>
+  <select class="plselect" aria-label="Playlist" onchange="location.href = this.value" hidden>
+    <option value="{{ link(playlist_=None) }}">All</option>
+    {% for p in playlists %}<option value="{{ link(playlist_=p.id) }}"{% if playlist == p.id %} selected{% endif %}>{{ p.name }}</option>{% endfor %}
+  </select>
 </div>
+<script>
+  (() => {
+    const chips = document.querySelector('.plchips'), select = document.querySelector('.plselect');
+    const fit = () => {
+      chips.hidden = false; select.hidden = true;
+      const narrow = chips.scrollWidth > chips.clientWidth;
+      chips.hidden = narrow; select.hidden = !narrow;
+    };
+    fit();
+    new ResizeObserver(fit).observe(chips.parentElement);
+  })();
+</script>
 {% endif %}
 
 <p class="help">
@@ -61,12 +81,15 @@
   Alternative spellings or names of an artist or anime can be configured on the <a href="/names">Names</a> page.
 </p>
 
+<div id="selbar-top"></div>{# where the bar is when the page is at the top: scrolled past it, the bar sticks #}
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">
   <input type="hidden" name="back" value="{{ back }}">
   <div class="selhead">
     <strong id="selinfo">Select songs to use these buttons</strong>
     <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
     {% include "_recheck_button.html" %}
+    <button type="button" class="ghost" id="seltoggle" data-hide="{{ N.actions_hide }}" data-show="{{ N.actions_show }}"
+            ><span class="when-open">{{ I.actions_hide }}</span><span class="when-folded">{{ I.actions_show }}</span></button>
   </div>
   <div class="boxes">
     <fieldset class="box" disabled>
@@ -122,11 +145,11 @@
     <fieldset class="box" disabled>
       <legend>Edit data</legend>
       <div class="bulkgrid">
-        {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game'), ('theme', 'Info'),
+        {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Origin'), ('theme', 'Info'),
                             ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
         <div class="bulkline">
           <label for="bulk-{{ f }}">{{ label }}</label>
-          <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off"
+          <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off" {% if f in ('category', 'variant') %}class="combo"{% endif %}
                  placeholder="pick a label or type…" data-apply="set:{{ f }}">
           <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
           <span class="row nowrap markbtns">
@@ -146,18 +169,21 @@
 <table class="tracks library">
   {# fixed columns (static/style.css): the table always fits the page, long names wrap #}
   <colgroup>
+    {# a column's class is on its col, th and td: style.css hides some in a narrow table (c-more instead of
+       c-info, c-category and c-variant; no c-file) #}
     <col class="c-sel"><col class="c-cover"><col class="c-title"><col class="c-artist"><col class="c-series"><col class="c-info">
-    <col class="c-category"><col class="c-variant"><col class="c-state"><col class="c-file"><col class="c-pls"><col class="c-details">
+    <col class="c-category"><col class="c-variant"><col class="c-more"><col class="c-state"><col class="c-file"><col class="c-pls"><col class="c-details">
   </colgroup>
   <thead><tr>
     <th><input type="checkbox" id="selall" title="Select all"></th>
-    <th></th>{{ th('title', 'Title') }}{{ th('artist', 'Artist') }}{{ th('series', 'Series / Game') }}
-    {{ th('theme', 'Info') }}{{ th('category', 'Category') }}{{ th('variant', 'Variant') }}
-    <th title="Video, Database, Data, Cover and File: click one for its actions">State</th>{{ th('file', 'File name') }}{{ th('playlists', 'Playlists') }}<th></th>
+    <th></th>{{ th('title', 'Title', 'c-title') }}{{ th('artist', 'Artist', 'c-artist') }}{{ th('series', 'Origin', 'c-series', 'Origin: the series, game or album') }}
+    {{ th('theme', 'Info', 'c-info') }}{{ th('category', 'Category', 'c-category') }}{{ th('variant', 'Variant', 'c-variant') }}
+    <th class="c-more" title="More info: Info, Category and Variant">More info</th>
+    <th class="c-state" title="State: Video, Database, Data, Cover and File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
   </tr></thead>
   <tbody id="track-rows">
     {% for r in rows %}{% include "_track_row.html" %}{% endfor %}
-    {% if not rows %}<tr><td colspan="12" class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here.{% endif %}</td></tr>{% endif %}
+    {% if not rows %}<tr><td colspan="13" class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here.{% endif %}</td></tr>{% endif %}
   </tbody>
 </table>
 </div>
@@ -183,6 +209,70 @@
     if (e.key === 'Enter') { e.preventDefault(); bar.querySelector(`button[value="${box.dataset.apply}"]`).click(); }
   }));
   updateBar();
+  // The bar folds up to its first line: by hand (remembered), and by itself in a window less tall than 900px while
+  // you are scrolled down (it opens again at the top). Folding by itself, the first part of your scrolling went into
+  // hiding the buttons: just past the top, the table's headers show right under the bar; further down, the rows you
+  // look at stay in place. Folding by hand keeps the rows you look at in place too.
+  (() => {
+    const mark = document.getElementById('selbar-top'), toggle = document.getElementById('seltoggle');
+    const unanchored = change => {  // no scroll anchoring for this change (overflow-anchor), then back
+      const roots = [document.documentElement, document.body];
+      roots.forEach(r => r.style.overflowAnchor = 'none');
+      change();
+      requestAnimationFrame(() => requestAnimationFrame(() => roots.forEach(r => r.style.overflowAnchor = '')));
+    };
+    let byHand = localStorage.getItem('actionsHidden') === '1';  // folded by hand
+    let opened = false;  // opened by hand while scrolled down: stays open until you are back at the top
+    const stuck = () => mark.getBoundingClientRect().top < parseFloat(getComputedStyle(bar).top);
+    function apply(fromScroll = false) {
+      const scrolled = stuck();
+      if (!scrolled) opened = false;
+      const auto = !byHand && !opened && scrolled && innerHeight < 900;
+      const fold = byHand || auto, folded = bar.classList.contains('folded');
+      if (fold !== folded) {
+        const change = () => bar.classList.toggle('folded', fold);
+        if (!fromScroll) change();
+        else if (!fold) unanchored(change);
+        else {
+          // scrolled S + d: d px past the point where the bar sticks (S), the bar shrinks by `fell`
+          const y = scrollY, tall = bar.offsetHeight;
+          const sticks = y + mark.getBoundingClientRect().top - parseFloat(getComputedStyle(bar).top);
+          unanchored(change);
+          hold = Math.max(sticks + 1, y - (tall - bar.offsetHeight));  // +1: it still sticks
+          scrollTo(scrollX, hold);
+          holdOn();
+        }
+      }
+      toggle.dataset.tip = fold ? toggle.dataset.show : toggle.dataset.hide;
+      toggle.setAttribute('aria-label', toggle.dataset.tip);
+    }
+    toggle.addEventListener('click', () => {
+      if (bar.classList.contains('folded')) { byHand = false; opened = stuck(); }
+      else byHand = true;
+      if (byHand) localStorage.setItem('actionsHidden', '1'); else localStorage.removeItem('actionsHidden');
+      apply();
+    });
+    // After the bar folds, the rest of that scroll (a wheel turn, a smooth scroll) stops there: the header
+    // row is just above the first song. The next scroll goes on.
+    let hold = null, holdEnd = 0;
+    const holdOn = () => { clearTimeout(holdEnd); holdEnd = setTimeout(() => hold = null, 250); };
+    let queued = false;
+    const later = () => {
+      if (hold !== null) {
+        if (scrollY > hold + 1) { scrollTo(scrollX, hold); holdOn(); return; }  // scrollY is rounded
+        if (scrollY < hold - 1) hold = null;
+      }
+      if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; apply(true); }); }
+    };
+    addEventListener('scroll', later, {passive: true});
+    addEventListener('resize', later);
+    apply(true);
+    // The table's header row sticks 10px under the bar, whatever its height (folded or not)
+    const headTop = () => document.documentElement.style.setProperty('--thead-top',
+      parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + 10 + 'px');
+    new ResizeObserver(headTop).observe(bar);
+    headTop();
+  })();
   // "Add own DB Entry": one song, one link
   document.getElementById('ownentry').addEventListener('click', e => {
     const n = sels().filter(c => c.checked).length;

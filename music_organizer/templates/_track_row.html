@@ -4,24 +4,36 @@
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"
              data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
-  {% for field in ['title', 'artist', 'series', 'theme', 'category'] %}
-  <td class="editable" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
-    {{ t[field] or '—' }}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}
+  {% macro mark(field) %}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}{% endmacro %}
+  {# the value of Info, Category, Variant as the cells and the More info column show it #}
+  {% macro shown(field) -%}
+    {#- Category and Variant: the same pill; the usual value (Music, Original) in plain text #}
+    {%- if field == 'category' %}{% if t.category %}<span class="tagpill{% if t.category == 'Music' %} plain{% endif %}">{{ t.category }}</span>{% else %}—{% endif %}
+    {%- elif field == 'variant' %}<span class="tagpill{% if t.variant == 'original' %} plain{% endif %}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>
+    {%- else %}{{ t[field] or '—' }}{% endif %}{{ mark(field) }}
+  {%- endmacro %}
+  {% for field, col in [('title', 'c-title'), ('artist', 'c-artist'), ('series', 'c-series'), ('theme', 'c-info'), ('category', 'c-category'), ('variant', 'c-variant')] %}
+  <td class="editable {{ col }}" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
+    {% if field in ('theme', 'category', 'variant') %}{{ shown(field) }}{% else %}{{ t[field] or '—' }}{{ mark(field) }}{% endif %}
     {% if field == 'title' and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
   </td>
   {% endfor %}
-  <td class="editable" hx-get="/tracks/{{ t.id }}/edit/variant" hx-swap="outerHTML" title="Click to edit">
-    <span class="variant v-{{ t.variant }}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>{% if t.is_locked('variant') %} <span class="lock">{{ icon('lock') }}</span>{% elif t.is_hinted('variant') %} <span class="lock">{{ icon('lightbulb') }}</span>{% endif %}
+  {# a narrow table: Info, Category and Variant on top of each other, each one edited on its own #}
+  <td class="c-more">
+    {% for field, label in [('theme', 'Info'), ('category', 'Category'), ('variant', 'Variant')] %}
+    <div class="moreitem" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-target="closest td" hx-swap="outerHTML" title="{{ label }}: click to edit">{{ shown(field) }}</div>
+    {% endfor %}
   </td>
-  <td class="pipeline">
+  <td class="pipeline c-state">
     {% include "_pipeline.html" %}
   </td>
-  <td class="fname {% if not r.has_file %}planned{% endif %}" title="{{ r.file.path if r.has_file else 'Not downloaded yet; this is the name it will get' }}">{{ r.filename }}</td>
-  <td class="pls">
-    {{ r.playlists|join(', ') }}
+  <td class="fname c-file {% if not r.has_file %}planned{% endif %}" title="{{ r.file.path if r.has_file else 'Not downloaded yet; this is the name it will get' }}">{{ r.filename }}</td>
+  <td class="pls c-pls">
+    {# a narrow table (style.css): no names, the button says how many playlists and opens the list #}
+    <span class="plnames">{{ r.playlists|join(', ') }}</span>
     {% if playlists %}
     <details class="menu plmenu" data-row="{{ t.id }}">
-      <summary class="plus" title="Add to / remove from playlists">+</summary>
+      <summary class="plus" title="{{ r.playlists|join(', ') ~ ' · ' if r.playlists }}Add to / remove from playlists"><span class="wide-only">{{ icon('plus') }}</span><span class="narrow-only">{{ r.playlists|length }} {{ icon('chevron-down', 'caret') }}</span></summary>
       <div class="menu-list">
         {% for p in playlists %}
         <label class="menu-check"><input type="checkbox" name="member" value="true" {% if p.name in r.playlists %}checked{% endif %}
@@ -31,5 +43,5 @@
     </details>
     {% endif %}
   </td>
-  <td><a href="/tracks/{{ t.id }}">Details</a></td>
+  <td class="detailscell c-details"><a href="/tracks/{{ t.id }}" title="Details" aria-label="Details"><span class="wide-only">Details</span><span class="narrow-only">{{ icon('arrow-right') }}</span></a></td>
 </tr>

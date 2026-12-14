@@ -7,6 +7,11 @@
   <link rel="icon" href="/static/libsync.ico">
   <link rel="stylesheet" href="/static/style.css?v={{ asset_version }}">
   <script src="/static/htmx.min.js"></script>
+  <script>  // before the page is drawn, without a flash: the jobs panel as you left it ('1' hidden, '0' shown);
+            // never chosen: hidden in a window narrower than 1440px
+    const jobsHidden = () => { const p = localStorage.getItem('jobsHidden'); return p ? p === '1' : innerWidth < 1440; };
+    document.documentElement.classList.toggle('jobs-off', jobsHidden());
+  </script>
   <script>
     // One confirmation window for everything that deletes or resets. On the form, or on one of its buttons:
     //   data-confirm="Title?" data-confirm-text="…" data-confirm-note="…" data-confirm-ok="Delete playlist"
@@ -62,29 +67,51 @@
       <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>
       {% endfor %}
     </nav>
-    {% set job = running_job() %}
-    {% set job_note = ('"' ~ job ~ '" is still running: it stops after the song it is on, and that song stays as it was.') if job else '' %}
-    <details class="appmenu">
-      <summary title="Restart or quit LibSync">{{ icon('power') }}</summary>
-      <div class="menu-list">
-        {% if can_restart() %}
-        <form method="post" action="/app/restart">
-          <button data-confirm="Restart LibSync?" data-confirm-text="{{ job_note }}" data-confirm-ok="Restart">{{ L.app_restart }}</button>
-        </form>
-        {% endif %}
-        <form method="post" action="/app/quit">
-          <button data-confirm="Quit LibSync?" data-confirm-text="{{ job_note }}" data-confirm-ok="Quit">{{ L.app_quit }}</button>
-        </form>
-      </div>
-    </details>
-    <script>  // the power menu closes when you click anywhere else
-      document.addEventListener('click', e => {
-        const m = document.querySelector('details.appmenu[open]');
-        if (m && !m.contains(e.target)) m.open = false;
-      });
+    {# Restart / Quit: icons, the name shows on hover. They ask first only while a job runs (the jobs panel says
+       which: .running-job in _jobs.html); otherwise they act at once. #}
+    <div class="appbtns">
+      {# The jobs panel folds away (remembered on this computer); the red dot: it is folded away and a job runs #}
+      <button type="button" id="jobstoggle" data-hide="{{ N.jobs_hide }}" data-show="{{ N.jobs_show }}"
+              ><span class="when-jobs-on">{{ I.jobs_hide }}</span><span class="when-jobs-off">{{ I.jobs_show }}</span><span class="jobdot" hidden></span></button>
+      {% if can_restart() %}
+      <form method="post" action="/app/restart">
+        <button class="iconbtn" data-tip="{{ N.app_restart }}" aria-label="{{ N.app_restart }}" data-ask="Restart LibSync?" data-ask-ok="Restart">{{ I.app_restart }}</button>
+      </form>
+      {% endif %}
+      <form method="post" action="/app/quit">
+        <button class="iconbtn" data-tip="{{ N.app_quit }}" aria-label="{{ N.app_quit }}" data-ask="Quit LibSync?" data-ask-ok="Quit">{{ I.app_quit }}</button>
+      </form>
+    </div>
+    <script>
+      (() => {
+        const root = document.documentElement, toggle = document.getElementById('jobstoggle');
+        const label = () => {
+          toggle.dataset.tip = root.classList.contains('jobs-off') ? toggle.dataset.show : toggle.dataset.hide;
+          toggle.setAttribute('aria-label', toggle.dataset.tip);
+        };
+        toggle.addEventListener('click', () => {
+          localStorage.setItem('jobsHidden', root.classList.toggle('jobs-off') ? '1' : '0');
+          label();
+        });
+        addEventListener('resize', () => { root.classList.toggle('jobs-off', jobsHidden()); label(); });
+        label();
+        document.body.addEventListener('htmx:afterSwap', e => {
+          if (e.target.classList && e.target.classList.contains('jobs'))
+            toggle.querySelector('.jobdot').hidden = !e.target.querySelector('.running-job');
+        });
+      })();
+      document.querySelectorAll('.appbtns form button').forEach(b => b.addEventListener('click', () => {
+        const job = document.querySelector('.jobs .running-job');
+        if (job) {
+          Object.assign(b.dataset, {confirm: b.dataset.ask, confirmOk: b.dataset.askOk,
+            confirmText: `"${job.dataset.label}" is still running: it stops after the song it is on, and that song stays as it was.`});
+        } else {
+          delete b.dataset.confirm;
+        }
+      }));
     </script>
   </header>
-  <main>
+  <main{% block main_class %}{% endblock %}>
     {% if db_conflict %}{# Syncthing kept two versions of library.db (app.db_conflict, library_dir.db_conflicts) #}
     <div class="banner warn dbconflict">
       <strong>{{ icon('triangle-alert') }} There are two versions of this library's database.</strong>
@@ -167,6 +194,8 @@
     // Suggestions under a text field with a <datalist> (`list="…"`), drawn by the page itself: the browser's own popup
     // swallowed the next click, so the hint / lock buttons next to a field didn't work while it was open.
     // Shown while you type (and on click, or on focus of an empty field); ↑ ↓ choose, Enter takes, Escape closes.
+    // A field with fixed options (class combo: Category, Variant) is a dropdown: a click or focus shows every option,
+    // typing filters them; a second click on it closes the list.
     (() => {
       let box = null, field = null, active = -1;
       const close = () => { if (box) box.remove(); box = null; field = null; active = -1; };
@@ -182,16 +211,16 @@
         input.dispatchEvent(new Event('change', {bubbles: true}));
         close();
       };
-      const open = input => {
+      const open = (input, all = false) => {
         const list = document.getElementById(input.dataset.list);
-        const q = input.value.trim().toLowerCase();
+        const q = all ? '' : input.value.trim().toLowerCase();
         const values = list ? [...list.options].map(o => o.value).filter(v => !q || v.toLowerCase().includes(q)) : [];
-        if (!values.length || (values.length === 1 && values[0] === input.value)) { close(); return; }
+        if (!values.length || (!all && values.length === 1 && values[0] === input.value)) { close(); return; }
         if (!box) { box = document.createElement('div'); box.className = 'suggest'; document.body.append(box); }
         field = input; active = -1;
         box.replaceChildren(...values.slice(0, 100).map(v => {
           const opt = document.createElement('div');
-          opt.className = 'opt'; opt.textContent = v;
+          opt.className = 'opt' + (all && v === input.value ? ' current' : ''); opt.textContent = v;
           // mousedown, not click: the field keeps its focus, and nothing else on the page sees the click
           opt.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); take(input, v); });
           return opt;
@@ -202,11 +231,20 @@
       const adopt = root => (root.querySelectorAll ? root : document).querySelectorAll('input[list]').forEach(input => {
         input.dataset.list = input.getAttribute('list');
         input.removeAttribute('list');  // no browser popup
+        // a cell editor's field has the focus before it is adopted here: a dropdown shows its options now
+        if (input === document.activeElement && input.classList.contains('combo')) open(input, true);
       });
       const ours = el => el && el.dataset && el.dataset.list;
-      document.addEventListener('focusin', e => { if (ours(e.target) && !e.target.value) open(e.target); });
+      const combo = el => el.classList.contains('combo');
+      document.addEventListener('focusin', e => { if (ours(e.target) && (combo(e.target) || !e.target.value)) open(e.target, combo(e.target)); });
       document.addEventListener('input', e => { if (ours(e.target) && e.isTrusted) open(e.target); });
-      document.addEventListener('click', e => { if (ours(e.target) && !box) open(e.target); });
+      document.addEventListener('click', e => {
+        if (!ours(e.target)) return;
+        if (!box) open(e.target, combo(e.target));
+        else if (combo(e.target) && field === e.target && e.detail === 1 && e.target.dataset.opened !== 'now') close();
+        delete e.target.dataset.opened;
+      });
+      document.addEventListener('mousedown', e => { if (ours(e.target) && document.activeElement !== e.target) e.target.dataset.opened = 'now'; });
       document.addEventListener('focusout', e => { if (e.target === field) close(); });
       document.addEventListener('keydown', e => {  // capture: before the field's own Enter / Escape handling
         if (!box || e.target !== field) return;

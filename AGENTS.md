@@ -29,7 +29,7 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 `python -m music_organizer` is the launcher (`launcher.py`; window and tray in `desktop.py`): it updates yt-dlp
 once a day, starts the server (`server.py`) as a child process, shows the app in its own window (pywebview +
 WebView2; `open_in = "tab"` or no WebView2: a browser tab) and starts the server again when it exits with
-`EXIT_RESTART` (⏻ menu → Restart). The tray icon shows only while there is no window. Pinning the window pins LibSync, not pythonw.exe (`desktop.set_relaunch`: `pythonw.exe "<repo>\LibSync.pyw"`, at most 255 characters). A second start brings the
+`EXIT_RESTART` (Restart button, top right). The tray icon shows only while there is no window. Pinning the window pins LibSync, not pythonw.exe (`desktop.set_relaunch`: `pythonw.exe "<repo>\LibSync.pyw"`, at most 255 characters). A second start brings the
 first one's window back. Closing the window quits (during a job: finish in the background, or stop). Quit / Ctrl+C: `jobs.request_stop()`, then `server._finish()` (jobs stopped,
 usage saved, WAL written back). Logs: `%LOCALAPPDATA%\LibSync\logs` (`logs.py`, `config.local_dir()`).
 `setup.bat` (venv, packages, shortcuts) and `uninstall.bat` call `install.py` (shortcuts via WScript.Shell, listed
@@ -51,7 +51,7 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   `fetch_entry`) judges one given entry with the same checks (`check_track(own=...)`).
 - The **State** of a song has five parts (Video, Database, Data, Cover, File). Actions on one part change others:
   every action and its side effects are in [docs/song-states.md](docs/song-states.md). Button names live in
-  `app.ACTIONS`: one name and one icon per action, everywhere (`L.<action>` renders both, `N.<action>` the name). A search of one song is always `app.run_check`.
+  `app.ACTIONS`: one name and one icon per action, everywhere (`L.<action>` renders both, `N.<action>` the name, `I.<action>` the icon alone). A search of one song is always `app.run_check`.
   Names and cover are either automatic or yours: "Fill in Data automatically" (`app.fill_data`) / "Automatic Cover"
   (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
   is unreachable.

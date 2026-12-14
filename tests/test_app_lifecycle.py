@@ -55,26 +55,26 @@ def test_restart_only_under_the_launcher(client, exits, monkeypatch):
     monkeypatch.delenv(server.LAUNCHER_ENV, raising=False)
     assert client.post("/app/restart").status_code == 400
     assert exits == []
-    assert "</svg> Restart LibSync" not in client.get("/").text and "</svg> Quit LibSync" in client.get("/").text
+    assert 'data-tip="Restart LibSync"' not in client.get("/").text and 'data-tip="Quit LibSync"' in client.get("/").text
 
     monkeypatch.setenv(server.LAUNCHER_ENV, "1")
-    assert "</svg> Restart LibSync" in client.get("/").text
+    assert 'data-tip="Restart LibSync"' in client.get("/").text
     html = client.post("/app/restart", headers={"referer": "http://127.0.0.1:8765/names?kind=series&q=a"}).text
     assert "Restarting LibSync…" in html and '"/names?kind=series\\u0026q=a"' in html
     assert exits == [EXIT_RESTART]
 
 
 def test_quit_says_which_job_it_stops(client):
+    """The jobs panel names the running job: Quit / Restart ask first only then (script in base.html)."""
     started, gate = threading.Event(), threading.Event()
     jobs.submit("check", "Check 40 songs", lambda ctx: (started.set(), gate.wait(5)))
     assert started.wait(5)
     try:
-        html = client.get("/").text
-        assert "&#34;Check 40 songs&#34; is still running" in html
+        assert 'class="running-job" data-label="Check 40 songs"' in client.get("/jobs").text
     finally:
         gate.set()
         jobs.wait_idle(5)
-    assert "is still running" not in client.get("/").text
+    assert "running-job" not in client.get("/jobs").text
 
 
 def test_request_exit_outside_a_server_does_nothing():

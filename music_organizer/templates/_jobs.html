@@ -1,3 +1,4 @@
+{% set running = running_job() %}{% if running %}<span hidden class="running-job" data-label="{{ running }}"></span>{% endif %}{# Quit / Restart ask first (base.html) #}
 {% for j in jobs[:6] %}
 <div class="job {{ j.status }}">
   <div class="jobhead"><strong>{{ j.label }}</strong>

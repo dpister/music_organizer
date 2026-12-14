@@ -99,8 +99,12 @@ Built as planned, with these differences:
   jobs panel).
 
 ### Navbar
-- Top right: a ⏻ menu with **Restart** and **Quit** (`ACTION_LABELS["app_restart"]`, `["app_quit"]`). Both ask
-  through `data-confirm`. If a job is running the question says so: "Stop *Checking 40 songs* and quit?".
+- Top right: two icon buttons, **Restart** and **Quit** (`I.app_restart`, `I.app_quit`; the name shows on hover).
+  They act at once, unless a job is running (the jobs panel marks it: `.running-job`): then they ask through
+  `data-confirm` and the question names the job.
+- Left of them: show / hide the jobs panel (`I.jobs_hide`, `I.jobs_show`; your choice is remembered in the
+  browser's `localStorage`, `html.jobs-off`; never chosen: hidden in a window narrower than 1440px). Hidden, the
+  page takes its room, and a red dot on the button says a job is running.
 - `POST /app/quit`: answers with a "LibSync is closed" page, then stops (step 1 shutdown) with exit code 0. The
   launcher then closes the app window (step 4), so in the normal case you don't even see that page.
 - `POST /app/restart`: answers with a "Restarting…" page that polls `GET /app/health` and goes back to the page

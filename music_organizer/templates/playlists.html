@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% block main_class %} class="wide"{% endblock %}
 {% block content %}
 <div class="pagehead">
   <h2>Playlists</h2>
@@ -18,7 +19,7 @@
     </div>
     <div class="plcard-actions">
       <label class="inline" title="Set on every song of the playlist whose category is only a guess. Categories you chose, or that were clearly detected, stay. Saved as you type.">Default category
-        <input name="category" value="{{ p.default_category }}" list="pl-cats" placeholder="e.g. Music" size="12"
+        <input name="category" value="{{ p.default_category }}" list="pl-cats" class="combo" placeholder="e.g. Music" size="12"
                hx-post="/playlists/{{ p.id }}/category" hx-trigger="input changed delay:600ms"
                hx-target="next .saved" hx-swap="innerHTML"></label>
       <span class="saved"></span>

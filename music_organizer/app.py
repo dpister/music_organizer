@@ -107,7 +107,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 # One name (and emoji) per action, used by the state menus of a row, the Actions box and the song page alike.
 # What each action does to the other states of a song: docs/song-states.md.
 # One name and one icon per action, everywhere (buttons, menus, help texts): L.<action> is the button content
-# (icon + name), N.<action> the plain name for titles and confirmations. Icons: static/icons.svg (Lucide).
+# (icon + name), N.<action> the plain name for titles and confirmations, I.<action> the icon alone (its name on hover). Icons: static/icons.svg (Lucide).
 ACTIONS = {
     "db_accept": ("check", "Use found DB Entry"),
     "db_search": ("search", "Search Databases"),
@@ -129,6 +129,10 @@ ACTIONS = {
     "job_stop": ("square", "Stop"),
     "app_restart": ("rotate-cw", "Restart LibSync"),
     "app_quit": ("power", "Quit LibSync"),
+    "jobs_hide": ("panel-right-close", "Hide the jobs panel"),
+    "jobs_show": ("panel-right-open", "Show the jobs panel"),
+    "actions_hide": ("chevron-up", "Hide the buttons"),
+    "actions_show": ("chevron-down", "Show the buttons"),
     "library_open": ("folder-open", "Open another library"),
     "library_move": ("folder-input", "Move library here"),
     "shortcut_here": ("link", "Make a shortcut here"),
@@ -151,11 +155,12 @@ def icon(name: str, cls: str = "") -> Markup:
 
 ACTION_NAMES = {key: name for key, (_icon, name) in ACTIONS.items()}
 ACTION_LABELS = {key: icon(ic) + Markup(" ") + name for key, (ic, name) in ACTIONS.items()}
+ACTION_ICONS = {key: icon(ic) for key, (ic, _name) in ACTIONS.items()}  # an icon-only button (its name on hover)
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure\" until you use it.")
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
-                             L=ACTION_LABELS, N=ACTION_NAMES, icon=icon, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
+                             L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
