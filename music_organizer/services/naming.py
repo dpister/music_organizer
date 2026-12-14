@@ -25,7 +25,7 @@ from music_organizer.metadata import voices
 from music_organizer.metadata.title_parser import ParseRules, parse_title
 from music_organizer.services import aliases
 from music_organizer.services.edits import set_field
-from music_organizer.services.library import preferred_source
+from music_organizer.services.library import names_source
 
 NAME_FIELDS = ("title", "artist", "series", "theme", "category", "variant")
 
@@ -47,7 +47,7 @@ def rules_from(cfg: Config) -> ParseRules:
 
 
 def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None = None,
-           default_category: str = "") -> Detection:
+           default_category: str = "", description: str = "") -> Detection:
     p = parse_title(raw_title, uploader, rules_from(cfg))
     # Series names are always clean ('OVERLORD III ED/' -> 'Overlord'); the season goes into Info ('Season 3 ED').
     base, video_season = season_of(clean_series_name(p.series))
@@ -120,9 +120,11 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
     d.values["artist"], d.values["title"] = finalize(d.values["artist"], d.values["title"], d.values["variant"])
     credit = voices.credit(split_artists(d.values["artist"]))  # '重音テトSV' -> 'Kasane Teto'
     if credit and all(voices.is_voice(a) for a in credit) and uploader:
-        from music_organizer.services.matching import _LABELS  # noqa: PLC0415
-        producer = re.sub(r"\s*-\s*topic$", "", uploader, flags=re.I).strip()
-        if producer and not _LABELS.search(producer) and not voices.is_voice(producer):
+        # only a voice credited: the channel is the producer if the video names it as its own (not a re-upload);
+        # the database check asks VocaDB (matching.voice_producers)
+        from music_organizer.services.matching import channel_as_producer  # noqa: PLC0415
+        producer = channel_as_producer(uploader, raw_title, description)
+        if producer:
             credit = voices.credit([producer, *credit])
     d.values["artist"] = join_artists(credit)
     return d
@@ -186,13 +188,13 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     """Re-run the parser (and anime lookups) on the original YouTube title, so songs always reflect the current
     parser rules. Only refreshes fields the parser itself produced (see parser_owned_fields); locked fields and
     empty results never change anything. Returns the changed field names."""
-    src = preferred_source(session, track)
+    src = names_source(session, track)  # the song's own video
     if src is None or not src.title:
         return []
     owned = parser_owned_fields(session, track.id)
     if not owned:
         return []
-    d = detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id))
+    d = detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id), src.description or "")
     changed = [f for f in NAME_FIELDS
                if f in owned and d.values.get(f) and set_field(session, track, f, d.values[f], origin="re-detect")]
     if "category" in owned and not track.is_locked("category"):
@@ -208,10 +210,11 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
 
 def video_detection(session: Session, track: Track, cfg: Config) -> Detection | None:
     """What an import of this song's video would give today (None without a video title)."""
-    src = preferred_source(session, track)
+    src = names_source(session, track)  # the song's own video
     if src is None or not src.title:
         return None
-    return detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id))
+    return detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id),
+                  src.description or "")
 
 
 def free_fields(track: Track) -> list[str]:

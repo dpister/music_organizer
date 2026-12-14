@@ -1,10 +1,12 @@
 """Shared yt-dlp helpers."""
 from __future__ import annotations
 
+import re
+import shutil
 from typing import Any
 
-from music_organizer.config import Config
-from music_organizer.services.tools import ffmpeg_dir
+from music_organizer.config import Config, local_dir
+from music_organizer.services.tools import deno_path, ffmpeg_dir
 
 DEAD_TITLES = {"[deleted video]", "[private video]", "[unavailable video]"}
 
@@ -16,7 +18,23 @@ class _QuietLogger:
     def error(self, msg): pass
 
 
-def base_opts(cfg: Config, **extra: Any) -> dict[str, Any]:
+def cookies_copy(path: str) -> str:
+    """yt-dlp writes the cookies back into the file it was given when it is done, and drops the ones YouTube
+    expired: one failed sign-in would empty your file (and a synced copy on every computer). So it gets a copy in
+    this computer's folder, made fresh from yours each time; yours is only read. "" if yours can't be read."""
+    target = local_dir() / "cookies-in-use.txt"
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, target)
+    except OSError:
+        return ""
+    return str(target)
+
+
+def base_opts(cfg: Config, cookies: bool = False, **extra: Any) -> dict[str, Any]:
+    """yt-dlp's options. cookies: signed in with the YouTube cookies from Settings. Only for what needs it (an 18+
+    video, a private playlist): fewer requests carry the account, and signed-in requests need Deno for YouTube's
+    challenges (without it YouTube offers no audio at all)."""
     opts: dict[str, Any] = {
         "quiet": True,
         "no_warnings": True,
@@ -25,10 +43,15 @@ def base_opts(cfg: Config, **extra: Any) -> dict[str, Any]:
         "socket_timeout": 30,
         "retries": 3,
     }
-    if cfg.cookies_file.strip():
-        opts["cookiefile"] = cfg.cookies_file.strip()
-    elif cfg.cookies_from_browser.strip():
+    if cookies and cfg.cookies_file.strip():
+        copy = cookies_copy(cfg.cookies_file.strip())
+        if copy:
+            opts["cookiefile"] = copy
+    elif cookies and cfg.cookies_from_browser.strip():
         opts["cookiesfrombrowser"] = (cfg.cookies_from_browser.strip(),)
+    deno = deno_path()
+    if deno:  # YouTube's JavaScript challenges (with yt-dlp-ejs): on PATH or downloaded in Settings
+        opts["js_runtimes"] = {"deno": {"path": deno}}
     ffmpeg = ffmpeg_dir(cfg)
     if ffmpeg:  # set in Settings, or the downloaded copy ("": on PATH, yt-dlp finds it itself)
         opts["ffmpeg_location"] = ffmpeg
@@ -38,6 +61,49 @@ def base_opts(cfg: Config, **extra: Any) -> dict[str, Any]:
 
 def ffmpeg_available(cfg: Config) -> bool:
     return ffmpeg_dir(cfg) is not None
+
+
+# The states of a video (Source.video_state), as the State column names them. "" = available.
+# gone / blocked / members: LibSync can't use the upload (Source.alive is False): "Video gone".
+# age: 18+, the video is there; it needs the cookies of an age-verified account (Settings).
+VIDEO_STATES = {
+    "gone": "Video gone",
+    "blocked": "Blocked here",
+    "members": "Members only",
+    "age": "18+",
+}
+DEAD_STATES = ("gone", "blocked", "members")
+
+# What yt-dlp's errors say, checked in this order. Anything else (a network error, an unknown text) is no answer
+# about the video: nothing changes.
+_ERROR_STATES: list[tuple[str, tuple[str, ...]]] = [
+    # YouTube's answers when it is throttling or wants a sign-in from a bot: the video may be fine
+    ("", ("try again later", "not a bot", "http error 429", "too many requests", "timed out", "timeout",
+          "requested format is not available", "unable to download", "connection", "network")),
+    ("age", ("confirm your age", "age-restricted", "age restricted", "inappropriate for some users")),
+    ("members", ("members-only", "members only", "join this channel", "channel's members", "requires payment",
+                 "youtube premium", "premium members")),
+    ("blocked", ("in your country", "blocked it on copyright", "blocked it in your country", "geo restrict",
+                 "not available in your location")),
+    ("gone", ("private video", "video is private", "has been removed", "been terminated", "no longer available",
+              "copyright claim", "violating youtube", "video unavailable", "does not exist", "deleted video")),
+]
+
+
+def classify_error(message: str) -> tuple[str, str]:
+    """(video state, reason) of a yt-dlp error about one video. State "" with reason "": not an answer about the
+    video (try again later); the upload's state stays as it was."""
+    low = message.lower()
+    for state, keys in _ERROR_STATES:
+        if any(k in low for k in keys):
+            if not state:
+                return "", ""
+            # "ERROR: [youtube] <id>: Video unavailable. ..." -> YouTube's words only
+            reason = re.sub(r"^\s*(?:ERROR:\s*)?(?:\[[\w:]+\]\s*)?(?:[\w-]{6,}:\s+)?", "", message)
+            # yt-dlp adds how to pass cookies: not part of YouTube's answer
+            reason = reason.split(" Use --cookies")[0].split(" Use --cookies-from-browser")[0].strip()
+            return state, reason[:300]
+    return "", ""
 
 
 def entry_is_dead(entry: dict[str, Any]) -> tuple[bool, str]:
@@ -50,6 +116,33 @@ def entry_is_dead(entry: dict[str, Any]) -> tuple[bool, str]:
     if availability in ("private", "needs_auth", "subscriber_only", "premium_only"):
         return True, availability
     return False, ""
+
+
+def entry_state(entry: dict[str, Any]) -> str:
+    """The video state of a playlist entry (flat listing: it shows deleted, private and members-only videos, never
+    blocks or age limits)."""
+    dead, _reason = entry_is_dead(entry)
+    if not dead:
+        return ""
+    return "members" if entry.get("availability") in ("subscriber_only", "premium_only") else "gone"
+
+
+def info_state(info: dict[str, Any]) -> str:
+    """The video state of a video whose details yt-dlp could read: "" or age (18+)."""
+    return "age" if (info.get("age_limit") or 0) >= 18 else ""
+
+
+def set_video_state(src: Any, state: str, reason: str = "") -> None:
+    """Store what YouTube said about an upload (Source). gone / blocked / members: LibSync can't use it."""
+    from music_organizer.db.models import utcnow  # noqa: PLC0415
+    src.video_state = state
+    src.alive = state not in DEAD_STATES
+    src.unavailable_reason = reason if state else ""
+    src.last_checked = utcnow()
+
+
+def has_cookies(cfg: Config) -> bool:
+    return bool(cfg.cookies_file.strip() or cfg.cookies_from_browser.strip())
 
 
 def best_audio(info: dict[str, Any]) -> tuple[float | None, str]:
@@ -76,3 +169,71 @@ def fetch_video_info(url: str, cfg: Config) -> dict:
     http.acquire("youtube")
     with yt_dlp.YoutubeDL(base_opts(cfg, skip_download=True, noplaylist=True)) as ydl:
         return ydl.extract_info(url, download=False) or {}
+
+
+class _CollectingLogger(_QuietLogger):
+    """Keeps yt-dlp's warnings and errors: with ignore_no_formats_error, why a video can't be played is only a
+    warning."""
+    def __init__(self):
+        self.messages: list[str] = []
+
+    def warning(self, msg):
+        self.messages.append(str(msg))
+
+    def error(self, msg):
+        self.messages.append(str(msg))
+
+
+def read_video(url: str, cfg: Config) -> tuple[dict[str, Any] | None, str, str]:
+    """Ask YouTube about one video without downloading it: (info or None, video state, reason).
+    info is None when the video can't be played (state says why) or YouTube gave no answer about the video (state
+    ""). An 18+ video is asked again with the cookies from Settings, if there are any: then it is fine ("")
+    when the account may see it."""
+    info, state, reason = _read_video(url, cfg, cookies=False)
+    if state == "age" and has_cookies(cfg):
+        signed_in = _read_video(url, cfg, cookies=True)
+        if signed_in[0] is not None or signed_in[1]:
+            info, state, reason = signed_in
+            if info is not None and state == "":
+                state = "age"  # still 18+: the account may see it, a download needs the cookies
+    return info, state, reason
+
+
+def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | None, str, str]:
+    import yt_dlp  # noqa: PLC0415
+
+    from music_organizer.metadata import http  # noqa: PLC0415
+    log = _CollectingLogger()
+    http.acquire("youtube")
+    try:
+        with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, skip_download=True, noplaylist=True,
+                                        ignore_no_formats_error=True, logger=log)) as ydl:
+            info = ydl.extract_info(url, download=False) or {}
+    except yt_dlp.utils.DownloadError as e:
+        state, reason = classify_error(str(e))
+        return None, state, reason
+    if not info.get("formats"):  # a stub ("youtube video #<id>"): the reason is in the warnings
+        for message in log.messages:
+            state, reason = classify_error(message)
+            if state:
+                return (info if state == "age" else None), state, reason
+        if not info.get("duration"):
+            return None, "", ""  # nothing known about the video: no answer
+    return info, info_state(info), ""
+
+
+def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:
+    """YouTube search, flat (id, title, channel, duration of each result): one call."""
+    import yt_dlp  # noqa: PLC0415
+
+    from music_organizer.metadata import http  # noqa: PLC0415
+    http.acquire("youtube")
+    with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat=True, skip_download=True)) as ydl:
+        info = ydl.extract_info(f"ytsearch{n}:{query}", download=False) or {}
+    return [e for e in info.get("entries") or [] if e and e.get("id")]
+
+
+def search_url(query: str) -> str:
+    """YouTube's own search page, for "Search on YouTube" (opens in your browser)."""
+    from urllib.parse import quote_plus  # noqa: PLC0415
+    return f"https://www.youtube.com/results?search_query={quote_plus(query)}"

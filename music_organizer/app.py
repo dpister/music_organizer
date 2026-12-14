@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import html
 import json
+import logging
 import os
 import sys
 from contextlib import asynccontextmanager
@@ -26,7 +27,7 @@ from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
-from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track
+from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, ChangeLog, Job, Playlist, PlaylistEntry, Source, Track
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
@@ -36,11 +37,11 @@ from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import jobs, library_dir, search, tools
+from music_organizer.services import jobs, library_dir, search, tools, videos
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
-    playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
+    names_source, playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
@@ -53,8 +54,16 @@ from music_organizer.services.naming import (
     NAME_FIELDS, apply_playlist_category, last_log_id, log_net_changes, redetect_track, reset_field, restore,
     start_from_video, tidy_series_aliases,
 )
-from music_organizer.sources.download import download_track
-from music_organizer.sources.ytdlp import base_opts, ffmpeg_available
+from music_organizer.sources.download import DownloadError, download_track, usable_preview
+from music_organizer.sources.ytdlp import (
+    DEAD_STATES,
+    base_opts,
+    ffmpeg_available,
+    has_cookies,
+    read_video,
+    search_url,
+    set_video_state,
+)
 
 HERE = Path(__file__).parent
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -125,8 +134,19 @@ ACTIONS = {
     "cover_upload": ("upload", "Upload my own Cover"),
     "cover_none": ("image-off", "No cover"),
     "download": ("download", "Download"),
+    "video_check": ("refresh-cw", "Check Video"),
+    "video_find": ("search", "Find another Upload"),
+    "video_search": ("external-link", "Search on YouTube"),
+    "video_add": ("link", "Add video link"),
+    "video_use": ("check", "Use this Upload"),
+    "video_next": ("search", "Find something else"),
+    "source_wrong": ("ban", "Wrong song"),
+    "source_forget": ("undo-2", "Forget"),
+    "sources_forget": ("undo-2", "Forget wrong sources"),
     "reset_song": ("rotate-ccw", "Reset Song"),
-    "job_stop": ("square", "Stop"),
+    "job_stop": ("square-filled", "Stop"),
+    "job_dismiss": ("x", "Dismiss"),
+    "jobs_clear": ("x", "Clear finished jobs"),
     "app_restart": ("rotate-cw", "Restart LibSync"),
     "app_quit": ("power", "Quit LibSync"),
     "jobs_hide": ("panel-right-close", "Hide the jobs panel"),
@@ -223,9 +243,12 @@ def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
         msg += f" Newly unavailable since last import: {', '.join(r.newly_dead[:10])}"
     if r.notes:
         msg += " Note: " + "; ".join(sorted(r.notes))
-    if r.new_track_ids and cfg().music_db_lookup:
-        jobs.submit_tracks("check", f"Check {len(r.new_track_ids)} new songs against databases", job_check_db,
-                    r.new_track_ids)
+    if r.dead_track_ids:  # gone before LibSync saw them: what they were (Wayback Machine), then the databases
+        jobs.submit_tracks("videos", f"Check {len(r.dead_track_ids)} videos that are gone", job_check_videos,
+                           r.dead_track_ids)
+    new_alive = [t for t in r.new_track_ids if t not in set(r.dead_track_ids)]
+    if new_alive and cfg().music_db_lookup:
+        jobs.submit_tracks("check", f"Check {len(new_alive)} new songs against databases", job_check_db, new_alive)
         msg += " Checking the new songs against music databases next."
     request_export()
     return msg
@@ -431,6 +454,87 @@ def job_redetect(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             "Locked fields were left alone.")
 
 
+def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """"Check Video": ask YouTube about each song's uploads (one call each). A video that is gone and was never seen
+    alive gets its details from the Wayback Machine, and the song its names from them."""
+    c = cfg()
+    counts: dict[str, int] = {}
+    no_answer = 0
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("videos", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            for src in s.exec(select(Source).where(Source.track_id == tid, Source.rejected == False,  # noqa: E712
+                                                   Source.suggested == False)):  # noqa: E712
+                state = videos.check_video(s, src, c)
+                if state is None:
+                    no_answer += 1
+                elif src.id == track.preferred_source_id or len(track_ids) == 1:
+                    label = videos.video_label(src)
+                    counts[label] = counts.get(label, 0) + 1
+                if state in DEAD_STATES and not src.title:
+                    ctx.progress(i - 1, len(track_ids), f"{track.title}: gone; what it was, from the Wayback Machine…")
+                    try:
+                        found = videos.recover_from_archive(s, src)
+                    except http.ProviderDown:
+                        found = False
+                    if found and videos.is_placeholder(track):
+                        s.commit()
+                        ctx.progress(i - 1, len(track_ids), f"{src.title}: searching the databases for its names…")
+                        if c.music_db_lookup:
+                            run_check(s, track, c)  # names from the recovered title, then the databases
+                        else:
+                            first_log = last_log_id(s)
+                            before = start_from_video(s, track, c)
+                            log_net_changes(s, track, before, first_log)
+                        sync_track_file(s, track, c)
+            if videos.dead_now(s, track):
+                track.needs_review = True
+                s.add(track)
+            s.commit()
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    msg = f"Checked {len(track_ids)} songs: " + ", ".join(f"{n} {label}" for label, n in sorted(counts.items()))
+    if no_answer:
+        msg += f". YouTube gave no answer for {no_answer} (try again later)"
+    return msg + "."
+
+
+_found_note: dict[int, str] = {}  # track id -> what its last search for uploads said (the upload window shows it)
+
+
+def job_find_uploads(ctx: jobs.JobContext, track_ids: list[int], auto: bool = True) -> str:
+    """"Find another Upload" for many songs (Actions box): search YouTube for each song; the same sound as its file
+    is used at once. auto=False (the upload window): everything found waits for you."""
+    c = cfg()
+    results = []
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("videos", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            before = track.preferred_source_id
+            try:
+                what = videos.find_uploads(s, track, c, auto)
+                if track.preferred_source_id != before:  # the same sound: used at once, then as on import
+                    ctx.progress(i - 1, len(track_ids), f"{track.title}: searching the databases, cover…")
+                    refresh_after_pick(s, track, c)
+            except http.LimitReached:
+                results.append("YouTube's daily budget is used up: try again tomorrow")
+                break
+            except yt_dlp.utils.DownloadError as e:
+                what = f"YouTube search failed: {str(e)[:120]}"
+            _found_note[tid] = what
+            s.commit()
+            after_track_change(s, track)
+            results.append(f"{track.title}: {what}")
+    ctx.progress(len(track_ids), len(track_ids), "")
+    return " | ".join(results[:8])
+
+
 def job_download(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     c = cfg()
     ok, failed = 0, []
@@ -464,6 +568,7 @@ def track_view(session: Session, c: Config, track: Track) -> dict:
                 else render_relative_path(track, c, c.audio_format).name)
     pending = jobs.pending_for(track.id)
     dead = src is not None and not src.alive
+    suggested = videos.suggestions(session, track)
     # Not in a database (and not approved by you) / no cover (and you didn't choose "no cover").
     no_db = not track.user_approved and (track.db_status != "matched" or track.db_dirty)
     no_cover = not track.cover_path and track.cover_source != "none"
@@ -472,7 +577,15 @@ def track_view(session: Session, c: Config, track: Track) -> dict:
         "no_db": no_db, "no_cover": no_cover, "data_conflict": data_conflict,
         "needs_fixing": dead or src is None or no_db or no_cover or data_conflict,
         "pending": bool(pending), "db_queued": "check" in pending, "cover_queued": "covers" in pending,
-        "queued": "download" in pending,
+        "queued": "download" in pending, "video_queued": "videos" in pending,
+        # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other uploads found
+        "video": videos.video_label(src), "age": src is not None and src.video_state == "age",
+        "cookies": has_cookies(c) and tools.deno_path() is not None,  # an 18+ video can be downloaded
+        "cookies_set": has_cookies(c), "deno": tools.deno_path() is not None,
+        "suggested": suggested,
+        "search_url": search_url((videos.search_queries(session, track) or [track.title])[0])
+        if src is None or not videos.usable(src) else "",
+        "replacement": src is not None and src.replacement,
         "t": track, "src": src, "file": f, "has_file": has_file, "filename": filename,
         "dead": src is not None and not src.alive, "playlists": playlist_names_for(session, track.id),
     }
@@ -579,7 +692,8 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
 
 
 ROW_ACTIONS = ("approve", "unapprove", "db-search", "db-accept", "db-own", "db-remove", "db-notfound", "db-forget",
-               "cover-auto", "cover-thumbnail", "cover-none", "data-auto", "data-approve", "data-unapprove", "reveal")
+               "cover-auto", "cover-thumbnail", "cover-none", "data-auto", "data-approve", "data-unapprove", "reveal",
+               "video-check", "video-add")
 
 
 def _names_from_video(session: Session, track: Track) -> None:
@@ -619,10 +733,13 @@ def approve_song(session: Session, track: Track) -> None:
 
 
 def reset_song(session: Session, track: Track) -> None:
-    """"Reset Song": as if it had just been imported and never checked. No database entry, no "wrong" marks, no
-    hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of your own)."""
+    """"Reset Song": as if it had just been imported and never checked. The imported video, no uploads found or
+    added since, no database entry, no "wrong" marks, no hints, locks or approvals; names from the video, cover =
+    the video's thumbnail (also instead of your own). The History stays (the change of video is in it)."""
     track.locked = False
     track.locked_fields, track.hinted_fields, track.db_rejected = [], [], []
+    videos.reset_uploads(session, track)  # the imported video again; uploads found or added since are forgotten
+    session.flush()
     remove_entry(session, track)
     _names_from_video(session, track)
     _forget_year(session, track)
@@ -696,6 +813,14 @@ def row_action(request: Request, track_id: int, action: str, session: SessionDep
             headers["HX-Trigger"] = json.dumps({"app-alert": error})
     elif action == "db-remove":
         drop_entry(session, track)
+    elif action == "video-check":
+        jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
+    elif action == "video-add":
+        error = add_upload(session, track, unquote(request.headers.get("HX-Prompt", "")))
+        if error:
+            headers["HX-Trigger"] = json.dumps({"app-alert": error})
+        else:
+            after_track_change(session, track)
     elif action == "db-forget":
         forget_wrong_entries(session, track)
     elif action == "reveal":
@@ -768,7 +893,7 @@ def detail_check(track_id: int, session: SessionDep):
     return _back(track_id)
 
 
-SONG_ACTIONS = {"accept", "remove", "wrong", "forget", "fill-data", "reset-song", "cover-auto", "cover-thumbnail",
+SONG_ACTIONS = {"video-check", "accept", "remove", "wrong", "forget", "fill-data", "reset-song", "cover-auto", "cover-thumbnail",
                 "cover-none"}
 
 
@@ -793,6 +918,9 @@ def detail_action(track_id: int, action: str, session: SessionDep):
         return _back(track_id)
     if action == "fill-data":
         jobs.submit_tracks("check", f"Fill in the data of {track.title}", job_fill_data, [track_id])
+        return _back(track_id)
+    if action == "video-check":
+        jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
         return _back(track_id)
     if action == "remove" and has_entry(track):
         drop_entry(session, track)
@@ -920,6 +1048,14 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     if action == "download":
         jobs.submit_tracks("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
+    if action == "check-videos":
+        jobs.submit_tracks("videos", f"Check the videos of {len(tracks)} songs", job_check_videos,
+                           [t.id for t in tracks])
+        return RedirectResponse(back_url, status_code=303)
+    if action == "find-uploads":
+        jobs.submit_tracks("videos", f"Find other uploads of {len(tracks)} songs", job_find_uploads,
+                           [t.id for t in tracks])
+        return RedirectResponse(back_url, status_code=303)
     if action == "redetect":
         jobs.submit_tracks("redetect", f"Re-detect names of {len(tracks)} songs", job_redetect, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
@@ -1019,6 +1155,7 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
            "Series": [alias_service.names(session, "series", track.series)[1:]] if track.series else []}
     aka = {k: sorted({n for group in v for n in group}) for k, v in aka.items()}
     return render(request, "track.html", r=track_view(session, cfg(), track), sources=sources, aka=aka,
+                  wrong_sources=videos.wrong_sources(session, track),
                   changes=history(session, track_id), playlists=playlists, member_ids=member_ids, error=error)
 
 
@@ -1089,11 +1226,14 @@ def data_approval(track_id: int, session: SessionDep, value: Annotated[bool, For
 
 @app.post("/tracks/{track_id}/undo/{change_id}")
 def undo(track_id: int, change_id: int, session: SessionDep):
+    change = session.get(ChangeLog, change_id)
     try:
         track = undo_change(session, change_id)
     except EditError as e:
         return _back(track_id, str(e))
     after_track_change(session, track)
+    if change is not None and change.field == "video":  # the video before is back: look the song up with it
+        jobs.submit_tracks("check", f"Look up {track.title} with its video", job_after_pick, [track.id])
     return _back(track_id)
 
 
@@ -1104,31 +1244,175 @@ def download(track_id: int, session: SessionDep):
     return _back(track_id)
 
 
-@app.post("/tracks/{track_id}/sources")
-def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
-    track = session.get(Track, track_id) or _404()
+def add_upload(session: Session, track: Track, url: str) -> str:
+    """"Add another Upload": read the link, make it the song's video. Returns an error message, "" if done."""
+    url = url.strip()
+    if not url:
+        return "Paste the link of a YouTube video (or SoundCloud, Bandcamp)."
     try:
-        with yt_dlp.YoutubeDL(base_opts(cfg(), skip_download=True, noplaylist=True)) as ydl:
-            http.acquire("youtube")
-            info = ydl.extract_info(url.strip(), download=False)
-    except Exception as e:  # noqa: BLE001
-        return _back(track_id, f"Couldn't read that URL: {str(e)[:200]}")
+        info, state, reason = read_video(url, cfg())
+    except Exception as e:  # noqa: BLE001 - not a video link, no connection
+        return f"Couldn't read that link: {str(e)[:200]}"
+    if info is None:
+        return f"That video can't be used: {reason}" if state else "YouTube gave no answer about that video: try again later."
     platform = (info.get("extractor_key") or "web").lower()
     ext_id = str(info.get("id"))
     existing = session.exec(select(Source).where(Source.platform == platform, Source.external_id == ext_id)).first()
-    if existing and existing.track_id != track_id:
-        return _back(track_id, f"That upload already belongs to another track (#{existing.track_id})")
-    src = existing or Source(track_id=track_id, platform=platform, external_id=ext_id,
-                             url=info.get("webpage_url") or url.strip())
+    if existing and existing.track_id != track.id:
+        return f"That upload already belongs to another song (#{existing.track_id})"
+    src = existing or Source(track_id=track.id, platform=platform, external_id=ext_id,
+                             url=info.get("webpage_url") or url, origin="link")
     snapshot_source(src, info)
-    src.alive, src.rejected, src.unavailable_reason = True, False, ""
+    set_video_state(src, state, reason)
     session.add(src)
     session.flush()
-    if track.preferred_source_id != src.id:
-        might_be_found_now(session, track)  # another video: other names to search with
-    track.preferred_source_id = src.id
-    session.add(track)
+    _use_upload(session, track, src)
     session.commit()
+    return ""
+
+
+def _use_upload(session: Session, track: Track, src: Source) -> None:
+    """Another upload becomes the song's video (you chose it). Then, as for a newly imported song: the databases
+    are searched and the automatic cover follows (job_after_pick)."""
+    if not videos.use_upload(session, track, src):
+        return
+    if not src.replacement:
+        might_be_found_now(session, track)  # another video: other names to search with
+    session.commit()
+    jobs.submit_tracks("check", f"Look up {track.title} with its new video", job_after_pick, [track.id])
+
+
+def refresh_after_pick(s: Session, track: Track, c: Config) -> None:
+    """What a new song gets on import, for a song that got another video: a database search (the names start from
+    the song's own video, so a replacement leaves them as they were) and the automatic cover (the entry's, else
+    the new video's thumbnail; a cover you chose stays)."""
+    if c.music_db_lookup and not track.user_approved:
+        run_check(s, track, c)
+    if not track.cover_path or track.cover_source in ("", "youtube"):
+        redetect_cover(s, track)
+    s.commit()
+    sync_track_file(s, track, c)
+    s.commit()
+    # its audio is already here from the upload window: the song's file is made from it (no second download)
+    if not file_exists(c, audio_file_for(s, track.id)) and usable_preview(preferred_source(s, track), c):
+        try:
+            download_track(s, track, c)
+            request_export()
+        except DownloadError as e:
+            logging.getLogger("libsync").warning("Song %s: the kept audio couldn't be used: %s", track.id, e)
+
+
+def job_after_pick(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    c = cfg()
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("check", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            refresh_after_pick(s, track, c)
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    return f"Looked up {len(track_ids)} songs with their new video: database search and cover."
+
+
+@app.post("/tracks/{track_id}/sources")
+def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
+    track = session.get(Track, track_id) or _404()
+    error = add_upload(session, track, url)
+    if not error:
+        after_track_change(session, track)
+    return _back(track_id, error)
+
+
+# ---------------- the upload window ("Find another Upload") ----------------
+# One upload at a time, the best first, with a preview: Use this Upload, or Find something else (it is marked as
+# not this song and the next one is shown; when none is left, YouTube is searched again).
+
+def picker_view(request: Request, session: Session, track: Track, error: str = "") -> HTMLResponse:
+    found = videos.suggestions(session, track)
+    searching = "videos" in jobs.pending_for(track.id)
+    own = names_source(session, track)
+    c = cfg()
+    return render(request, "_picker.html", t=track, best=found[0] if found else None, more=len(found) - 1,
+                  searching=searching and not found, own=own, current=preferred_source(session, track),
+                  length=videos.reference_length(session, track, c), note=_found_note.get(track.id, ""),
+                  error=error, search_url=search_url((videos.search_queries(session, track) or [track.title])[0]))
+
+
+def _search_uploads(track: Track) -> None:
+    if "videos" not in jobs.pending_for(track.id):
+        _found_note.pop(track.id, None)
+        jobs.submit_tracks("videos", f"Find another upload of {track.title}", job_find_uploads, [track.id], False)
+
+
+@app.post("/tracks/{track_id}/picker", response_class=HTMLResponse)
+def picker_open(request: Request, track_id: int, session: SessionDep):
+    """Find another Upload: the window opens with the best upload found so far; none yet: YouTube is searched."""
+    track = session.get(Track, track_id) or _404()
+    if not videos.suggestions(session, track):
+        _search_uploads(track)
+    return picker_view(request, session, track)
+
+
+@app.get("/tracks/{track_id}/picker", response_class=HTMLResponse)
+def picker_state(request: Request, track_id: int, session: SessionDep):
+    """Asked every 2 s while the search runs."""
+    return picker_view(request, session, session.get(Track, track_id) or _404())
+
+
+@app.post("/tracks/{track_id}/picker/{source_id}/{action}", response_class=HTMLResponse)
+def picker_action(request: Request, track_id: int, source_id: int, action: str, session: SessionDep):
+    track = session.get(Track, track_id) or _404()
+    src = session.get(Source, source_id)
+    if src is None or src.track_id != track_id:
+        _404()
+    if action == "use":  # then the page reloads: the song is looked up with its new video (job_after_pick)
+        _use_upload(session, track, src)
+        after_track_change(session, track)
+        return HTMLResponse("", headers={"HX-Refresh": "true"})
+    if action == "next":  # Find something else: never suggested again ("Wrong sources" on the song page)
+        src.rejected = True
+        session.add(src)
+        session.commit()
+        if not videos.suggestions(session, track):
+            _search_uploads(track)
+    return picker_view(request, session, track)
+
+
+@app.get("/tracks/{track_id}/picker/{source_id}/audio")
+def picker_audio(track_id: int, source_id: int, session: SessionDep):
+    """The preview in the upload window: the upload's audio (kept from the sound comparison, else fetched now)."""
+    src = session.get(Source, source_id)
+    if src is None or src.track_id != track_id:
+        _404()
+    try:
+        path = videos.fetch_preview(src, cfg())
+    except Exception as e:  # noqa: BLE001 - gone, blocked, no connection: the window says so
+        return Response(f"No preview: {str(e)[:200]}", status_code=404, media_type="text/plain")
+    kind = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg",
+            ".mp3": "audio/mpeg"}.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(path, media_type=kind)
+
+
+@app.post("/tracks/{track_id}/picker-link", response_class=HTMLResponse)
+def picker_link(request: Request, track_id: int, session: SessionDep, url: Annotated[str, Form()] = ""):
+    """Add video link, in the upload window when nothing fits."""
+    track = session.get(Track, track_id) or _404()
+    error = add_upload(session, track, url)
+    if error:
+        return picker_view(request, session, track, error)
+    after_track_change(session, track)
+    return HTMLResponse("", headers={"HX-Refresh": "true"})
+
+
+@app.post("/tracks/{track_id}/forget-wrong-sources")
+def forget_wrong_sources(track_id: int, session: SessionDep):
+    track = session.get(Track, track_id) or _404()
+    for src in videos.wrong_sources(session, track):
+        videos.forget_wrong(session, src)
+    session.commit()
+    after_track_change(session, track)
     return _back(track_id)
 
 
@@ -1138,18 +1422,18 @@ def source_action(track_id: int, source_id: int, action: str, session: SessionDe
     src = session.get(Source, source_id)
     if src is None or src.track_id != track_id:
         _404()
-    preferred = track.preferred_source_id
     if action == "prefer":
-        track.preferred_source_id = src.id
-        src.rejected = False
+        _use_upload(session, track, src)
     elif action == "reject":
         src.rejected = True
         if track.preferred_source_id == src.id:
             track.preferred_source_id = None
-    elif action == "unreject":
-        src.rejected = False
-    if track.preferred_source_id != preferred:
-        might_be_found_now(session, track)  # another video: other names to search with
+            might_be_found_now(session, track)  # another video: other names to search with
+    elif action == "forget":  # "Forget" a wrong mark (the Wrong sources list)
+        videos.forget_wrong(session, src)
+        session.commit()
+        after_track_change(session, track)
+        return _back(track_id)
     session.add_all([track, src])
     session.commit()
     after_track_change(session, track)
@@ -1351,6 +1635,20 @@ def jobs_panel(request: Request, session: SessionDep):
     return render(request, "_jobs.html", jobs=jobs.recent_jobs(session), stopping=jobs.stopping)
 
 
+@app.post("/jobs/{job_id}/dismiss", response_class=HTMLResponse)
+def dismiss_job(request: Request, job_id: int, session: SessionDep):
+    """✕ on a finished job: it leaves the jobs panel."""
+    jobs.dismiss(session, job_id)
+    return jobs_panel(request, session)
+
+
+@app.post("/jobs/clear", response_class=HTMLResponse)
+def clear_jobs(request: Request, session: SessionDep):
+    """Clear: every finished job leaves the jobs panel."""
+    jobs.dismiss(session)
+    return jobs_panel(request, session)
+
+
 @app.post("/jobs/{job_id}/stop", response_class=HTMLResponse)
 def stop_job(request: Request, job_id: int, session: SessionDep):
     """✕ Stop: a running job stops after the song it is on (that song stays as it was); a queued one never starts."""
@@ -1511,9 +1809,20 @@ def app_open_folder(which: Annotated[str, Form()]):
 
 
 def tool_job_running() -> str | None:
-    """The tool being downloaded now (its button then says so instead of starting a second download)."""
-    label = jobs.running_label() or ""
-    return next((name for name in tools.TOOLS if label == f"Download {name}"), None)
+    """The tool being downloaded now or waiting for its turn (its button then says so instead of starting a
+    second download)."""
+    with Session(get_engine()) as s:
+        labels = set(s.exec(select(Job.label).where(Job.kind == "tool", Job.status.in_(("queued", "running")))))
+    return next((name for name in tools.TOOLS if f"Download {name}" in labels), None)
+
+
+@app.get("/app/tool-wait")
+def app_tool_wait(name: str = ""):
+    """Asked every few seconds by "Downloading…": nothing while the download runs, then the page reloads (so it
+    shows the program as found, or the button again after a failure; the jobs panel says why)."""
+    if tool_job_running() == name:
+        return Response(status_code=204)
+    return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
 @app.post("/app/hide-fpcalc-banner")

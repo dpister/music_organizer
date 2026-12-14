@@ -13,7 +13,7 @@ from music_organizer.metadata import http
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.services.library import add_to_playlist, create_playlist
 from music_organizer.services.naming import detect
-from music_organizer.sources.ytdlp import base_opts, entry_is_dead, watch_url
+from music_organizer.sources.ytdlp import base_opts, entry_is_dead, entry_state, has_cookies, watch_url
 
 ProgressFn = Callable[[int, int, str], None]
 
@@ -29,16 +29,25 @@ class ImportReport:
     newly_dead: list[str] = field(default_factory=list)
     notes: set[str] = field(default_factory=set)
     new_track_ids: list[int] = field(default_factory=list)
+    dead_track_ids: list[int] = field(default_factory=list)  # new songs whose video was already gone
 
 
 def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
-    with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat="in_playlist", skip_download=True,
+    """The playlist's entries. Read without signing in; a playlist only your account can see (private) is read
+    again with the YouTube cookies from Settings."""
+    info = _read_playlist(url, cfg, cookies=False)
+    if not info and has_cookies(cfg):
+        info = _read_playlist(url, cfg, cookies=True)
+    if not info:
+        raise ValueError("Could not read that playlist (is it private? set YouTube cookies in Settings)")
+    return info
+
+
+def _read_playlist(url: str, cfg: Config, cookies: bool) -> dict[str, Any] | None:
+    with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, extract_flat="in_playlist", skip_download=True,
                                     ignoreerrors=True)) as ydl:
         http.acquire("youtube")
-        info = ydl.extract_info(url, download=False)
-    if not info:
-        raise ValueError("Could not read that playlist (is it private? set cookies_from_browser in Settings)")
-    return info
+        return ydl.extract_info(url, download=False)
 
 
 def _best_thumb(entry: dict[str, Any]) -> str:
@@ -61,7 +70,8 @@ def snapshot_source(source: Source, entry: dict[str, Any]) -> None:
         "upload_date": entry.get("upload_date"),
     }
     for key, value in mapping.items():
-        if value not in (None, "") and str(value).lower() not in ("[deleted video]", "[private video]"):
+        if value not in (None, "") and str(value).lower() not in ("[deleted video]", "[private video]") \
+                and not (key == "title" and str(value).startswith("youtube video #")):  # yt-dlp's stub
             setattr(source, key, value)
 
 
@@ -81,7 +91,7 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
                 track = Track(title=f"Unavailable video ({vid})", needs_review=True, name_source="")
             else:
                 d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
-                           session, playlist.default_category)
+                           session, playlist.default_category, entry.get("description") or "")
                 # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
                 track = Track(**d.values, name_source=d.source, category_source=d.category_source,
                               needs_review=True)  # only a database match (or you) approves a name
@@ -89,7 +99,8 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
             session.add(track)
             session.flush()
             source = Source(track_id=track.id, platform="youtube", external_id=vid, url=watch_url(vid),
-                            alive=not dead, unavailable_reason=reason, last_checked=utcnow())
+                            alive=not dead, unavailable_reason=reason, video_state=entry_state(entry),
+                            last_checked=utcnow())
             snapshot_source(source, entry)
             session.add(source)
             session.flush()
@@ -107,17 +118,22 @@ def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]],
             report.new_track_ids.append(track.id)
             if dead:
                 report.unavailable.append(vid)
+                report.dead_track_ids.append(track.id)
         else:
             track = session.get(Track, source.track_id)
             report.existing_tracks += 1
             if dead and source.alive:
                 source.alive = False
                 source.unavailable_reason = reason
+                source.video_state = entry_state(entry)
                 track.needs_review = True
                 session.add(track)
                 report.newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
             elif not dead:
                 snapshot_source(source, entry)
+                if not source.alive and source.video_state in ("gone", "members", ""):
+                    # listed with its details again: it is back (a listing never shows blocks or age limits)
+                    source.alive, source.video_state, source.unavailable_reason = True, "", ""
             source.last_checked = utcnow()
             session.add(source)
 

@@ -60,7 +60,8 @@ def job_text(job: dict | None) -> str:
 
 
 def update_ytdlp() -> None:
-    """`pip install -U yt-dlp`, at most once a day, before the server imports it (no window, errors ignored)."""
+    """`pip install -U yt-dlp[default]`, at most once a day, before the server imports it (no window, errors ignored).
+    [default] brings yt-dlp-ejs, the solver of YouTube's JavaScript challenges (with Deno: signed-in downloads)."""
     stamp = local_dir() / "yt-dlp-updated.txt"
     today = date.today().isoformat()
     try:
@@ -73,7 +74,7 @@ def update_ytdlp() -> None:
         python = Path(sys.executable)
     log.info("Updating yt-dlp")
     try:
-        r = procs.run([str(python), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-U", "yt-dlp"],
+        r = procs.run([str(python), "-m", "pip", "install", "-q", "--disable-pip-version-check", "-U", "yt-dlp[default]"],
                       capture_output=True, text=True, timeout=120)
         if r.returncode == 0:
             stamp.parent.mkdir(parents=True, exist_ok=True)

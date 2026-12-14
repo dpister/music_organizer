@@ -61,7 +61,7 @@ def github(tmp_path, monkeypatch):
 
     monkeypatch.setattr(tools.http, "get_json", get_json)
     monkeypatch.setattr(tools.http, "download", download)
-    monkeypatch.setattr(tools, "runs", lambda exe: exe.is_file())
+    monkeypatch.setattr(tools, "runs", lambda exe, version_arg="-version": exe.is_file())
     monkeypatch.setattr(tools.shutil, "which", lambda name: None)  # nothing on PATH
     served["release_fn"] = release
     return served
@@ -138,7 +138,7 @@ def test_a_failed_new_copy_keeps_the_old_one(tmp_path, github, monkeypatch):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
     tools.job_download(Ctx(), "ffmpeg")
     github["release_fn"](ffmpeg_zip(tmp_path / "new", ffmpeg=b"broken"), FFMPEG_ZIP)
-    monkeypatch.setattr(tools, "runs", lambda exe: False)
+    monkeypatch.setattr(tools, "runs", lambda exe, version_arg="-version": False)
     with pytest.raises(tools.ToolError, match="does not start"):
         tools.job_download(Ctx(), "ffmpeg")
     assert (tools.tools_dir() / "ffmpeg" / "ffmpeg.exe").read_bytes() == b"ffmpeg v2"
@@ -181,7 +181,7 @@ def test_settings_and_banner_offer_the_download_and_start_it(env, tmp_path, gith
         page = client.get("/").text
         assert 'action="/app/download-tool"' in page and "Download it" in page
         settings = client.get("/settings?tab=computer").text
-        assert settings.count('form="tools" name="name"') == 2  # ffmpeg and fpcalc
+        assert settings.count('form="tools" name="name"') == 3  # ffmpeg, fpcalc and Deno
         r = client.post("/app/download-tool", data={"name": "ffmpeg"}, headers={"referer": "http://x/?status=fix"},
                         follow_redirects=False)
         assert r.status_code == 303 and r.headers["location"] == "/?status=fix"
@@ -251,7 +251,7 @@ def test_the_library_page_names_each_missing_program(env, monkeypatch):
         assert r.headers["location"] == "/?status=fix"
         page = client.get("/").text
         assert "fpcalc wasn't found" not in page and "ffmpeg wasn't found" in page  # ffmpeg can't be hidden
-        assert client.get("/settings?tab=computer").text.count('form="tools" name="name"') == 2  # still offered
+        assert client.get("/settings?tab=computer").text.count('form="tools" name="name"') == 3  # still offered (ffmpeg, fpcalc, Deno)
     from music_organizer.config import load_config, local_settings_path
     assert load_config().fpcalc_banner_hidden and "fpcalc_banner_hidden" in local_settings_path().read_text()
 

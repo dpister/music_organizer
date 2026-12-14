@@ -133,11 +133,42 @@ After each check the song's title, artist, series and Info are judged the same w
   - **Doubt** if the variant differs.
 - A recording disputed by the fingerprint can't be confirmed afterwards by a name search.
 
+## Replacing a dead video
+*Find another Upload* (`services/videos.find_uploads`): which other upload is the same recording as the song?
+- **"The video"** in every rule of this file is the song's own video (`library.names_source`), also when it is gone
+  (its snapshot) and when a replacement stands in for it. A replacement only gives the audio.
+- **Searches** (YouTube through yt-dlp, flat, one call each, at most three, until three uploads fit): the song's
+  artist and title (+ its variant), the title of its own video, "series theme title" for anime songs.
+- **An upload fits** when
+  - its length is within **3 s** of the song's file (else of its video's length): a TV size, a longer MV cut or
+    another song doesn't fit;
+  - the title parser gives it the **same variant** (`detect_variant`): a nightcore song only by a nightcore upload;
+  - it names the song's title or one of its artists, in any script, or has the title of the song's own video;
+  - it isn't already an upload of a song in the library, or marked as not this song.
+- **Order:** names (title 3, artist 1.5, the own video's title 2), the label's or the artist's channel ("- Topic",
+  "Official") +1.5, a closer length; **−3** for each word that makes it something else (cover, live, nightcore,
+  slowed, karaoke, instrumental, fandub, amv …) unless the song or its video says it too.
+- **Sound** (`fingerprint.similarity`): the best three are downloaded and the first two minutes of each are compared
+  with the song's file on this computer (`fpcalc -raw`; the share of equal bits at the best time shift, up to 10 s;
+  no AcoustID call). **≥ 90 %: the same recording.** Measured on the library: the same upload again 99.8 %, the
+  official upload of the same recording 93 %, another version of the song 77 %, a 90 s TV edit 86 %, another song
+  about 50 %.
+- **Outcome:** the first upload with the same sound replaces a video that is gone or 18+. Without a file (never
+  downloaded) or without fpcalc nothing is compared: the uploads are only listed, never used on their own.
+
 ## Voice synths
 Voices (`metadata/voices.py`: Vocaloid, UTAU, Synthesizer V, CeVIO, VOICEROID, VOICEVOX…) named in the video
 are taken as correct: they are credited ([naming rules](naming-rules.md#artist)) but never count as the producer or as a conflicting
 artist. The producer comes from the database or the channel (by reading). A song whose credit has only voices
-gets the channel as its producer ("【GUMI】 GAME OVER" by channel 混乱P).
+gets its producer (`matching.voice_producers`):
+1. **VocaDB** (`metadata/vocadb.py`): the original (or remaster) with the same title, sung by one of the voices,
+   length within 30 s: its producers ("World is Mine" → ryo; "GAME OVER" by GUMI → KonranP). Asked at the database
+   check, with or without a match.
+2. Else **the channel, only if the video names it** (title or description: "DECO*27 - ヴァンパイア" by DECO*27) and
+   doesn't say it is a re-upload ("From nico nico!", "English subs", "re-upload", "I don't own", "credits to").
+   This is also the rule at import (`naming.detect`), where VocaDB isn't asked.
+3. Else no producer: the voice alone. (Until 2026-12-14 the channel was taken without condition: a fan re-upload of
+   "World is Mine" by channel "Deviant Otaku" made it the producer.)
 
 ## Channel as artist
 The uploading channel counts as an artist only when it is confirmed: a YouTube Music "X - Topic" channel, or a

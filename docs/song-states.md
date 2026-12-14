@@ -26,13 +26,29 @@ the database can't be asked. Entries of the anime song databases have no preview
 ## The parts and their states
 
 ### Video
-| Label | Meaning |
-|---|---|
-| Video | The YouTube video is available. |
-| Video gone | The video was deleted or made private. The snapshot taken at import keeps the song. |
-| No video | No upload is linked. |
+| Label | `Source.video_state` | Meaning |
+|---|---|---|
+| Video | empty | The YouTube video is available. |
+| Video (dashed) | empty, `replacement` | Another upload of the same song stands in for a video that is gone. The names stay those of the old video. |
+| Video gone | `gone` | Deleted, private, or the channel was terminated. The snapshot taken at import keeps the song. |
+| Blocked here | `blocked` | Not available in this country (also: blocked on copyright grounds here). |
+| Members only | `members` | Only for the channel's members or YouTube Premium. |
+| 18+ | `age` | Age-restricted: the video is there, but YouTube only plays it to a signed-in, age-verified account. Orange: it can't be downloaded yet; green: the YouTube cookies and Deno are set (Settings), so it downloads. Not dead: not in the Video gone tab. |
+| No video | | No upload is linked. |
+| Checking… | | A video check or a search for another upload of the song is running. |
 
-No action of the other parts changes the Video. It is what every name reset goes back to.
+Video gone, Blocked here and Members only are "dead" (`Source.alive` false): the song is in the **Video gone** tab
+and its File can't be downloaded. A number after the label, "Video gone (3)", counts the uploads found for it that
+wait for your choice.
+
+What YouTube's answer means is decided in one place (`sources/ytdlp.classify_error`, used by the import, the video
+check, a download and Add another Upload). An answer that says nothing about the video ("try again later", "confirm
+you're not a bot", a network error, no formats) changes nothing: a video is never marked dead because YouTube was
+busy.
+
+No action of the other parts changes the Video. The song's own video (`library.names_source`: the preferred
+upload, or, when that is a replacement, the first upload of the song that isn't) is what every name reset goes
+back to, also when it is gone: its snapshot keeps its title, channel and length.
 
 ### Database
 | Label | Stored as | Meaning |
@@ -46,7 +62,8 @@ No action of the other parts changes the Video. It is what every name reset goes
 **Not in DB goes back to Check DB** when something changes that a new search could use (`might_be_found_now`):
 - you edit title, artist, series or variant;
 - the song is downloaded (with an AcoustID key set: the search can now listen to the file);
-- another upload becomes the song's video (other names to search with);
+- another upload becomes the song's video (other names to search with; not a replacement for a dead video,
+  whose names stay those of the old video);
 - you forget the wrong DB entries;
 - an AcoustID key is entered in Settings for the first time (downloaded songs).
 
@@ -87,7 +104,76 @@ replaced by anything automatic.
 |---|---|
 | File | Downloaded. |
 | Download | Not downloaded yet. |
-| File (struck through) | Can't be downloaded: the video is gone. |
+| File (struck through) | Can't be downloaded: the video is gone, or it is 18+ and no YouTube cookies are set. |
+
+## Video actions
+
+The Video menu of a row offers what applies: *Open video* (a working one), *Find another Upload* (a video that is
+gone or 18+, no video, or uploads already found: "(2 found)"), *Search on YouTube* (YouTube's search for
+the song's names, in your browser), *Add video link* (asks for the link in the app's own
+window), *Check Video* and *Show known sources* (the song page's Sources). The Actions box has *Check Video* and
+*Find another Upload* for the selected songs.
+
+The song page lists the song's uploads under **Sources** (the star: the one in use), the uploads found for it under
+**Suggestions** (only while there are any, best first: *Use this Upload*, *Wrong song*) and the ones marked as not
+this song under **Wrong sources**.
+
+### Check Video
+Asks YouTube about each upload of the song (one call each, `services/videos.check_video`) and stores its state.
+- **Gone, never seen alive** (a video that was dead before the import has no snapshot and is named
+  "Unavailable video (id)"): its title, channel, length and description come from the newest copy of its page that
+  the Internet Archive's Wayback Machine saved while it was online (`metadata/archive.py`); the reason says so, with
+  the date of the copy. The song then gets its names from that title (as on import) and is searched in the databases.
+  Nothing found: the song stays "Unavailable video" for you to name.
+- A video found gone, blocked or members only: Video gone (or its label), the song is marked for review.
+- A video that is there again: Video.
+- **Implicitly:** nothing else. The names don't change (except for an "Unavailable video" song, above).
+- A playlist import runs it at once for the new songs whose video is already gone.
+
+### Find another Upload (one song: the upload window)
+Opens a window with **one upload at a time**, the best first: its thumbnail (opens it on YouTube), an audio player,
+its channel and length and how alike it sounds to the song's file ("Sounds the same as your file (93 %)"). The
+audio is the upload's own, played by LibSync (YouTube's embedded player refuses many uploads): the copy downloaded
+for the sound comparison is kept for a day (`videos.fetch_preview`, `%LOCALAPPDATA%\LibSync\staging\previews`),
+else it is fetched as the window opens (a turning circle until it can play). It is the whole file in the best
+quality YouTube serves (yt-dlp's "bestaudio/best", not converted).
+- No uploads found yet: YouTube is searched first (`services/videos.find_uploads`, about a minute; the rules:
+  [matching-rules.md](matching-rules.md#replacing-a-dead-video)); the window waits and can be closed meanwhile.
+  Here nothing is used on its own, not even the same sound: you see it first.
+- **Use this Upload:** it becomes the song's video (below), the window closes and the page reloads.
+- **Find something else:** this upload is not the song: it goes to **Wrong sources** and is never suggested again;
+  the next one is shown. When none is left, YouTube is searched again (uploads already seen are skipped).
+- Nothing (more) found: YouTube's search in your browser and a field for a link (*Add video link*).
+
+### Find another Upload (Actions box, selected songs)
+Searches for each song. **The same sound** (and the song's video is gone or 18+): that upload becomes the song's
+video at once, as a **replacement**: Video (dashed). The dead upload stays listed with its snapshot. The others wait
+for the song's upload window. **A working video is never swapped.**
+- **Implicitly:** none of the names change: a replacement gives the audio and the playlist slot, the names stay those
+  of the song's own video (`names_source`). The file stays (it is the same recording); *Download* gets the new
+  upload's audio.
+
+### Add video link / Use this Upload / Use this (Sources)
+The upload (a link you paste, one from the upload window, or one of the song's own uploads again) becomes the
+song's video (`videos.use_upload`).
+- The video it takes over from is gone or 18+: it is a **replacement** (names stay). The song's first upload is never
+  a replacement: choosing it again is going back. Otherwise it is the song's new video: other names to search with
+  (Not in DB goes back to Check DB).
+- The other uploads found are discarded (a new search may find them again); wrong sources are kept.
+- It is in the **History** (field "video", from → to); **Undo** makes the upload before it the song's video again.
+- **Then, as for a newly imported song** (`refresh_after_pick`, also after a sound match and after Undo): the
+  databases are searched (the names start from the song's own video) and the automatic cover follows: the entry's
+  cover, else the new video's thumbnail. A cover you chose stays.
+- **The file:** a song without one gets it at once from the audio the upload window kept, converted to the
+  library's format: no second download (`download.usable_preview`; for m4a / opus only when the kept audio is that
+  stream, otherwise *Download* fetches it). A song that has a file keeps it.
+- An upload that belongs to another song is refused; one that can't be played says why.
+
+### Wrong song / Find something else / Forget (Wrong sources)
+The upload is not this song (`Source.rejected`): it moves to **Wrong sources** and is never suggested or used
+again. If it was the song's video, the song has none until you choose one. **Forget** takes the mark back: the
+upload is back where it was (one of the song's own uploads under Sources, a found one under Suggestions).
+*Forget wrong sources* does it for all of them.
 
 ## Database actions
 
@@ -195,9 +281,12 @@ As if the song had just been imported and never searched:
 - no database entry (Check DB), no wrong DB entries;
 - no hints, locks or approvals, and the track is unfrozen;
 - names from the video, no year;
-- cover = the video's thumbnail, **also instead of your own cover**.
+- cover = the video's thumbnail, **also instead of your own cover**;
+- the imported video is the song's video again (in the History), and every upload found or added since is
+  forgotten: suggestions, wrong sources, a replacement or a link you added (`videos.reset_uploads`;
+  `Source.origin`). The imported uploads lose their "wrong" marks.
 
-The downloaded file and the playlists stay. The file is renamed and retagged.
+The downloaded file, the playlists and the History stay. The file is renamed and retagged.
 
 ### Editing a name (💡 / 🔒 / 🗑)
 - Title, artist, series or variant changed: the Database state becomes Check DB (the entry stays attached until
@@ -223,6 +312,9 @@ keep their state.
 A running job stops after the song it is on: that song is not saved, so it stays exactly as it was before the
 job; the songs before it keep their result. A queued job never starts. Songs that weren't reached show their old
 state (no longer "Checking…"); search them again when you like. Quit and Restart stop the running job the same way.
+
+A finished job leaves the panel after 2 minutes; one that failed or was stopped after 10 minutes, so you see what
+went wrong. ✕ next to a finished job removes it at once, *Clear* removes all finished ones.
 
 ## What is filled in automatically
 
@@ -285,15 +377,16 @@ Only through something you do, or through something going offline:
 
 | Part | Turns orange when |
 |---|---|
-| Video | An import of a playlist that contains the video, or a download, finds the video deleted or private. |
+| Video | An import of a playlist that contains the video, a download or *Check Video* finds the video gone, blocked, members only or 18+. |
 | Database | You edit title, artist, series or variant (Check DB). A search you start comes out differently (Search, Recheck changed songs, Add own DB Entry, an Unsure entry in Fill in Data automatically). You remove the entry, mark it as wrong, forget the wrong entries, or reset the song. |
 | Data | A search you start judges the names differently. You remove the Data approval, or the entry. |
 | Cover | You choose No cover, or an automatic cover has no thumbnail to fall back on. |
 | File | The file is no longer where the app put it (moved or deleted outside the app). |
 
 ### Health checks
-- **Video:** not checked on a schedule. Its state is updated when a playlist containing it is imported again, and
-  when a download fails because the video is gone.
+- **Video:** not checked on a schedule. Its state is updated by *Check Video*, when a playlist containing it is
+  imported again (a listing shows deleted, private and members-only videos, never blocks or age limits), and when a
+  download fails because of the video.
 - **File:** checked every time a row is shown (does the file exist on disk).
 - **Database entry:** never checked. An entry that a database deleted later stays "Database"; it only shows when
   an action reads the entry again (*Use found DB Entry*, *Fill in Data automatically*: "no longer has the entry",

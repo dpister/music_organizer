@@ -444,7 +444,7 @@ table.library td.editing form { background: var(--g900); border-color: var(--g70
 /* state pills */
 .step { font-weight: 500; background: transparent; }
 .step.todo { background: rgba(252, 187, 0, .1); }
-.step.off { border-color: var(--g800); }
+.step.off { opacity: 1; color: var(--g400); border-color: var(--g500); }  /* can't be done: greyed, but clearly a pill */
 summary.plus { border-color: var(--g700); color: var(--g400); background: transparent; }
 summary.plus:hover { border-color: var(--g500); color: var(--g100); }
 .names .chip { background: var(--g900); border-color: var(--g800); color: var(--g200); }
@@ -692,3 +692,28 @@ input.combo:not([type=checkbox]):not([type=file]) { padding-right: 28px; cursor:
   background-repeat: no-repeat; background-position: right 8px center; background-size: 14px; }
 input.combo:focus { cursor: text; }
 .suggest .opt.current { color: var(--accent-hi); font-weight: 600; }
+
+/* song page: the uploads (Sources) and the uploads found for it (Suggestions) */
+h3[id] { scroll-margin-top: calc(var(--nav-h) + 16px); }  /* a link to #sources doesn't hide the heading under the top bar */
+.srcnote { margin: 4px 0 10px; }
+.srcactions { margin: 0 0 14px; }
+table.sources td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
+table.sources td .row { flex-wrap: nowrap; justify-content: flex-end; }
+table.sources tr.suggested td:first-child { color: var(--accent-hi); }
+
+/* the upload window (Find another Upload, _picker.html) */
+#picker-dialog { width: min(680px, 94vw); max-width: none; }
+.picker-head { justify-content: space-between; flex-wrap: nowrap; }
+.picker-head h3 { margin: 0; }
+.picker-head .icon-btn { background: transparent; border-color: transparent; padding: 4px; }
+.picker .preview img.thumb { width: 100%; height: auto; display: block; background: #000; }
+.picker .audio-row { flex-wrap: nowrap; }
+.picker .audio-row audio { flex: 1; min-width: 0; }
+.picker .audio-row.ready .spinner, .picker .audio-row.failed .spinner { display: none; }
+.picker .failed-note { display: none; }
+.picker .preview:has(.audio-row.failed) .failed-note { display: block; }
+.spinner { width: 20px; height: 20px; flex: none; border-radius: 50%; border: 3px solid var(--g700);
+  border-top-color: var(--accent-hi); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.picker .row.end { margin-top: 4px; }
+.picker input.grow { flex: 1; min-width: 0; }

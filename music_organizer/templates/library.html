@@ -7,13 +7,13 @@
 <div class="banner warn stack tools-banner">
   {% if not tools.ffmpeg.found %}
   <div class="row"><span><strong>ffmpeg wasn't found</strong>, so downloads won't work yet.</span>
-    {% if tool_job == 'ffmpeg' %}<span>Downloading… (progress in the jobs panel)</span>
+    {% if tool_job == 'ffmpeg' %}<span hx-get="/app/tool-wait?name=ffmpeg" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
     {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="ffmpeg">{{ L.tool_download }}</button></form>
     <span class="muted small">About 90 MB, from yt-dlp's ffmpeg builds on GitHub. Or set its folder in <a href="/settings?tab=computer">Settings</a>.</span>{% endif %}</div>
   {% endif %}
   {% if show_fpcalc %}
   <div class="row"><span><strong>fpcalc wasn't found</strong>, so downloaded songs aren't recognised by their audio.</span>
-    {% if tool_job == 'fpcalc' %}<span>Downloading… (progress in the jobs panel)</span>
+    {% if tool_job == 'fpcalc' %}<span hx-get="/app/tool-wait?name=fpcalc" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
     {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="fpcalc">{{ L.tool_download }}</button></form>
     <span class="muted small">About 2 MB, Chromaprint on GitHub. Optional{% if not cfg.acoustid_api_key %}; it also needs a free AcoustID key (<a href="/settings">Settings</a>){% endif %}.</span>
     <form method="post" action="/app/hide-fpcalc-banner" class="inline"><button class="link">Don't show again</button></form>{% endif %}</div>
@@ -97,6 +97,11 @@
       {# One line per state of a song, buttons in the order of the row's state menu, with the same names. #}
       <input type="hidden" name="db_link" id="db_link">
       <div class="row actrow">
+        <span class="steplabel">Video</span>
+        <button name="action" value="check-videos" title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
+        <button name="action" value="find-uploads" title="Search YouTube for other uploads of the selected songs with the same length and version. For a song whose video is gone or 18+, an upload that sounds the same as its file is used at once; the others wait in the song's Find another Upload window. A working video is never swapped.">{{ L.video_find }}</button>
+      </div>
+      <div class="row actrow">
         <span class="steplabel">Database</span>
         <button name="action" value="accept" title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
         <button name="action" value="check" title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
@@ -127,7 +132,7 @@
       <div class="row actrow">
         <span class="steplabel">Other</span>
         <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
-                data-confirm="Reset the selected songs?" data-confirm-text="Their database entries, wrong-entry marks, hints, locks, approvals and own covers are forgotten."
+                data-confirm="Reset the selected songs?" data-confirm-text="Back to the imported video. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten."
                 data-confirm-note="Names and covers go back to what the videos say. The downloaded files stay." data-confirm-ok="Reset songs">{{ L.reset_song }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
@@ -284,11 +289,16 @@
   })();
   // "Add own DB Entry": one song, one link
   document.getElementById('ownentry').addEventListener('click', e => {
+    const btn = e.currentTarget;
+    e.preventDefault();  // the form is sent once the link is given (requestSubmit doesn't click again)
     const n = sels().filter(c => c.checked).length;
-    if (n !== 1) { e.preventDefault(); alert('Select exactly one song: one database entry is one song.'); return; }
-    const link = prompt(e.target.dataset.help);
-    if (!link || !link.trim()) { e.preventDefault(); return; }
-    document.getElementById('db_link').value = link.trim();
+    if (n !== 1) { appAlert('Select exactly one song: one database entry is one song.'); return; }
+    askText({title: '{{ N.db_own }}', text: btn.dataset.help, placeholder: 'https://www.deezer.com/track/…',
+             ok: '{{ N.db_own }}'}).then(link => {
+      if (link === null) return;
+      document.getElementById('db_link').value = link;
+      btn.form.requestSubmit(btn);
+    });
   });
   // "Upload my own Cover": one image for every selected song
   document.getElementById('bulkcover').addEventListener('change', async e => {

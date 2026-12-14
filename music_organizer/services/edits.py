@@ -89,6 +89,10 @@ def undo_change(session: Session, change_id: int) -> Track:
     if change is None or change.undone:
         raise EditError("Nothing to undo")
     track = session.get(Track, change.track_id)
+    if change.field == "video":  # another upload became the song's video: the one before it is again
+        from music_organizer.services.videos import undo_video_change  # noqa: PLC0415
+        undo_video_change(session, track, change)
+        return track
     if getattr(track, change.field) != change.new_value:
         raise EditError(f"'{change.field}' was changed again afterwards; undo the newer change first")
     setattr(track, change.field, change.old_value)

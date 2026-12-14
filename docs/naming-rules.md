@@ -45,7 +45,9 @@ How the app *finds* those names is in [matching-rules.md](matching-rules.md).
   "Tielle & Gemie" plus "Tielle" and "Gemie" collapse into "Tielle, Gemie".
 - **Voice synths are always credited:** after the people (producer, singers), in their Latin name, without
   version: "Inabakumori, Kaai Yuki", "Hiiragi Magnetite, Kasane Teto" (重音テトSV → Kasane Teto). Vocaloid, UTAU,
-  Synthesizer V, CeVIO, VOICEROID and VOICEVOX voices (`metadata/voices.py`).
+  Synthesizer V, CeVIO, VOICEROID and VOICEVOX voices (`metadata/voices.py`). A song credited only to voices gets
+  its producer from VocaDB, else from a channel the video names as its own (never from a re-upload), see
+  [matching-rules.md](matching-rules.md#voice-synths).
 - **Character songs:** the characters are credited, not their voice actors. A credit "character (CV: voice
   actor)" says exactly who is who, in both forms databases use: "桜島麻衣(CV:瀬戸麻沙美), 古賀朋絵(CV:東山奈央)" and
   "桜島麻衣、古賀朋絵(CV:瀬戸麻沙美、東山奈央)". The names inside the CV brackets are dropped; everyone outside them

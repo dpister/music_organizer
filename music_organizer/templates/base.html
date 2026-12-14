@@ -31,6 +31,68 @@
       };
       dialog.showModal();
     });
+    // One window for "type or paste something" (never the browser's prompt()): askText({title, text,
+    // placeholder, ok}) answers the text, or null for Cancel. On an htmx button: data-ask="Title" (+ data-ask-text,
+    // -placeholder, -ok); the answer goes with the request as its HX-Prompt header.
+    function askText({title, text = "", placeholder = "", ok = "OK"}) {
+      const dialog = document.getElementById("ask-dialog"), input = dialog.querySelector("[data-part=answer]");
+      for (const [part, value] of [["title", title], ["text", text], ["ok", ok]]) {
+        const el = dialog.querySelector("[data-part=" + part + "]");
+        el.textContent = value; el.hidden = !value;
+      }
+      input.value = ""; input.placeholder = placeholder;
+      return new Promise(resolve => {
+        dialog.querySelector("form").onsubmit = ev => {
+          if (!input.value.trim()) { ev.preventDefault(); input.focus(); return; }
+          resolve(input.value.trim());
+        };
+        dialog.onclose = () => resolve(null);  // Cancel, Esc (after OK the answer was already given)
+        dialog.showModal(); input.focus();
+      });
+    }
+    // The upload window (Find another Upload): a button with hx-target="#picker-body" fills it and it opens;
+    // closing it empties it (the preview stops, the search is no longer asked about).
+    document.addEventListener("htmx:afterSwap", e => {
+      if (e.target.id !== "picker-body") return;
+      const dialog = document.getElementById("picker-dialog");
+      if (!dialog.open && e.target.innerHTML.trim()) {
+        dialog.showModal();
+        dialog.onclose = () => { e.target.innerHTML = ""; };
+      }
+      document.querySelectorAll("details.menu[open]").forEach(d => d.removeAttribute("open"));
+    });
+    function appAlert(text) {  // a message in the app's own window (never the browser's alert())
+      const dialog = document.getElementById("message-dialog");
+      dialog.querySelector("[data-part=text]").textContent = text;
+      dialog.showModal();
+    }
+    document.addEventListener("htmx:confirm", e => {
+      const elt = e.detail.elt;
+      if (!elt.hasAttribute || !elt.hasAttribute("data-ask")) return;
+      e.preventDefault();
+      askText({title: elt.dataset.ask, text: elt.dataset.askText, placeholder: elt.dataset.askPlaceholder,
+               ok: elt.dataset.askOk}).then(answer => {
+        if (answer === null) return;
+        elt._answer = answer; e.detail.issueRequest(true);
+      });
+    });
+    document.addEventListener("htmx:configRequest", e => {
+      const answer = e.detail.elt._answer;
+      if (answer === undefined) return;
+      e.detail.headers["HX-Prompt"] = encodeURIComponent(answer);
+      delete e.detail.elt._answer;
+    });
+    // The library opens as you left it: its tab, playlist and sort (not a search) are remembered, and every link
+    // to the bare library ("/": the navbar, the logo, "Library" on a song page) leads back to them.
+    addEventListener("DOMContentLoaded", () => {
+      if (location.pathname === "/") {
+        const view = new URLSearchParams(location.search);
+        view.delete("q");
+        localStorage.setItem("libraryView", view.toString());
+      }
+      const view = localStorage.getItem("libraryView");
+      if (view) document.querySelectorAll('a[href="/"]').forEach(a => a.setAttribute("href", "/?" + view));
+    });
     // A form that reloads the page (rename, change spelling, a button in a long list) keeps your place:
     // the page never jumps back to the top.
     document.addEventListener("submit", e => {
@@ -147,6 +209,24 @@
       <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
       <button type="button" class="danger-solid" data-part="ok"></button>
     </div>
+  </dialog>
+  <dialog id="ask-dialog" class="dialog">
+    <form method="dialog" class="stack">
+      <h3 data-part="title"></h3>
+      <p data-part="text"></p>
+      <input data-part="answer" type="text" autocomplete="off">
+      <div class="row end">
+        <button type="button" onclick="this.closest('dialog').close()">Cancel</button>
+        <button class="primary" data-part="ok"></button>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="picker-dialog" class="dialog"><div id="picker-body"></div></dialog>
+  <dialog id="message-dialog" class="dialog">
+    <form method="dialog" class="stack">
+      <p data-part="text"></p>
+      <div class="row end"><button class="primary">OK</button></div>
+    </form>
   </dialog>
   <dialog id="close-dialog" class="dialog">
     <h3>Close LibSync?</h3>

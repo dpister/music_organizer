@@ -6,8 +6,10 @@
 {% set matched = t.db_status == 'matched' and not t.db_dirty %}
 {% set entry = has_entry(t) %}
 <div class="steps">
-  {% if r.dead %}<span class="step bad" title="The YouTube video is gone: {{ r.src.unavailable_reason }}">Video gone</span>
-  {% elif r.src %}<a class="step ok" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The YouTube video is available. Click to open it">Video</a>
+  {% if r.video_queued %}<span class="step wait">Checking…</span>
+  {% elif r.dead %}<span class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}">{{ r.video }}</span>
+  {% elif r.age %}<a class="step {{ 'ok' if r.cookies else 'todo' }}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is 18+{{ '' if r.cookies else ': it needs YouTube cookies (Settings) to download' }}. Click to open it">18+</a>
+  {% elif r.src %}<a class="step ok{% if r.replacement %} alt{% endif %}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="{{ 'Another upload stands in for the video that is gone' if r.replacement else 'The YouTube video is available' }}. Click to open it">Video</a>
   {% else %}<span class="step todo" title="No upload linked yet">No video</span>{% endif %}
 
   {% if r.db_queued %}<span class="step wait">Checking…</span>

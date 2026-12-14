@@ -113,9 +113,19 @@ class Source(SQLModel, table=True):
     upload_date: str = ""
     best_abr: float | None = None
     best_acodec: str = ""
-    alive: bool = True
+    alive: bool = True  # LibSync can use this upload (False: gone, blocked here, members only)
     unavailable_reason: str = ""
+    # Why it can't be used, or 18+ (alive, needs cookies): "" | gone | blocked | members | age (sources/ytdlp.classify)
+    video_state: str = ""
     rejected: bool = False  # user said "wrong song": never suggest again
+    # "Find another Upload" found it; not used until you (or a sound match) choose it
+    suggested: bool = False
+    # Stands in for a dead upload: gives the audio and the playlist slot, the names stay the song's own video's
+    replacement: bool = False
+    # Where it came from: "" the import (a playlist), "search" (Find another Upload), "link" (Add video link).
+    # Reset Song keeps only the imported ones.
+    origin: str = ""
+    sound_match: float | None = None  # fingerprint similarity to the song's file (1.0 = the same sound)
     last_checked: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
 
@@ -172,6 +182,7 @@ class Job(SQLModel, table=True):
     message: str = ""
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
+    dismissed: bool = False  # ✕ in the jobs panel: no longer shown
 
 
 class Alias(SQLModel, table=True):

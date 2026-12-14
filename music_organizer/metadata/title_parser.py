@@ -463,6 +463,11 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
                     # 'Snow Halation - µ's [lyrics] | Love Live!': the piece after the last "|" names the source
                     artist, title = left, parts[1]
                     series = _series(parts[2])
+                elif len(parts) == 3 and not is_latin_text(left) and is_latin_text(parts[1]) \
+                        and is_latin_text(parts[2]):
+                    # '【手描き】ワールドイズマイン【PV】~ Hatsune Miku - World is Mine': the Japanese title first, then
+                    # "Artist - Title" in Latin letters
+                    artist, title = parts[1], parts[2]
                 elif anime_version and len(parts) == 2 and not series:
                     # 'Parasyte _ Next to you (Anime Version)': the anime, then the song
                     series, title = _series(left), right

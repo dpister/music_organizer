@@ -19,10 +19,16 @@ from music_organizer.metadata.covers import fetch_image, normalize_cover, save_c
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
 from music_organizer.services import aliases, anime_info
 from music_organizer.services.edits import set_field
-from music_organizer.metadata import fingerprint, http, romaji, voices
+from music_organizer.metadata import fingerprint, http, romaji, vocadb, voices
 from music_organizer.metadata.anime import clean_series_name
 from music_organizer.metadata.title_parser import ParseRules, edit_kind, parse_title, without_edit_kind
-from music_organizer.services.library import absolute_path, audio_file_for, file_exists, preferred_source
+from music_organizer.services.library import (
+    absolute_path,
+    audio_file_for,
+    file_exists,
+    names_source,
+    preferred_source,
+)
 from music_organizer.sources.ytdlp import fetch_video_info
 
 ANIME_SONG_SOURCES = ("AnimeThemes", "MyAnimeList", "Anime News Network")
@@ -371,7 +377,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     else is searched. It is a match only if it passes the same checks as a found entry (names, version, length,
     fits the video) and the audio fingerprint of the file doesn't point elsewhere; else it is a doubt. It is never
     discarded."""
-    src = preferred_source(session, track)
+    src = names_source(session, track)  # "the video" of the rules: the song's own, also after a replacement
     yt_duration = src.duration if src else None
     title_names, artist_names, queries = _search_queries(session, track)
     rejected = set(track.db_rejected or [])
@@ -613,6 +619,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         if not guessed:
             # series / Info can be cleaned even without a match
             changed = anime_info.enrich_anime(session, track, cfg, src)
+            credit_producer(session, track, src)
             if not _retry and {"title", "artist"} <= set(changed):
                 # the anime database had title and artist the other way round: search the music databases again
                 return check_track(session, track, cfg, accept, _retry=True, own=own)
@@ -1012,10 +1019,45 @@ def channel_artist(channel: str) -> str:
     return ""
 
 
+# What a fan's re-upload says about itself: then its channel is not the song's producer
+REUPLOAD_SIGNS = re.compile(
+    r"\b(?:english|eng|romaji|romanized|spanish|german|french|indonesian|vietnamese)\s*(?:sub(?:bed|s|titles?)?|lyrics?)"
+    r"|\bsub(?:bed|titled)\b|\bre-?upload(?:ed)?\b|\bfrom\s+nico\s*nico\b|\bnico\s*sound\b"
+    r"|\b(?:i\s+)?(?:do\s+not|don'?t)\s+own\b|\bnot\s+(?:my|mine)\b|\bno\s+copyright\s+infringement\b"
+    r"|\ball\s+(?:rights|credits?)\s+(?:go|goes|belongs?)\b|\bcredits?\s+(?:go(?:es)?\s+)?to\b", re.I)
+
+
+def channel_as_producer(channel: str, title: str, description: str = "") -> str:
+    """The uploading channel as the producer of a song the video credits only to a voice synth: only when the
+    video names the channel (title or description) and doesn't say it is a re-upload ('From nico nico!',
+    'English subs', 'I don't own'). '' otherwise."""
+    name = re.sub(r"\s*-\s*topic$", "", channel or "", flags=re.I).strip()
+    if not name or _LABELS.search(name) or voices.is_voice(name):
+        return ""
+    text = f"{title}\n{(description or '')[:3000]}"
+    if REUPLOAD_SIGNS.search(text):
+        return ""
+    return name if romaji.contained(name, text) else ""
+
+
+def voice_producers(title: str, artists: list[str], src) -> list[str]:
+    """Who made a song credited only to voices: VocaDB's producers, else the channel if the video names it as
+    its own (channel_as_producer). [] if neither."""
+    sung_by = [a for a in artists if voices.is_voice(a)]
+    try:
+        found = vocadb.producers(title, sung_by, src.duration if src is not None else None)
+    except Exception:  # noqa: BLE001 - VocaDB unreachable / limit: the channel rule alone
+        found = []
+    if found:
+        return found
+    channel = channel_as_producer(src.uploader or "", src.title or "", src.description or "") if src is not None else ""
+    return [channel] if channel else []
+
+
 def _credit_people_and_voices(session: Session, track: Track, src, video_voices: list[str]) -> None:
-    """After a match: voices the video names are credited after the people; a song credited only to a
-    voice gets the channel as its producer ('【GUMI】 GAME OVER' by channel 混乱P); a confirmed artist
-    channel is credited too ('ななひら / Nanahira' uploading Camellia's 'Petals')."""
+    """After a match: voices the video names are credited after the people; a song credited only to a voice
+    gets its producer (voice_producers: VocaDB, or a channel that names itself); a confirmed artist channel is
+    credited too ('ななひら / Nanahira' uploading Camellia's 'Petals')."""
     if track.is_locked("artist"):
         return
     current = split_artists(track.artist)
@@ -1027,11 +1069,23 @@ def _credit_people_and_voices(session: Session, track: Track, src, video_voices:
             confirmed = channel_artist(channel)
             if confirmed and not any(romaji.same_name(n, confirmed, 85) for n in known):
                 artists = voices.credit([*artists, confirmed])
-            elif not confirmed and all(voices.is_voice(a) for a in artists) and artists:
-                artists = voices.credit([re.sub(r"\s*-\s*topic$", "", channel, flags=re.I), *artists])
+    if artists and all(voices.is_voice(a) for a in artists) and track.variant != "cover":
+        artists = voices.credit([*voice_producers(track.title, artists, src), *artists])
     value = join_artists(artists)
     if value and value != track.artist:
         set_field(session, track, "artist", value, origin="database")
+
+
+def credit_producer(session: Session, track: Track, src) -> None:
+    """A song that is in no database and credited only to voices: its producer from VocaDB or the channel."""
+    if track.is_locked("artist") or track.is_hinted("artist") or track.variant == "cover":
+        return
+    artists = split_artists(track.artist)
+    if not artists or not all(voices.is_voice(a) for a in artists):
+        return
+    found = voice_producers(track.title, artists, src)
+    if found:
+        set_field(session, track, "artist", join_artists(voices.credit([*found, *artists])), origin="database")
 
 
 _SERIES_WORDS = re.compile(r"\b(?:series|anime|official|channel|project|tv)\b", re.IGNORECASE)
@@ -1061,6 +1115,6 @@ def judge_unjudged(session: Session) -> int:
     n = 0
     for t in session.exec(select(Track).where(Track.data_status == "", Track.db_status != "")):
         how = "fingerprint" if "AcoustID" in (t.db_note or "") else "anime" if t.db_source in ANIME_SONG_SOURCES else ""
-        judge_data(session, t, preferred_source(session, t), how)
+        judge_data(session, t, names_source(session, t), how)
         n += 1
     return n

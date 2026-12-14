@@ -7,7 +7,8 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 - SQLite via SQLModel; new model fields are auto-added as columns on startup (`db/session.py`)
 - yt-dlp (import/download), ffmpeg (conversion), mutagen (tags), Pillow (covers), rapidfuzz,
   pykakasi (Japanese readings, only to *compare* names across scripts: `metadata/romaji.py`)
-- Music databases: Deezer → iTunes → MusicBrainz, plus iTunes Japan for Japanese-script names (`metadata/musicdb.py`)
+- Music databases: Deezer → iTunes → MusicBrainz, plus iTunes Japan for Japanese-script names (`metadata/musicdb.py`); VocaDB for the
+  producer of a song credited only to a voice synth (`metadata/vocadb.py`, `matching.voice_producers`)
 - Anime databases: AnisongDB → AnimeThemes → Anime News Network encyclopedia (XML) → Jikan/MyAnimeList, plus
   AniList for official names and season numbers (`metadata/anime.py`; one season decision: `anime.season_from`;
   series alias groups carry the AniList id and the season of each name: `aliases.tie_series`). Every provider is retried with AniList's
@@ -56,6 +57,16 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   (`redetect_cover`) vs hints, locks and `matching.OWN_COVERS`. Nothing changes at app start or while a database
   is unreachable.
 - Each song is stored once. Playlists are published as `.m3u8` files and a `PLAYLISTS`/Grouping tag (`export/playlists.py`).
+- Dead videos (`services/videos.py`): what YouTube's answers mean is decided in `sources/ytdlp.classify_error` /
+  `read_video` only ("try again later" never marks a video dead); `Source.video_state` gone | blocked | members | age.
+  A video gone before the import gets its details from the Wayback Machine (`metadata/archive.py`). *Find another
+  Upload* compares the sound with the song's file (`fingerprint.similarity`); a replacement (`Source.replacement`)
+  only gives the audio: the names come from the song's own video (`library.names_source`). Choosing an upload is
+  `videos.use_upload` (History "video", Undo) + `app.refresh_after_pick` (as on import). One song: the upload
+  window (`_picker.html`, `app.picker_*`), one upload at a time with a preview; skipped ones are wrong sources. Plan: [docs/plans/dead-videos.md](docs/plans/dead-videos.md).
+- YouTube cookies only where needed (`ytdlp.base_opts(cookies=True)`: 18+ videos, private playlists; yt-dlp gets a
+  copy, `ytdlp.cookies_copy`: it rewrites the file it is given); signed in,
+  yt-dlp needs Deno (`tools.deno_path`, downloaded like ffmpeg) and yt-dlp-ejs (`yt-dlp[default]`).
 - Alternative names (`services/aliases.py`, Names page): a group = the names with one `canonical`; a name is in
   one group. Learn names only through `aliases.add` / `aliases.join` (they keep one group per name, refuse
   multi-artist credits and respect what you took apart: `AliasPair`). `guess=True` for names the app concluded.
@@ -67,7 +78,7 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   its next `ctx.progress()` or while waiting (`jobs.sleep`, used by `metadata/http.py`) by raising `JobCancelled`
   (a BaseException: `except Exception` doesn't catch it); the song it was on is not committed. So a job calls
   `ctx.progress()` at the start of each song, makes its online calls before it renames files, and commits per song.
-- ffmpeg and fpcalc: the folder set in Settings, else PATH, else the copy downloaded on request (Settings, ffmpeg
+- ffmpeg, fpcalc and Deno: the folder set in Settings (not Deno), else PATH, else the copy downloaded on request (Settings, ffmpeg
   banner) into `config.local_dir()\tools` (`services/tools.py`: GitHub release, SHA-256 checked; `ffmpeg_dir`,
   `fpcalc_path`). The launcher gives each server start the registry's current PATH (`launcher.server_env`), so
   a program installed while LibSync runs is found after ⏻ Restart.

@@ -389,7 +389,7 @@ def test_ytdlp_is_updated_once_a_day(local, monkeypatch):
                         subprocess.CompletedProcess(args, 0, "", ""))
     launcher.update_ytdlp()
     launcher.update_ytdlp()
-    assert len(runs) == 1 and runs[0][1:4] == ["-m", "pip", "install"] and runs[0][-2:] == ["-U", "yt-dlp"]
+    assert len(runs) == 1 and runs[0][1:4] == ["-m", "pip", "install"] and runs[0][-2:] == ["-U", "yt-dlp[default]"]
     assert (local / "yt-dlp-updated.txt").read_text() == date.today().isoformat()
 
 

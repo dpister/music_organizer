@@ -21,6 +21,8 @@ from music_organizer.metadata.title_parser import detect_variant, parse_title
         ("Porter Robinson - Shelter (Zedd Remix)", "x", "Shelter (Zedd Remix)", "Porter Robinson", "", "remix", "Music"),
         ("Song Name (sped up)", "x", "Song Name", "", "", "sped_up", "Music"),
         ("Crush 40 - Live and Learn", "x", "Live and Learn", "Crush 40", "", "original", "Music"),
+        ("【手描き】ワールドイズマイン【PV】~ Hatsune Miku - World is Mine", "Deviant Otaku", "World is Mine",
+         "Hatsune Miku", "", "original", "Music"),
     ],
 )
 def test_parse_title(raw, uploader, title, artist, series, variant, category):

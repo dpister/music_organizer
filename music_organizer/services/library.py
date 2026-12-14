@@ -24,8 +24,22 @@ def preferred_source(session: Session, track: Track) -> Source | None:
         src = session.get(Source, track.preferred_source_id)
         if src is not None:
             return src
-    return session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False)  # noqa: E712
+    return session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False,  # noqa: E712
+                                             Source.suggested == False)  # noqa: E712
                         .order_by(Source.alive.desc(), Source.id)).first()
+
+
+def names_source(session: Session, track: Track) -> Source | None:
+    """The upload the song's names come from ("what the video says"). Usually the preferred one; when that is a
+    replacement for a dead upload, the song's own video: the first upload that isn't a replacement, a suggestion
+    or marked as wrong song and whose title is known (from its snapshot, also when the video is gone)."""
+    src = preferred_source(session, track)
+    if src is None or not src.replacement:
+        return src
+    own = session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False,  # noqa: E712
+                                            Source.suggested == False, Source.replacement == False,  # noqa: E712
+                                            Source.title != "").order_by(Source.id)).first()
+    return own or src
 
 
 def playlist_names_for(session: Session, track_id: int) -> list[str]:

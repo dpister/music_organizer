@@ -9,6 +9,7 @@ import logging
 import queue
 import threading
 from contextlib import contextmanager
+from datetime import timedelta, timezone
 from typing import Any, Callable
 
 from sqlmodel import Session, select
@@ -285,15 +286,46 @@ def pending_for(track_id: int) -> set[str]:
         return set(_pending.get(track_id, {}))
 
 
-def recent_jobs(session: Session, limit: int = 15) -> list[Job]:
-    return list(session.exec(select(Job).order_by(Job.id.desc()).limit(limit)))
+# How long a finished job stays in the jobs panel (unless you dismiss it): long enough to read what happened.
+SHOWN_AFTER_DONE = timedelta(minutes=2)
+SHOWN_AFTER_PROBLEM = timedelta(minutes=10)  # failed or stopped: you may want to read why
+
+
+def _finished_at(job: Job):
+    fin = job.finished_at or job.created_at
+    return fin.replace(tzinfo=timezone.utc) if fin.tzinfo is None else fin  # SQLite keeps no time zone
+
+
+def recent_jobs(session: Session, limit: int = 6) -> list[Job]:
+    """The jobs panel: what is queued or running, and what finished a short while ago (not dismissed)."""
+    now = utcnow()
+    shown = []
+    for job in session.exec(select(Job).where(Job.dismissed == False).order_by(Job.id.desc()).limit(60)):  # noqa: E712
+        if job.status in ("queued", "running"):
+            shown.append(job)
+            continue
+        keep = SHOWN_AFTER_DONE if job.status == "done" else SHOWN_AFTER_PROBLEM
+        if now - _finished_at(job) <= keep:
+            shown.append(job)
+    return shown[:limit]
+
+
+def dismiss(session: Session, job_id: int | None = None) -> None:
+    """✕ on a finished job (or "Clear": every finished job): it leaves the jobs panel."""
+    query = select(Job).where(Job.status.not_in(["queued", "running"]), Job.dismissed == False)  # noqa: E712
+    if job_id is not None:
+        query = query.where(Job.id == job_id)
+    for job in session.exec(query):
+        job.dismissed = True
+        session.add(job)
+    session.commit()
 
 
 def mark_interrupted_jobs() -> None:
     """Jobs left 'running' from a previous app run are dead."""
     with Session(get_engine()) as s:
         for job in s.exec(select(Job).where(Job.status.in_(["queued", "running"]))):
-            job.status, job.message = "failed", "Interrupted (app restarted)"
+            job.status, job.message, job.finished_at = "failed", "Interrupted (app restarted)", utcnow()
             s.add(job)
         s.commit()
 

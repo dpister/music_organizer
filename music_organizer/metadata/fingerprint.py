@@ -34,6 +34,35 @@ def fingerprint(audio_path: Path, fpcalc: str) -> tuple[float, str]:
     return float(data["duration"]), data["fingerprint"]
 
 
+# Comparing two files directly (is this upload the same recording as my file?), on this computer. Measured on the
+# library: the same upload again 0.998, the official upload of the same recording 0.93, another version of the song
+# 0.77, a 90 s TV edit of it 0.86, another song about 0.5 (chance).
+SAME_SOUND = 0.90
+COMPARE_SECONDS = 120   # the first two minutes are compared
+MAX_SHIFT = 80          # how far the two may be shifted in time: 80 frames of ~0.124 s = 10 s (a longer intro)
+
+
+def raw_fingerprint(audio_path: Path, fpcalc: str, seconds: int = COMPARE_SECONDS) -> tuple[float, list[int]]:
+    """(duration in seconds, the fingerprint as numbers: 32 bits per ~0.124 s) of the start of a file."""
+    out = procs.run([fpcalc, "-raw", "-json", "-length", str(seconds), str(audio_path)], capture_output=True,
+                    text=True, timeout=120, check=True)
+    data = json.loads(out.stdout)
+    return float(data["duration"]), [int(x) & 0xFFFFFFFF for x in data["fingerprint"]]
+
+
+def similarity(a: list[int], b: list[int], max_shift: int = MAX_SHIFT, min_overlap: int = 50) -> float:
+    """How alike two raw fingerprints are, 0.5 (unrelated) to 1.0 (the same sound): the share of equal bits at the
+    time shift where they agree best."""
+    best = 0.0
+    for shift in range(-max_shift, max_shift + 1):
+        lo, hi = max(0, -shift), min(len(a), len(b) - shift)
+        if hi - lo < min_overlap:
+            continue
+        differ = sum((a[i] ^ b[i + shift]).bit_count() for i in range(lo, hi))
+        best = max(best, 1.0 - differ / (32 * (hi - lo)))
+    return best
+
+
 def lookup(api_key: str, duration: float, fp: str) -> list[tuple[float, DbCandidate]]:
     """AcoustID matches as (score, candidate), best first. Only recordings MusicBrainz knows."""
     body = urllib.parse.urlencode({

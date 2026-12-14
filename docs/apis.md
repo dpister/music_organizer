@@ -25,7 +25,9 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 | Anime News Network | `ann` | Anime themes from the encyclopedia (XML) | `animenewsnetwork.com/encyclopedia/api.xml` | none |
 | Jikan (MyAnimeList) | `jikan` | Anime themes of a series | `api.jikan.moe/v4/anime` | none |
 | AniList | `anilist` | Official anime names, AniList id, season number (prequel chain), "is this an anime at all?" | `graphql.anilist.co` (POST, GraphQL) | none |
-| YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download | yt-dlp | optional cookies (Settings) |
+| YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download; *Check Video* (one call per upload); *Find another Upload* (a search, at most three, and the audio of up to three uploads to compare) | yt-dlp | optional cookies (Settings) |
+| Wayback Machine (Internet Archive) | `archive` | What a video was that was gone before LibSync saw it (*Check Video*): the saved copies of its watch page, then a binary search over them for the newest copy that still shows the video (about log2(copies) reads, at most 10) (`metadata/archive.py`) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` | none |
+| VocaDB | `vocadb` | The producer of a song credited only to a voice synth (Vocaloid, UTAU, SynthV): one song search by title at the database check (`metadata/vocadb.py`) | `vocadb.net/api/songs` | none |
 | Cover images | `images` | Cover downloads: YouTube thumbnails (`i.ytimg.com`), Cover Art Archive, Deezer and Apple image servers | image URLs | none |
 | GitHub | `github` | Only when you click "Download it" / "Download the latest version" (Settings, ffmpeg banner): the latest release of ffmpeg (`yt-dlp/FFmpeg-Builds`) or fpcalc (`acoustid/chromaprint`), then its zip (`services/tools.py`) | `api.github.com/repos/<repo>/releases/latest`, the release file's download URL | none |
 
@@ -38,12 +40,12 @@ Order of use:
 Not a service of the app: once a day the launcher runs `pip install -U yt-dlp` (PyPI), before the server starts.
 Nothing about your library is sent.
 
-## Program downloads (ffmpeg, fpcalc)
+## Program downloads (ffmpeg, fpcalc, Deno)
 - `http.download(url, provider, dest, on_progress)` saves a large file piece by piece (1 MB) and counts as one
   call. It gives up after 30 s without a byte, and stops at once when the job is stopped. A failure doesn't pause
   the service: you asked for it and may try again at once.
 - `services/tools.py` picks the release file for this computer (ffmpeg: `win64` or `winarm64`, the "shared" build
-  with its DLLs; fpcalc: `windows-x86_64`). The file is refused if GitHub gives no SHA-256 for it, and not used
+  with its DLLs; fpcalc: `windows-x86_64`; Deno: `deno-x86_64-pc-windows-msvc`). The file is refused if GitHub gives no SHA-256 for it, and not used
   if the SHA-256 differs. Only the programs (and ffmpeg's DLLs) are taken out of the zip, by name, into
   `%LOCALAPPDATA%\LibSync\tools\<program>`. An older copy is replaced only once the new one starts.
 - Sent: the User-Agent and the two URLs. Nothing about your library.
@@ -67,6 +69,8 @@ publishes nothing, the limit is a conservative one of ours.
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (polite, avoids blocks) |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | GitHub: 60 API requests / hour without an account; ours (2 calls per download) |
+| Wayback Machine | 1 s | 15 | 500 | ours (none published; it slows down busy clients) |
+| VocaDB | 1 s | 40 | 2000 | ours (none published) |
 | any other name | 1 s | 30 | 1 000 | default |
 
 - The per-minute limit is a rolling 60 seconds; the daily budget resets at midnight (local date).
@@ -81,7 +85,10 @@ publishes nothing, the limit is a conservative one of ours.
 - **Still failing** (a 5xx or 429 answer, a timeout, no connection): the service is paused for 5 minutes
   (`ProviderDown`), so one outage doesn't slow down every song. Cover image downloads don't pause anything.
 - **404 / 400** are answers ("no such entry"), not failures: nothing is paused.
-- A request times out after 8 seconds.
+- A request times out after 8 seconds (the Wayback Machine: 45 s, it takes its time to serve an old copy).
+- **Certificates:** Python (since 3.13) refuses certificate chains that break one strict rule. archive.org's
+  GoDaddy intermediate certificate does, although the chain is valid: for the services in `http.LEGACY_TLS` (only
+  `archive`) that one rule is left out; the chain and the host name are still verified.
 - `http.is_down(provider)` says whether a service is paused or out of budget.
 
 ## Status (the Services page)
@@ -108,8 +115,15 @@ publishes nothing, the limit is a conservative one of ours.
 
 ## What is sent
 - The search terms: song titles, artist names, anime names, video ids and URLs. For AcoustID, the audio
-  fingerprint and length of a downloaded file, plus your AcoustID API key.
+  fingerprint and length of a downloaded file, plus your AcoustID API key. To VocaDB: the song's title. To the Wayback Machine: the address of
+  the video's YouTube page. Comparing the sound of two uploads (*Find another Upload*) sends nothing: it runs on
+  this computer.
 - The User-Agent `LibSync/0.1 ( https://github.com/dpister/music_organizer )`. It names the project
   repository, never an email address.
-- Cookies (Settings) are only used by yt-dlp, for YouTube.
+- Cookies (Settings) are only used by yt-dlp, for YouTube, and only where YouTube needs a sign-in: an 18+ video
+  (it is asked without them first) and a playlist that can't be read without them. Everything else goes without the
+  account. yt-dlp is given a fresh copy of the file each time (`ytdlp.cookies_copy`, in this computer's folder):
+  it writes the cookies back when it is done and drops the ones YouTube expired, which would empty your file.
+  Signed in, YouTube's JavaScript challenges must be answered: yt-dlp-ejs (comes with `yt-dlp[default]`)
+  with Deno (Settings → Programs).
 - Nothing else: no library contents, file paths or account data.

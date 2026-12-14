@@ -1,6 +1,6 @@
 {# The script of the state menus (_pipeline.html), shared by the library and the details page. #}
 <script>
-  document.body.addEventListener('app-alert', e => alert(e.detail.value));
+  document.body.addEventListener('app-alert', e => appAlert(e.detail.value));
   // State menus float on top of the page (fixed position, so the scrollable table can't clip them).
   function closeMenus(except) { document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; }); }
   document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));

@@ -1,5 +1,9 @@
 {% set running = running_job() %}{% if running %}<span hidden class="running-job" data-label="{{ running }}"></span>{% endif %}{# Quit / Restart ask first (base.html) #}
-{% for j in jobs[:6] %}
+{% if jobs|selectattr('status', 'in', ['done', 'failed', 'cancelled'])|list|length > 1 %}
+<div class="row end"><button type="button" class="ghost jobstop" hx-post="/jobs/clear" hx-target="closest .jobs" hx-swap="innerHTML"
+  title="Take every finished job out of this panel (they also leave on their own: after 2 minutes, failed or stopped ones after 10)">{{ L.jobs_clear }}</button></div>
+{% endif %}
+{% for j in jobs %}
 <div class="job {{ j.status }}">
   <div class="jobhead"><strong>{{ j.label }}</strong>
     {% if j.status in ('queued', 'running') %}
@@ -7,6 +11,8 @@
       {% else %}<button type="button" class="ghost jobstop" title="Stop after the song it is on: that song stays as it was"
         hx-post="/jobs/{{ j.id }}/stop" hx-target="closest .jobs" hx-swap="innerHTML">{{ L.job_stop }}</button>{% endif %}
     {% endif %}
+    {% if j.status not in ('queued', 'running') %}<button type="button" class="ghost jobstop" title="{{ N.job_dismiss }}: take it out of this panel"
+        hx-post="/jobs/{{ j.id }}/dismiss" hx-target="closest .jobs" hx-swap="innerHTML">{{ I.job_dismiss }}</button>{% endif %}
     <span class="muted small">{{ j.status }}{% if j.status == 'running' and j.total %} · {{ j.progress }}/{{ j.total }}{% endif %}</span></div>
   {% if j.status == 'running' and j.total %}<progress max="{{ j.total }}" value="{{ j.progress }}"></progress>{% endif %}
   {% if j.message %}<div class="small jobmsg">{{ j.message }}</div>{% endif %}

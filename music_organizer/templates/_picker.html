@@ -1,0 +1,60 @@
+{# The upload window (Find another Upload): the best upload found, with a preview; Use this Upload or Find something
+   else. Shown in #picker-dialog (base.html); every answer replaces this content. Needs t, best, more, searching,
+   own, current, length, note, error, search_url (app.picker_view). #}
+{% macro mmss(sec) %}{% if sec %}{{ (sec // 60)|int }}:{{ '%02d'|format((sec % 60)|int) }}{% endif %}{% endmacro %}
+<div class="picker stack">
+  <div class="row picker-head">
+    <h3>{{ N.video_find }}</h3>
+    <button type="button" class="icon-btn" title="Close" onclick="this.closest('dialog').close()">{{ icon('x') }}</button>
+  </div>
+  <p class="muted small">For <strong>{{ t.title }}</strong>{% if t.artist %} · {{ t.artist }}{% endif %}{% if length %} · {{ mmss(length) }}{% endif %}
+    {% if current and current.video_state %}<br>The song's video: {{ current.title or current.external_id }}{% if current.uploader %} ({{ current.uploader }}){% endif %}, {{ (current.unavailable_reason or 'no longer played').rstrip('.') }}.{% endif %}</p>
+
+  {% if best %}
+  {% set sound = best.sound_match %}
+  <div class="preview stack tight">
+    <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"></a>
+    {# the audio is fetched as soon as the window opens; the circle turns until it can play #}
+    <div class="row audio-row">
+      <audio controls preload="auto" src="/tracks/{{ t.id }}/picker/{{ best.id }}/audio"
+        oncanplay="this.parentElement.classList.add('ready')"
+        onerror="this.parentElement.classList.add('failed')"></audio>
+      <span class="spinner" title="Fetching the audio"></span>
+    </div>
+    <span class="muted small failed-note">No preview: the audio couldn't be fetched. Watch it on YouTube (click the picture).</span>
+  </div>
+  <div class="stack tight">
+    <a href="{{ best.url }}" target="_blank" rel="noopener"><strong>{{ best.title or best.external_id }}</strong></a>
+    <span class="muted small">{{ best.uploader }}{% if best.duration %} · {{ mmss(best.duration) }}{% endif %}</span>
+    <span class="small">
+      {% if sound is none %}<span class="muted">Sound not compared ({{ best.unavailable_reason or 'no downloaded file of the song' }})</span>
+      {% elif sound >= 0.9 %}{{ icon('check', 'ok') }} Sounds the same as your file ({{ (sound * 100)|round|int }} %)
+      {% else %}{{ icon('triangle-alert', 'warn') }} Sounds different from your file ({{ (sound * 100)|round|int }} %): another recording or version?{% endif %}
+    </span>
+  </div>
+  <div class="row end">
+    <button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/next" hx-target="#picker-body"
+      title="This upload isn't the song: it is never suggested again (Wrong sources on the song page). The next one is shown; when none is left, YouTube is searched again">{{ L.video_next }}</button>
+    <button type="button" class="primary" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/use" hx-target="#picker-body"
+      title="This upload becomes the song's video{{ ' (the names stay those of the video that is gone)' if current and current.video_state else '' }}. Then, as on import: database search and cover. Undo in the History">{{ L.video_use }}</button>
+  </div>
+  <p class="muted small">{% if more > 0 %}{{ more }} more found.{% else %}The last one found: Find something else searches YouTube again.{% endif %}</p>
+
+  {% elif searching %}
+  <div hx-get="/tracks/{{ t.id }}/picker" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
+    <p>Searching YouTube for uploads with the same length and version, and comparing their sound with your file…</p>
+    <p class="muted small">This takes about a minute (progress in the jobs panel). You can close this window: the uploads found wait for you.</p>
+  </div>
+
+  {% else %}
+  <p>{% if note %}Nothing (more) to show: {{ note }}.{% else %}Nothing (more) found.{% endif %}</p>
+  <form class="stack tight" hx-post="/tracks/{{ t.id }}/picker-link" hx-target="#picker-body">
+    <span class="small">Find it yourself: <a href="{{ search_url }}" target="_blank" rel="noopener">{{ L.video_search }}</a>, copy the link of the right video and paste it here.</span>
+    <div class="row">
+      <input name="url" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off" class="grow">
+      <button class="primary">{{ L.video_add }}</button>
+    </div>
+  </form>
+  {% endif %}
+  {% if error %}<div class="banner bad small">{{ error }}</div>{% endif %}
+</div>

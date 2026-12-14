@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import json
+import ssl
 import threading
 import time
 import urllib.error
@@ -25,6 +26,7 @@ from music_organizer.services import jobs
 
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
+TIMEOUTS = {"archive": 45}  # the Wayback Machine takes its time to serve an old copy
 DOWN_PAUSE = 300
 
 
@@ -50,8 +52,23 @@ LIMITS: dict[str, Limit] = {
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
     "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
+    "archive": Limit(1.0, 15, 500, "Wayback Machine: ours (no published limit; it slows down busy clients)"),
+    "vocadb": Limit(1.0, 40, 2000, "VocaDB: ours (no published limit; 1 / second)"),
 }
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
+
+# Services whose certificate chain Python's strict check (on by default since 3.13) refuses although it is valid:
+# archive.org's GoDaddy intermediate certificate doesn't mark its CA flag as critical. The chain and the host name
+# are still verified; only that one strict rule is left out, for these services only.
+LEGACY_TLS = frozenset({"archive"})
+
+
+def _tls_context(provider: str) -> ssl.SSLContext | None:
+    if provider not in LEGACY_TLS:
+        return None  # urllib's default
+    ctx = ssl.create_default_context()
+    ctx.verify_flags &= ~ssl.VERIFY_X509_STRICT
+    return ctx
 
 
 @dataclass(frozen=True)
@@ -87,6 +104,10 @@ SERVICES: dict[str, Service] = {
     "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
     # rate_limit is not counted against GitHub's limit
     "github": Service("GitHub", "Downloads of ffmpeg and fpcalc (Settings)", "https://api.github.com/rate_limit"),
+    "archive": Service("Wayback Machine", "What a video was that LibSync never saw before it was gone",
+                       "https://archive.org/wayback/available?url=youtube.com"),
+    "vocadb": Service("VocaDB", "Producers of songs credited only to a voice synth (Vocaloid)",
+                      "https://vocadb.net/api/songs?query=test&maxResults=1"),
 }
 
 
@@ -196,8 +217,8 @@ def _answered(e: Exception) -> bool:
     return isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
 
 
-def _open(request: urllib.request.Request, timeout: float) -> bytes:
-    with urllib.request.urlopen(request, timeout=timeout) as resp:
+def _open(request: urllib.request.Request, timeout: float, provider: str = "") -> bytes:
+    with urllib.request.urlopen(request, timeout=timeout, context=_tls_context(provider)) as resp:
         return resp.read()
 
 
@@ -215,7 +236,7 @@ def check(provider: str) -> bool | None:
         except LimitReached:
             return None
         try:
-            _open(urllib.request.Request(service.probe, data=service.data, headers=headers), TIMEOUT)
+            _open(urllib.request.Request(service.probe, data=service.data, headers=headers), TIMEOUT, provider)
         except Exception as e:  # noqa: BLE001
             if _answered(e):
                 break
@@ -316,7 +337,8 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
         acquire(provider, min_interval)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers),
-                                        timeout=TIMEOUT) as resp:
+                                        timeout=TIMEOUTS.get(provider, TIMEOUT),
+                                        context=_tls_context(provider)) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
             # 429 = too many requests; MusicBrainz answers 503 when you go too fast. Wait as long as the service

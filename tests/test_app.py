@@ -711,7 +711,7 @@ def test_services_page_status_and_check_now(env, session, monkeypatch):
     http.reset()
     asked = []
 
-    def fake_open(request, timeout):
+    def fake_open(request, timeout, provider=""):
         asked.append(request.full_url)
         if "deezer" in request.full_url:
             raise urllib.error.URLError("offline")
@@ -738,7 +738,7 @@ def test_services_page_status_and_check_now(env, session, monkeypatch):
     assert http.is_down("deezer") and not http.is_down("musicbrainz")
     assert part.count("dot\"></span>Up") == len(http.SERVICES) - 2 and part.count("dot\"></span>Down") == 2
     # the next check finds deezer answering again: its pause ends
-    monkeypatch.setattr(http, "_open", lambda request, timeout: b"")
+    monkeypatch.setattr(http, "_open", lambda request, timeout, provider="": b"")
     assert http.check("deezer") is True and not http.is_down("deezer")
     http.reset()
 

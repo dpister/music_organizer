@@ -51,6 +51,7 @@ _VERSION = re.compile(r"(?:(?:\s+|(?<=[^ -~]))[(（]?\s*(?:sv|synthesizer\s*v|v\
 def _key(name: str) -> str:
     s = unicodedata.normalize("NFKC", name or "").strip()
     s = _VERSION.sub("", s).strip()
+    s = re.sub(r"^(?:v\d+x?|vocaloid\s*\d?)\s+", "", s, flags=re.IGNORECASE)  # VocaDB: 'V3 GUMI (Power)'
     return re.sub(r"[\s・·]+", " ", s).lower()
 
 

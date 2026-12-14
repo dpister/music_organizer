@@ -1,9 +1,11 @@
-r"""ffmpeg and fpcalc, downloaded on request (Settings → This computer, the "ffmpeg wasn't found" banner).
+r"""ffmpeg, fpcalc and Deno, downloaded on request (Settings → This computer, the "ffmpeg wasn't found" banner).
 
 - From their official GitHub releases (through `metadata/http.py`, provider "github"):
   ffmpeg: yt-dlp's own builds (yt-dlp/FFmpeg-Builds, the build yt-dlp recommends), win64 or winarm64, "shared"
   (the exe files with their DLLs: about 90 MB instead of 200);
-  fpcalc: Chromaprint's (acoustid/chromaprint), Windows x86_64 (also runs on ARM).
+  fpcalc: Chromaprint's (acoustid/chromaprint), Windows x86_64 (also runs on ARM);
+  Deno: the JavaScript runtime yt-dlp uses for YouTube's challenges when signed in with cookies (18+ videos)
+  (denoland/deno), Windows x86_64.
 - The zip is checked against the SHA-256 GitHub gives for the file; only the programs (and ffmpeg's DLLs) are
   taken out of it, into `%LOCALAPPDATA%\LibSync\tools\<tool>` (this computer's: `config.local_dir()`).
 - Where a program is found (`ffmpeg_dir`, `fpcalc_path`): the folder set in Settings, else PATH, else the downloaded
@@ -38,11 +40,14 @@ class Tool:
     repo: str                    # GitHub owner/name; its latest release is used
     exe: str                     # the program that must be there afterwards
     about: str                   # where it comes from, for the page
+    version_arg: str = "-version"  # the argument that makes it say its version (does it start?)
 
     def asset_pattern(self) -> re.Pattern:
         if self.name == "ffmpeg":
             arch = "winarm64" if _arm64() else "win64"
             return re.compile(rf"ffmpeg-master-latest-{arch}-gpl-shared\.zip")
+        if self.name == "deno":
+            return re.compile(r"deno-x86_64-pc-windows-msvc\.zip")
         return re.compile(r"chromaprint-fpcalc-[\d.]+-windows-x86_64\.zip")
 
     def keep(self, member: str) -> bool:
@@ -51,12 +56,13 @@ class Tool:
         if self.name == "ffmpeg":
             return path.parent.name == "bin" and (path.suffix.lower() == ".dll"
                                                   or path.name.lower() in ("ffmpeg.exe", "ffprobe.exe"))
-        return path.name.lower() == "fpcalc.exe"
+        return path.name.lower() == self.exe
 
 
 TOOLS = {
     "ffmpeg": Tool("ffmpeg", "yt-dlp/FFmpeg-Builds", "ffmpeg.exe", "yt-dlp's ffmpeg builds on GitHub, about 90 MB"),
     "fpcalc": Tool("fpcalc", "acoustid/chromaprint", "fpcalc.exe", "Chromaprint on GitHub, about 2 MB"),
+    "deno": Tool("deno", "denoland/deno", "deno.exe", "Deno on GitHub, about 45 MB", "--version"),
 }
 VERSION_FILE = "libsync-download.json"
 
@@ -115,6 +121,12 @@ def fpcalc_path(configured: str = "") -> str | None:
     return str(found) if found else None
 
 
+def deno_path() -> str | None:
+    """Deno for yt-dlp: on PATH, else the downloaded copy."""
+    found = shutil.which("deno") or downloaded("deno")
+    return str(found) if found else None
+
+
 def status(cfg: Config) -> dict:
     """For the pages: per tool, found or not, and whether the one in use is the downloaded copy."""
     fpcalc = fpcalc_path(cfg.fpcalc_location)
@@ -124,6 +136,9 @@ def status(cfg: Config) -> dict:
         "fpcalc": {"found": fpcalc is not None, "path": fpcalc,
                    "downloaded": fpcalc is not None and fpcalc == str(downloaded("fpcalc") or ""),
                    "info": downloaded_info("fpcalc"), "about": TOOLS["fpcalc"].about},
+        "deno": {"found": deno_path() is not None, "path": deno_path(),
+                 "downloaded": deno_path() is not None and deno_path() == str(downloaded("deno") or ""),
+                 "info": downloaded_info("deno"), "about": TOOLS["deno"].about},
     }
 
 
@@ -163,19 +178,31 @@ def unpack(tool: Tool, archive: Path, target: Path) -> list[str]:
     return names
 
 
-def runs(exe: Path) -> bool:
-    """Does the program start? (`-version`: both ffmpeg and fpcalc know it.)"""
+def runs(exe: Path, version_arg: str = "-version") -> bool:
+    """Does the program start? (It is asked for its version.)"""
     try:
-        return procs.run([str(exe), "-version"], capture_output=True, timeout=30).returncode == 0
+        return procs.run([str(exe), version_arg], capture_output=True, timeout=30).returncode == 0
     except OSError:
         return False
+
+
+def _rename(src: Path, dst: Path, tries: int = 20) -> None:
+    """Rename a folder; Windows refuses for a moment while a virus scanner reads a new program in it."""
+    for attempt in range(tries):
+        try:
+            src.rename(dst)
+            return
+        except PermissionError:
+            if attempt == tries - 1:
+                raise
+            jobs.sleep(0.5)
 
 
 def job_download(ctx: jobs.JobContext, name: str) -> str:
     """Download the latest release of `name` and put it in tools/<name> (an older copy is replaced only once the
     new one works)."""
     if sys.platform != "win32":
-        raise ToolError("Downloads of ffmpeg and fpcalc are for Windows; install them with your package manager.")
+        raise ToolError("Downloads of ffmpeg, fpcalc and Deno are for Windows; install them with your package manager.")
     tool = TOOLS[name]
     ctx.progress(0, 0, "Looking up the latest release")
     release, asset = latest_asset(tool)
@@ -202,15 +229,15 @@ def job_download(ctx: jobs.JobContext, name: str) -> str:
         shutil.rmtree(new, ignore_errors=True)
         new.mkdir()
         unpack(tool, part, new)
-        if not runs(new / tool.exe):
+        if not runs(new / tool.exe, tool.version_arg):
             raise ToolError(f"The downloaded {tool.exe} does not start.")
         (new / VERSION_FILE).write_text(json.dumps({"release": release, "file": asset["name"],
                                                     "date": date.today().isoformat()}), encoding="utf-8")
         final = base / name
         shutil.rmtree(old, ignore_errors=True)
         if final.exists():
-            final.rename(old)  # a program in use can't be deleted, but its folder can be renamed
-        new.rename(final)
+            _rename(final, old)  # a program in use can't be deleted, but its folder can be renamed
+        _rename(new, final)
         shutil.rmtree(old, ignore_errors=True)
     finally:
         part.unlink(missing_ok=True)

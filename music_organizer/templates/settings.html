@@ -90,7 +90,7 @@
     <legend>Programs</legend>
     {% macro tool_line(name, t) -%}
       {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>{% endif %}
-      {% if tool_job == name %}<span class="small">Downloading… (progress in the jobs panel)</span>
+      {% if tool_job == name %}<span class="small" hx-get="/app/tool-wait?name={{ name }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
       {% elif not t.found or t.downloaded %}<div class="row">
         <button form="tools" name="name" value="{{ name }}">{{ L.tool_update if t.downloaded else L.tool_download }}</button>
         <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
@@ -107,14 +107,19 @@
         <span class="muted small">{% if tools.fpcalc.found %}{% if not tools.fpcalc.downloaded %}{{ icon('check', 'ok') }} Found {{ tools.fpcalc.path }}{% endif %}{% else %}NOT found: only needed for audio fingerprints.{% endif %}</span></label>
       {{ tool_line('fpcalc', tools.fpcalc) }}
     </div>
+    <div class="stack field">
+      <span>Deno (for 18+ videos)
+        <span class="muted small">{% if tools.deno.found %}{% if not tools.deno.downloaded %}{{ icon('check', 'ok') }} Found {{ tools.deno.path }}{% endif %}{% else %}NOT found: needed for 18+ downloads.{% endif %}</span></span>
+      {{ tool_line('deno', tools.deno) }}
+    </div>
   </fieldset>
 
   <fieldset class="box">
     <legend>YouTube cookies</legend>
     <label>Cookies file
       <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt">
-      <span class="muted small">cookies.txt from your browser; used for importing and downloading. Takes priority over the option below.<br>
-      Export it with a browser extension like <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a>.</span></label>
+      <span class="muted small">For 18+ videos and private playlists. Export it with <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a> from a private window, then close it.
+      {% if (c.cookies_file or c.cookies_from_browser) and not tools.deno.found %}<br><strong>Needs Deno</strong> (Programs, above): without it YouTube gives no audio to a signed-in download.{% endif %}</span></label>
     <label>Cookies from browser
       <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
       <span class="muted small">Alternatively, type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
