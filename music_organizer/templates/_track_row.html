@@ -30,7 +30,9 @@
   <td class="fname c-file {% if not r.has_file %}planned{% endif %}" title="{{ r.file.path if r.has_file else 'Not downloaded yet; this is the name it will get' }}">{{ r.filename }}</td>
   <td class="pls c-pls">
     {# a narrow table (style.css): no names, the button says how many playlists and opens the list #}
-    <span class="plnames">{{ r.playlists|join(', ') }}</span>
+    {# at most three names; "+N more" opens the tick list #}
+    {% set pls = r.playlists|list %}
+    <span class="plnames">{{ pls[:3]|join(', ') }}{% if pls|length > 3 %} <button type="button" class="plmore">+{{ pls|length - 3 }} more</button>{% endif %}</span>
     {% if playlists %}
     <details class="menu plmenu" data-row="{{ t.id }}">
       <summary class="plus" title="{{ r.playlists|join(', ') ~ ' · ' if r.playlists }}Add to / remove from playlists"><span class="wide-only">{{ icon('plus') }}</span><span class="narrow-only">{{ r.playlists|length }} {{ icon('chevron-down', 'caret') }}</span></summary>

@@ -163,6 +163,15 @@ button.step:hover, a.step:hover { filter: brightness(1.1); border-width: 1px; bo
 h3 { margin-top: 24px; }
 .bulkgrid { display: flex; flex-direction: column; gap: 6px; }
 .bulkline { display: grid; grid-template-columns: 110px minmax(160px, 1fr) max-content; gap: 8px; align-items: center; }
+/* Library's Edit data box: a narrow name column ("Origin"); a wide box has room for "Series / Game / Album" */
+.bulkgrid { container-type: inline-size; }
+.bulkgrid .bulkline { grid-template-columns: 68px minmax(160px, 1fr) max-content; }
+.bulkgrid .lablong { display: none; }
+@container (min-width: 640px) {
+  .bulkgrid .bulkline { grid-template-columns: 150px minmax(160px, 1fr) max-content; }
+  .bulkgrid .lablong { display: inline; }
+  .bulkgrid .labshort { display: none; }
+}
 .bulkline label { font-weight: 600; }
 .step.ok.alt { border-style: dashed; }
 
@@ -303,17 +312,18 @@ dialog.dialog button.danger-solid:hover { filter: brightness(1.15); }
 table.library { table-layout: fixed; }
 table.library col.c-sel { width: 40px; }
 table.library col.c-cover { width: 56px; }
-table.library col.c-title { width: 16%; }  /* shares: shrunk together to fit */
-table.library col.c-artist { width: 12%; }
-table.library col.c-series { width: 12.5%; }
-table.library col.c-info { width: 6%; }
-table.library col.c-category { width: 9%; }
-table.library col.c-variant { width: 7.5%; }
+table.library col.c-title { width: 18%; }  /* shares: shrunk together to fit */
+table.library col.c-artist { width: 13.5%; }
+table.library col.c-series { width: 14%; }
+/* short values: lengths, as wide as their header or their usual values ("Season 2", "Instrumental") */
+table.library col.c-info { width: 76px; }
+table.library col.c-category { width: 84px; }
+table.library col.c-variant { width: 104px; }
 table.library col.c-more { width: 0; }  /* only in a narrow table (below) */
 /* State: a length, not a share (a share is shrunk with the others): about a quarter of the table, at least two
    pills a line, at most three */
 table.library col.c-state { width: clamp(232px, calc(25vw - 84px), 400px); }
-table.library col.c-file { width: 11%; }
+table.library col.c-file { width: 10%; }
 table.library col.c-pls { width: 9%; }
 table.library col.c-details { width: 60px; }
 table.library th, table.library td { padding: 8px 8px; overflow-wrap: anywhere; }
@@ -636,7 +646,7 @@ table.library :is(th, td).c-more > * { display: none; }
   table.library col.c-title { width: 22%; }
   table.library col.c-artist { width: 16%; }
   table.library col.c-series { width: 17%; }
-  table.library col.c-more { width: 13%; }
+  table.library col.c-more { width: 112px; }
   table.library col.c-pls { width: 62px; }
   table.library col.c-details { width: 44px; }
   /* the Playlists header may also use the room over the Details column (whose header is empty) */
@@ -658,6 +668,13 @@ table.library :is(th, td).c-more > * { display: none; }
 .tagpill { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 10px;
   background: var(--g800); color: var(--g200); white-space: nowrap; }
 .tagpill.plain { font-weight: 400; color: var(--g400); }
+table.library .tagpill { white-space: normal; }  /* "Slowed + Reverb" in two lines rather than over the next column */
+/* a header with a long and a short name (Origin): the long one when it fits (script in library.html) */
+table.library th .thshort, table.library th.long .thlong { display: inline; }
+table.library th .thlong, table.library th.long .thshort { display: none; }
+/* Playlists: "+N more" after three names opens the tick list */
+td.pls .plmore { all: unset; cursor: pointer; color: var(--link); white-space: nowrap; }
+td.pls .plmore:hover { text-decoration: underline; }
 table.library td.c-more .moreitem { cursor: text; padding: 2px 4px; margin: 0 -4px; border-radius: 6px; overflow-wrap: anywhere; }
 table.library td.c-more .moreitem + .moreitem { margin-top: 4px; }
 table.library td.c-more .moreitem:hover { outline: 1px dashed var(--g600); outline-offset: -1px; }

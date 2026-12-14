@@ -24,11 +24,11 @@
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}
-{% macro th(key, label, col, tip='') -%}
+{% macro th(key, label, col, tip='', long='') -%}
 {# 1st click: ascending, 2nd: descending, 3rd: back to the normal order #}
 {% set next = link(sort_='', dir_='') if sort == key and dir == 'desc'
               else link(sort_=key, dir_='desc' if sort == key else 'asc') %}
-<th class="sortable {{ col }} {% if sort == key %}sorted{% endif %}" title="{{ tip or label }}"><a href="{{ next }}"><span class="thlabel">{{ label }}</span>{% if sort == key %} {{ icon('chevron-up' if dir == 'asc' else 'chevron-down', 'sortmark') }}{% endif %}</a></th>
+<th class="sortable {{ col }} {% if sort == key %}sorted{% endif %}" title="{{ tip or label }}"><a href="{{ next }}"><span class="thlabel">{% if long %}<span class="thlong">{{ long }}</span><span class="thshort">{{ label }}</span>{% else %}{{ label }}{% endif %}</span>{% if sort == key %} {{ icon('chevron-up' if dir == 'asc' else 'chevron-down', 'sortmark') }}{% endif %}</a></th>
 {%- endmacro %}
 
 <div class="tabs">
@@ -148,7 +148,8 @@
         {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Origin'), ('theme', 'Info'),
                             ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
         <div class="bulkline">
-          <label for="bulk-{{ f }}">{{ label }}</label>
+          {# Origin: its long name when the box is wide (style.css) #}
+          <label for="bulk-{{ f }}">{% if f == 'series' %}<span class="lablong">Series / Game / Album</span><span class="labshort">{{ label }}</span>{% else %}{{ label }}{% endif %}</label>
           <input id="bulk-{{ f }}" name="value_{{ f }}" list="labels-{{ f }}" autocomplete="off" {% if f in ('category', 'variant') %}class="combo"{% endif %}
                  placeholder="pick a label or type…" data-apply="set:{{ f }}">
           <datalist id="labels-{{ f }}">{% for v, l in labels[f] %}<option value="{{ l }}">{% endfor %}</datalist>
@@ -176,7 +177,7 @@
   </colgroup>
   <thead><tr>
     <th><input type="checkbox" id="selall" title="Select all"></th>
-    <th></th>{{ th('title', 'Title', 'c-title') }}{{ th('artist', 'Artist', 'c-artist') }}{{ th('series', 'Origin', 'c-series', 'Origin: the series, game or album') }}
+    <th></th>{{ th('title', 'Title', 'c-title') }}{{ th('artist', 'Artist', 'c-artist') }}{{ th('series', 'Origin', 'c-series', 'Origin: the series, game or album', 'Series / Game / Album') }}
     {{ th('theme', 'Info', 'c-info') }}{{ th('category', 'Category', 'c-category') }}{{ th('variant', 'Variant', 'c-variant') }}
     <th class="c-more" title="More info: Info, Category and Variant">More info</th>
     <th class="c-state" title="State: Video, Database, Data, Cover and File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
@@ -267,6 +268,14 @@
     addEventListener('scroll', later, {passive: true});
     addEventListener('resize', later);
     apply(true);
+    // A header with a long and a short name (Origin): the long one when it fits
+    const fitNames = () => document.querySelectorAll('table.library th:has(.thlong)').forEach(th => {
+      const label = th.querySelector('.thlabel');
+      th.classList.add('long');
+      if (label.scrollWidth > label.clientWidth) th.classList.remove('long');
+    });
+    new ResizeObserver(fitNames).observe(document.querySelector('table.library thead'));
+    fitNames();
     // The table's header row sticks 10px under the bar, whatever its height (folded or not)
     const headTop = () => document.documentElement.style.setProperty('--thead-top',
       parseFloat(getComputedStyle(bar).top) + bar.offsetHeight + 10 + 'px');
@@ -296,6 +305,11 @@
   });
   document.addEventListener('mousedown', e => cancelEdits(e.target.closest('td.editing')));
   document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelEdits(); });
+  // "+N more" under a song's playlist names: opens its tick list
+  document.addEventListener('click', e => {
+    const more = e.target.closest('.plmore');
+    if (more) { e.preventDefault(); more.closest('td').querySelector('details.plmenu > summary').click(); }
+  });
   // Playlist tick boxes: remember that something changed, refresh when the menu closes.
   document.addEventListener('change', e => {
     const menu = e.target.closest('details.plmenu, details.bulkpl');
