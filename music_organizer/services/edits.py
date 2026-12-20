@@ -67,7 +67,7 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     if field in IDENTITY_FIELDS and origin not in ("database", "cleanup"):
         track.db_dirty = True  # name changed since the last database check: the Database state is "Check DB"
         if origin == "manual" and field in ("title", "artist"):
-            track.name_source = "manual"
+            track.name_source, track.name_source_url = "manual", ""
     session.add(track)
     session.add(ChangeLog(track_id=track.id, field=field, old_value=old, new_value=value, origin=origin))
     return True

@@ -163,7 +163,7 @@ def _from_tags(session: Session, cfg: Config, path: Path, tags: FileTags, defaul
             "variant": tags.variant if tags.variant in VARIANTS else ""}
     d = detect_tags(kept, cfg, session, default_category)
     track = Track(**{**d.values, "title": d.values["title"] or title}, year=tags.year if tags.year.isdigit() else "",
-                  file_tags=kept, name_source=d.source, category_source=d.category_source, needs_review=True)
+                  file_tags=kept, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source, needs_review=True)
     session.add(track)
     session.flush()
     if _cover_from(track, path):

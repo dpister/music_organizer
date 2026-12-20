@@ -47,6 +47,7 @@ class ThemeInfo:
     series_id: int | None = None  # AniList id of the first season (None: AniList didn't confirm the name)
     series_names: dict = field(default_factory=dict)  # {'romaji': ..., 'english': ...} of the first season
     season_names: list[str] = field(default_factory=list)  # names of the season's own entry ('Noragami Aragoto')
+    url: str = ""  # the entry's page on the provider's site (AnisongDB has none: the anime's ANN page)
 
     @property
     def theme(self) -> str:
@@ -262,7 +263,16 @@ def _anisong_theme(row: dict) -> ThemeInfo:
         series_aliases=[n for n in [row.get("animeENName"), *(row.get("animeAltName") or [])] if n],
         anilist_id=(row.get("linked_ids") or {}).get("anilist"), artist_names=names,
         artist_aliases=[n for group in names for n in group[1:]],
+        url=_ann_url(row.get("annId")),
     )
+
+
+def _ann_url(ann_id) -> str:
+    return f"https://www.animenewsnetwork.com/encyclopedia/anime.php?id={ann_id}" if ann_id else ""
+
+
+def anilist_url(anilist_id) -> str:
+    return f"https://anilist.co/anime/{anilist_id}" if anilist_id else ""
 
 
 def _anisong_rows_ok(row: dict) -> bool:
@@ -313,6 +323,7 @@ def _animethemes(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
             artist=", ".join(a.get("name", "") for a in song.get("artists") or []),
             kind=(t.get("type") or "").upper(), number=t.get("sequence"), provider="AnimeThemes",
             series_aliases=list(synonyms),
+            url=f"https://animethemes.moe/anime/{best['slug']}" if best.get("slug") else "",
         ))
     return best["name"], tuple(themes)
 
@@ -375,6 +386,7 @@ def _jikan(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
             if t:
                 t.number = t.number or i
                 t.series_aliases = [a for a in series_aliases if a]
+                t.url = best.get("url") or f"https://myanimelist.net/anime/{best['mal_id']}"
                 themes.append(t)
     return series, tuple(themes)
 
@@ -405,6 +417,7 @@ def _ann(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
                 t.number = t.number or n
                 t.provider = "Anime News Network"
                 t.series_aliases = alt
+                t.url = _ann_url(best.get("id"))
                 themes.append(t)
     return series, tuple(themes)
 
@@ -659,7 +672,7 @@ def lookup_theme(series_query: str, kind: str = "", number: int | None = None, t
         info = series_info(found_series, language)
         return ThemeInfo(series=info.name, provider="anime database", series_aliases=[*info.aliases, found_series],
                          season=info.season, series_id=info.anilist_id, series_names=info.names,
-                         season_names=info.season_names)
+                         season_names=info.season_names, url=anilist_url(info.anilist_id))
     try:
         names = _anilist(series_query)
     except Exception:  # noqa: BLE001
@@ -668,7 +681,8 @@ def lookup_theme(series_query: str, kind: str = "", number: int | None = None, t
     if names:
         info = series_info(series_query, language)
         return ThemeInfo(series=info.name, provider="AniList", series_aliases=info.aliases, season=info.season,
-                         series_id=info.anilist_id, series_names=info.names, season_names=info.season_names)
+                         series_id=info.anilist_id, series_names=info.names, season_names=info.season_names,
+                         url=anilist_url(info.anilist_id))
     if failures == len(THEME_PROVIDERS) + 1:
         raise LookupUnavailable("Anime databases are unreachable right now")
     return None

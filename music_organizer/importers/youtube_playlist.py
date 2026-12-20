@@ -144,7 +144,7 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
         d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
                    session, default_category, entry.get("description") or "")
         # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
-        track = Track(**d.values, name_source=d.source, category_source=d.category_source,
+        track = Track(**d.values, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source,
                       needs_review=True)  # only a database match (or you) approves a name
         report.notes.update(d.notes)
     session.add(track)

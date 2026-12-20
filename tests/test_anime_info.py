@@ -118,6 +118,15 @@ def test_find_song_needs_title_and_artist(anisong):
     assert anime.find_song(["unravel"], ["Nobody"]) is None  # same title, other artist: not this song
 
 
+def test_anisongdb_theme_links_to_the_anime_page(anisong):
+    """AnisongDB has no pages of its own: its themes link to the anime's ANN entry (AnisongDB's annId)."""
+    row = _row("unravel", "TK", "Tokyo Ghoul", "Opening 1")
+    row["annId"] = 15700
+    assert anime._anisong_theme(row).url == "https://www.animenewsnetwork.com/encyclopedia/anime.php?id=15700"
+    row["annId"] = None
+    assert anime._anisong_theme(row).url == ""
+
+
 def test_find_song_by_artist_and_series_when_titles_differ(anisong):
     """'My War' is listed as 'Boku no Sensou': the artist + the anime the video names + OP decide."""
     anisong += [_row("Boku no Sensou", "Shinsei Kamattechan", "Shingeki no Kyojin: The Final Season", "Opening 1",

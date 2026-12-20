@@ -233,6 +233,29 @@ def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
         assert client.get("/library-state").json()["counts"]["data"] == 0
 
 
+def test_name_source_links_to_its_entry(env, session):
+    """"name found in AnimeThemes" under the YouTube title opens the entry the names came from."""
+    from music_organizer.db.models import Source
+    t = Track(title="Gurenge", artist="LiSA", name_source="AnimeThemes",
+              name_source_url="https://animethemes.moe/anime/kimetsu_no_yaiba")
+    plain = Track(title="Unravel", artist="TK", name_source="MyAnimeList")
+    session.add_all([t, plain])
+    session.commit()
+    for track, vid in ((t, "a"), (plain, "b")):
+        src = Source(track_id=track.id, external_id=vid, url="u", title=f"{track.artist} - {track.title}", uploader="x")
+        session.add(src)
+        session.commit()
+        track.preferred_source_id = src.id
+        session.add(track)
+    session.commit()
+    with TestClient(app) as client:
+        page = client.get("/").text
+    assert 'href="https://animethemes.moe/anime/kimetsu_no_yaiba" target="_blank" rel="noopener" onclick="event.stopPropagation()"' in page
+    assert "name found in MyAnimeList</span>" in page  # no link known: plain text
+    plain.series_id = 101922
+    assert plain.name_link == "https://anilist.co/anime/101922"  # found before links were kept: the AniList page
+
+
 def test_hint_lock_and_reset_to_the_video(env, session):
     """💡 keeps the value as a search hint, 🔒 locks it, 🗑 puts back what an import of the video gives."""
     from music_organizer.db.models import Source

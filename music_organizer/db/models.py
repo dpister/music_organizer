@@ -46,6 +46,7 @@ class Track(SQLModel, table=True):
     needs_review: bool = False
     # Where the name came from: "YouTube title", "AnimeThemes", "MyAnimeList", "AniList", "manual", ...
     name_source: str = ""
+    name_source_url: str = ""  # the entry's page there (anime databases), for the link "name found in ..."
     # Database check: "" (never checked) | matched | doubt (found, but length/variant disagrees)
     #                 | not_found | unavailable (databases unreachable)
     db_status: str = ""
@@ -89,6 +90,16 @@ class Track(SQLModel, table=True):
     def mark(self, field_name: str) -> str:
         """'lock' | 'hint' | '' (automatic)."""
         return "lock" if self.is_locked(field_name) else "hint" if self.is_hinted(field_name) else ""
+
+    @property
+    def name_link(self) -> str:
+        """The page of the entry the names came from; for a song found before the link was kept (or a source without
+        pages), the anime's AniList page."""
+        if self.name_source_url:
+            return self.name_source_url
+        if self.series_id and self.name_source not in ("", "YouTube title", "file tags", "manual"):
+            return f"https://anilist.co/anime/{self.series_id}"
+        return ""
 
     @property
     def data_conflict(self) -> bool:

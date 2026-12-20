@@ -599,7 +599,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         track.db_note, track.db_cover_url = doubt.note, ""
     elif track.name_source in ANIME_SONG_SOURCES and failures < attempts:
         # Song title + artist came from an anime theme database, but no music database has it.
-        track.db_status, track.db_source, track.db_id, track.db_url = "matched", track.name_source, "", ""
+        track.db_status, track.db_source, track.db_id = "matched", track.name_source, ""
+        track.db_url = track.name_source_url
         track.db_note = "Found in an anime theme database (length not verified: check the variant yourself)"
         how = "anime"
         track.needs_review = False

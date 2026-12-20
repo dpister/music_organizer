@@ -18,7 +18,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config
 from music_organizer.db.models import ChangeLog, Playlist, PlaylistEntry, Track
 from music_organizer.metadata.anime import (
-    LookupUnavailable, clean_series_name, lookup_theme, season_from, season_of, series_info, theme_label, title_case,
+    LookupUnavailable, anilist_url, clean_series_name, lookup_theme, season_from, season_of, series_info, theme_label, title_case,
 )
 from music_organizer.metadata.artists import finalize, join_artists, split_artists
 from music_organizer.metadata import voices
@@ -34,6 +34,7 @@ NAME_FIELDS = ("title", "artist", "series", "theme", "category", "variant")
 class Detection:
     values: dict[str, str]
     source: str = "YouTube title"
+    source_url: str = ""  # the entry's page at the source (an anime database), when it has one
     confident: bool = False
     category_strong: bool = False
     category_source: str = "guess"
@@ -82,7 +83,7 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
                 d.learned.append(("title", theme.song_title, theme.title_aliases, theme.provider))
                 if theme.artist and theme.artist_aliases:
                     d.learned.append(("artist", theme.artist, theme.artist_aliases, theme.provider))
-            d.source = theme.provider
+            d.source, d.source_url = theme.provider, theme.url
     elif cfg.anime_lookup and p.category == "Game" and p.series:
         # "Kill la Kill OST - Blumenkranz": soundtrack of an anime, not a game?
         info = series_info(p.series, cfg.anime_name_language)
@@ -91,7 +92,7 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
             asked_season = info.season
             tie = (info.name, info.anilist_id, info.season_names, info.season)
             d.category_strong = True
-            d.source = "AniList"
+            d.source, d.source_url = "AniList", anilist_url(info.anilist_id)
             d.learned.append(("series", info.name, [p.series, *info.aliases], "AniList"))
     named_season = None
     if session is not None:
@@ -203,7 +204,7 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     if set(changed) & {"title", "artist", "variant"}:
         track.needs_review, track.user_approved = True, False  # approval was for the old name
     if changed:
-        track.name_source = d.source
+        track.name_source, track.name_source_url = d.source, d.source_url
         session.add(track)
     return changed
 
@@ -253,6 +254,7 @@ def start_from_video(session: Session, track: Track, cfg: Config, force: bool = 
     the net change after the check (see log_net_changes). Returns the values before, to restore or compare."""
     before = {f: getattr(track, f) for f in NAME_FIELDS}
     before["_name_source"], before["_category_source"] = track.name_source, track.category_source
+    before["_name_source_url"] = track.name_source_url
     if track.user_approved and not force:
         return before  # you approved the names as they are
     d = video_detection(session, track, cfg)
@@ -266,7 +268,7 @@ def start_from_video(session: Session, track: Track, cfg: Config, force: bool = 
     if "category" in free:
         track.category_source = d.category_source
     if "title" in free or "artist" in free:
-        track.name_source = d.source
+        track.name_source, track.name_source_url = d.source, d.source_url
     session.add(track)
     return before
 
@@ -275,6 +277,7 @@ def restore(track: Track, before: dict[str, str]) -> None:
     for f in NAME_FIELDS:
         setattr(track, f, before[f])
     track.name_source, track.category_source = before["_name_source"], before["_category_source"]
+    track.name_source_url = before.get("_name_source_url", "")
 
 
 def log_net_changes(session: Session, track: Track, before: dict[str, str], first_log_id: int) -> list[str]:
