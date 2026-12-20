@@ -70,7 +70,7 @@ main.wide { max-width: none; }  /* Library, Playlists, Names: as wide as the win
 .stack label, .fields label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
 .narrow { max-width: 640px; }
 input, select, button { font: inherit; color: inherit; }
-input:not([type=checkbox]):not([type=file]), select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
+input:not([type=checkbox]):not([type=radio]):not([type=file]), select { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0; }
 button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 10px; cursor: pointer; }
 button:hover { border-color: var(--accent); }
 button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
@@ -301,9 +301,10 @@ dialog.dialog h3 { margin-top: 0; }
 table.dups audio { width: 240px; display: block; }
 .notdup { margin-top: 10px; }
 .picker .audio-row > .small { flex: 0 0 74px; }
-.picker .filechoice { gap: 18px; justify-content: flex-end; }
+.picker .filechoice { gap: 18px; justify-content: flex-end; margin-top: 6px; }
 .picker .filechoice label { display: flex; flex-direction: row; align-items: center; gap: 8px; font-size: 15px; }
-.picker .filechoice input { margin: 0; width: 18px; height: 18px; }
+.picker .filechoice input { margin: 0; width: 18px; height: 18px; accent-color: var(--accent); cursor: pointer; }
+.picker .filechoice label { cursor: pointer; }
 table.dups td:last-child .row { flex-direction: column; align-items: stretch; gap: 6px; }
 table.dups button { width: 100%; white-space: nowrap; }
 .duphint { display: block; width: fit-content; font-size: 12px; color: var(--warn); }
