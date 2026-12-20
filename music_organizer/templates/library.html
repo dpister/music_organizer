@@ -405,5 +405,13 @@
     } finally { refreshing = false; }
   }
   setInterval(syncLibrary, 3000);
+  // A row drawn again (a song at work refreshes itself, a menu action answers with the row) stays selected:
+  // otherwise a song ticked while it works would be left out of the next action of the Actions box.
+  document.addEventListener('htmx:beforeSwap', e => {
+    const row = e.detail.target;
+    if (!row.matches || !row.matches('tr[id^="track-"]') || !row.querySelector('.sel:checked')) return;
+    e.detail.serverResponse = e.detail.serverResponse.replace('class="sel"', 'class="sel" checked');
+  });
+  document.addEventListener('htmx:afterSwap', () => updateBar());
 </script>
 {% endblock %}

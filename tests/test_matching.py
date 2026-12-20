@@ -4,7 +4,7 @@ from sqlmodel import select
 from music_organizer.db.models import Source, Track
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.musicdb import DbCandidate, best_match, length_check
-from music_organizer.services import matching
+from music_organizer.services import aliases, matching
 from music_organizer.services.edits import set_field
 from music_organizer.services.matching import check_track
 
@@ -370,6 +370,32 @@ def test_channel_counts_as_artist_only_when_confirmed(monkeypatch):
     assert channel_artist("Camellia - Topic") == "Camellia"
     assert channel_artist("UNIVERSAL MUSIC JAPAN") == ""
     assert channel_artist("some random reuploader") == ""
+
+
+def test_a_channel_that_is_the_entrys_artist_under_another_name_is_not_credited_again(env, session, track,
+                                                                                       monkeypatch):
+    """'Black Rover' by ビッケブランカ (= 'Vicke Blanka'), uploaded by 'VK Blanka': MusicBrainz lists that as his
+    alias, so the song keeps one artist and the name is learned. Another artist's channel is still credited."""
+    from music_organizer.services.matching import _credit_people_and_voices
+    src = session.get(Source, track.preferred_source_id)
+    src.uploader = "VK Blanka "
+    track.title, track.artist = "Black Rover", "Vicke Blanka"
+    aliases.add(session, "artist", "Vicke Blanka", ["ビッケブランカ"], "YouTube title")
+    session.commit()
+    monkeypatch.setattr(musicdb, "deezer_artist_known", lambda name, min_fans=1000: True)
+    asked = []
+    monkeypatch.setattr(musicdb, "musicbrainz_artist_names",
+                        lambda i: asked.append(i) or ["ビッケブランカ", "Vickeblanka", "VK Blanka"])
+    entry = DbCandidate("AcoustID", "musicbrainz:r1", "u", "Black Rover", "ビッケブランカ", 210.0,
+                        artists=["ビッケブランカ"], artist_ids=["a1"])
+    _credit_people_and_voices(session, track, src, [], entry)
+    assert track.artist == "Vicke Blanka" and asked == ["a1"]
+    assert aliases.canonical(session, "artist", "VK Blanka") == "Vicke Blanka"
+    _credit_people_and_voices(session, track, src, [], entry)  # known now: MusicBrainz is not asked again
+    assert asked == ["a1"]
+    src.uploader = "Nanahira"
+    _credit_people_and_voices(session, track, src, [], entry)
+    assert track.artist == "Vicke Blanka, Nanahira"
 
 
 def test_a_name_match_that_doesnt_fit_the_video_is_only_a_doubt(env, session, track, monkeypatch):

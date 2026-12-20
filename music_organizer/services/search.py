@@ -76,7 +76,7 @@ def alias_index(session: Session) -> dict[tuple[str, str], list[str]]:
 
 def track_texts(track: Track, index: dict[tuple[str, str], list[str]]) -> list[str]:
     texts = [track.title, track.artist, track.series]
-    for kind, names in (("title", [track.title]), ("series", [track.series]), ("artist", split_artists(track.artist))):
+    for kind, names in ((aliases.title_kind(track), [track.title]), ("series", [track.series]), ("artist", split_artists(track.artist))):
         for name in names:
             texts += index.get((kind, aliases.key(name)), [])
     return texts

@@ -214,6 +214,15 @@ details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
 .addalias input { padding: 2px 6px; font-size: 12px; }
 .addalias button { padding: 2px 8px; font-size: 12px; }
 .addname { margin: 10px 0 14px; }
+.songpick { position: relative; display: inline-block; }
+.songpick input.picked { border-color: var(--accent); }
+.songpicklist { position: absolute; top: calc(100% + 4px); left: 0; z-index: 20; min-width: 100%; max-width: 520px;
+  display: flex; flex-direction: column; padding: 4px; background: var(--g900); border: 1px solid var(--g700);
+  border-radius: 8px; box-shadow: 0 8px 24px rgba(0, 0, 0, .6); }
+.songpicklist button { display: block; width: 100%; text-align: left; background: none; border: 0; border-radius: 6px;
+  padding: 5px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.songpicklist button:hover, .songpicklist button:focus { background: var(--chip); }
+.songpicklist .none { padding: 5px 8px; }
 .names .chip.guess, .guessmark { border: 1px dashed var(--g500); }
 .guessmark { border-radius: 10px; padding: 0 6px; }
 /* the three actions of a name: round buttons, set off from the name */
@@ -485,6 +494,16 @@ label.btnlike { display: inline-block; border: 1px solid var(--g700); padding: 5
 .pltracks td.pipeline { width: 1%; }
 a.step:hover { text-decoration: none; }
 .steps button.step { font-family: inherit; }
+/* A state action is running (some first ask the anime databases, which can take a while): the song's states fade
+   and wait, the clicked action says so, until the answer redraws them */
+.steps:has(.htmx-request) { cursor: progress; }
+.steps:has(.htmx-request) > * { opacity: .55; pointer-events: none; }
+.steps button.htmx-request::after { content: " · working…"; color: var(--muted); }
+/* A button that loads the page again: the page fades and waits until the new one comes (after a moment, so
+   quick actions don't flicker) */
+body.page-busy { cursor: progress; }
+body.page-busy main { opacity: .55; pointer-events: none; transition: opacity .15s .25s; }
+button.working::after { content: " · working…"; color: var(--muted); }
 button.step.ok, button.step.ok:hover { background: transparent; border-color: var(--good); color: var(--good); }
 
 /* settings: words to remove from titles */

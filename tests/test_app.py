@@ -379,6 +379,20 @@ def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_son
     assert t.year == "2019"  # locked by you; a year the entry gave would have left with it
 
 
+def test_bulk_remove_db_entry_runs_in_the_jobs_panel(matched_song, session):
+    """Many songs can take long (their names may need the anime databases): a job, the page doesn't wait."""
+    from music_organizer.db.models import Job
+    from music_organizer.services import jobs
+    with TestClient(app) as client:
+        r = client.post("/tracks/bulk", data={"action": "remove-entry", "ids": [matched_song.id]}, follow_redirects=False)
+        assert r.status_code == 303
+        jobs.wait_idle()
+    session.expire_all()
+    assert any(j.label == "Remove the DB entries of 1 song" for j in session.exec(select(Job)))
+    t, state = _state(session, matched_song.id)
+    assert state[0] == "" and t.title == "gurenge"
+
+
 def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db-notfound").text

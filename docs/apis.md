@@ -18,7 +18,7 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 | Deezer | `deezer` | Song search (first choice); "is this channel an artist?" (exact name, ≥ 1000 fans); Western store title; one track by its id (own entry, "Use found DB Entry", the preview of an older entry on the song page; the same for iTunes and MusicBrainz) | `api.deezer.com/search`, `/search/artist`, `/track/<id>` | none |
 | iTunes (US) | `itunes` | Song search; Western store title; one song by its id (in the store country of the link) | `itunes.apple.com/search`, `/lookup` | none |
 | iTunes Japan | `itunes` | Song search for Japanese-script names (`country=JP`) | same | none |
-| MusicBrainz | `musicbrainz` | Song search; an artist's recordings; Latin names of artists (aliases); one recording by its id | `musicbrainz.org/ws/2/recording`, `/recording/<id>`, `/artist` | none |
+| MusicBrainz | `musicbrainz` | Song search; an artist's recordings; Latin names of artists (aliases); is an uploading channel another name of the entry's artist (its aliases, only before the channel would be credited); one recording by its id | `musicbrainz.org/ws/2/recording`, `/recording/<id>`, `/artist` | none |
 | AcoustID | `acoustid` | Audio fingerprint → MusicBrainz recordings (downloaded songs only) | `api.acoustid.org/v2/lookup` (POST) | free API key (Settings); needs `fpcalc` |
 | AnisongDB | `anisongdb` | Anime themes of a series; "which anime is this song from?" by song title or artist | `anisongdb.com/api/search_request` (POST) | none |
 | AnimeThemes | `animethemes` | Anime themes (OP/ED lists) of a series | `api.animethemes.moe/search` | none |

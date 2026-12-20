@@ -48,7 +48,8 @@ def rules_from(cfg: Config) -> ParseRules:
 
 
 def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None = None,
-           default_category: str = "", description: str = "") -> Detection:
+           default_category: str = "", description: str = "", track_id: int | None = None) -> Detection:
+    """track_id: the song this is for. Title names are learned only for a song (they are its own names)."""
     p = parse_title(raw_title, uploader, rules_from(cfg))
     # Series names are always clean ('OVERLORD III ED/' -> 'Overlord'); the season goes into Info ('Season 3 ED').
     base, video_season = season_of(clean_series_name(p.series))
@@ -97,6 +98,10 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
     named_season = None
     if session is not None:
         for kind_, canon, names, source in d.learned:
+            if kind_ == "title":
+                if track_id is None:
+                    continue
+                kind_ = aliases.title_kind(track_id)
             aliases.add(session, kind_, canon, names, source)
         if tie is not None:
             aliases.tie_series(session, *tie)
@@ -195,7 +200,8 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     owned = parser_owned_fields(session, track.id)
     if not owned:
         return []
-    d = detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id), src.description or "")
+    d = detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id), src.description or "",
+               track.id)
     changed = [f for f in NAME_FIELDS
                if f in owned and d.values.get(f) and set_field(session, track, f, d.values[f], origin="re-detect")]
     if "category" in owned and not track.is_locked("category"):
@@ -209,11 +215,12 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     return changed
 
 
-def detect_tags(tags: dict, cfg: Config, session: Session | None = None, default_category: str = "") -> Detection:
+def detect_tags(tags: dict, cfg: Config, session: Session | None = None, default_category: str = "",
+                track_id: int | None = None) -> Detection:
     """The names of a song imported from a file without a known video (Track.file_tags). The title is read like a
     video title (a file name is one); the artist tag counts when the title names no artist, the album and the
     category (genre) tag when the title names none."""
-    d = detect(tags.get("title") or "", "", cfg, session, default_category)
+    d = detect(tags.get("title") or "", "", cfg, session, default_category, track_id=track_id)
     d.source = "file tags" if d.source == "YouTube title" else d.source
     values = d.values
     if not values["artist"] and tags.get("artist"):
@@ -237,10 +244,10 @@ def video_detection(session: Session, track: Track, cfg: Config) -> Detection | 
     src = names_source(session, track)  # the song's own video
     if src is None or not src.title:
         if track.file_tags:
-            return detect_tags(track.file_tags, cfg, session, playlist_default_category(session, track.id))
+            return detect_tags(track.file_tags, cfg, session, playlist_default_category(session, track.id), track.id)
         return None
     return detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id),
-                  src.description or "")
+                  src.description or "", track.id)
 
 
 def free_fields(track: Track) -> list[str]:

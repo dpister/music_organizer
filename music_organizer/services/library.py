@@ -176,6 +176,8 @@ def delete_song(session: Session, track: Track) -> None:
         session.delete(pair)
     session.flush()
     (get_data_dir() / f"covers/{track.id}.jpg").unlink(missing_ok=True)  # the next song may get the same id
+    from music_organizer.services import aliases  # noqa: PLC0415
+    aliases.forget_song(session, track.id)  # its titles (the next song may get the same id)
     session.delete(track)
 
 

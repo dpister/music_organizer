@@ -44,7 +44,8 @@
                    else 'No database entry; approved by you' if t.user_approved
                    else t.db_note) %}
   {# 2. Database #}
-  {% if r.db_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
+  {% if r.entry_queued %}<span class="step wait" title="Taking the database entry away (or approving without one) in the jobs panel: names back to what the video says">Working…</span>
+  {% elif r.db_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
   {% else %}
   <details class="menu">
     {% if t.user_approved and not has_entry %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
@@ -72,7 +73,8 @@
   </details>
   {% endif %}
   {# 3. Data: how far title / artist / series / Info can be trusted #}
-  {% if r.db_queued %}<span class="step wait">Checking…</span>
+  {% if r.entry_queued %}<span class="step wait">Working…</span>
+  {% elif r.db_queued %}<span class="step wait">Checking…</span>
   {% else %}
   <details class="menu">
     {% set data_note = t.data_note or 'Not judged yet: check the database' %}

@@ -119,6 +119,14 @@ title names no artist, the album tag is the series when the title names none. Se
 
 ## Alternative names
 - The Names page maps spellings (romaji, English, Japanese, old names) to the library's canonical name.
+  It lists groups alphabetically, whatever the case. A library name without other names (kept as the spelling
+  new songs get, or left after ✕ / ⤴) says so in a note.
+- **Song titles belong to their song.** Artists and series are shared by every song that uses them; the names of
+  a title are only that song's (two songs called "Again" have a group each, listed with their artist). ★,
+  Change spelling, ✕ and ⤴ on a title change only that song, its names are searched only for it, and they go
+  with it when it is deleted (merged songs: the merged song's titles become names of the kept one). A title is
+  given more names at the top of the Song titles tab (type, pick the song from the best matches, add the name;
+  also for a song that has no other names yet) or on its row ("Add name…"). "Merge into…" is for artists and series.
 - ★ on a name makes it the library name of its group: every song using a name of the group switches to it
   (except locked fields), and it counts as your choice.
 - **Change spelling…** on a group writes its library name another way (your choice; songs switch to it).
@@ -145,9 +153,11 @@ title names no artist, the album tag is the series when the title names none. Se
   to another name of the group, that name becomes the library name ("'サイサキ / Saisaki' Music Video" →
   "SAISAKI"), unless you chose one yourself. A song's title changes in steps (video title → database title →
   romaji): each new title joins the group of the title the song had before, so one song has one group
-  ("【Ado】うっせぇわ", "うっせぇわ" and "Usseewa"). Only a former *title* connects them: a name two songs merely
-  share does not. Groups split by older versions are given to their song at app start, when its history shows
-  it once had that title. (Artists and series work the other way round: songs get the
+  ("【Ado】うっせぇわ", "うっせぇわ" and "Usseewa"). Title names learned by older versions (shared by every song
+  of that name) are given to their songs at app start: a song gets the groups its title or a former title is in,
+  as one group named after its title (groups you kept apart stay apart). Of a group two songs share, each gets the
+  names it was called or uploaded as, and both get the names neither was ("アゲイン" goes to the "Again" that was
+  once called that, not to YUI's "again"). (Artists and series work the other way round: songs get the
   library name.)
 - **Guesses** (dashed on the Names page): names the app concluded itself, because they read alike, have the same
   words, or are the two sides of a confirmed match. Names a database lists together are not guesses.

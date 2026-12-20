@@ -1,0 +1,7 @@
+{# Song titles tab: the songs matching what is typed (GET /names/songs); a click picks one (script in names.html) #}
+{% if songs %}<span class="songpicklist">
+{% for t in songs %}{% set label = t.title ~ (' · ' ~ t.artist if t.artist else '') %}
+  <button type="button" data-track="{{ t.id }}" data-label="{{ label }}"><strong>{{ t.title }}</strong>
+    <span class="muted">{{ t.artist }}{% if t.series %} · {{ t.series }}{% endif %}</span></button>
+{% endfor %}</span>
+{% elif q %}<span class="songpicklist"><span class="muted none">No song found.</span></span>{% endif %}

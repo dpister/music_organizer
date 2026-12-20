@@ -81,7 +81,8 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   copy, `ytdlp.cookies_copy`: it rewrites the file it is given); signed in,
   yt-dlp needs Deno (`tools.deno_path`, downloaded like ffmpeg) and yt-dlp-ejs (`yt-dlp[default]`).
 - Alternative names (`services/aliases.py`, Names page): a group = the names with one `canonical`; a name is in
-  one group. Learn names only through `aliases.add` / `aliases.join` (they keep one group per name, refuse
+  one group of its kind. Song titles belong to their song: kind `aliases.title_kind(track)` (`title:<id>`), never
+  plain `"title"`; artists and series are shared. Learn names only through `aliases.add` / `aliases.join` (they keep one group per name, refuse
   multi-artist credits and respect what you took apart: `AliasPair`). `guess=True` for names the app concluded.
 - The file remembers the song (`services/file_info.py`, the `LIBSYNC` tag): its uploads, where the sound came from, hints,
   locks, approvals, database entry. A new `Track` column you set or the app concludes belongs in `file_info.KEPT`.

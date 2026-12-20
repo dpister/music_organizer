@@ -175,6 +175,10 @@ gets its producer (`matching.voice_producers`):
 The uploading channel counts as an artist only when it is confirmed: a YouTube Music "X - Topic" channel, or a
 name Deezer knows as an artist (exact name, ≥ 1000 fans). Labels and distributors (UNIVERSAL MUSIC JAPAN,
 Crunchyroll, Aniplex, …) never count. A confirmed channel is added to the credit (not for covers).
+Not when it is an artist of the entry under another name: before it is added, MusicBrainz's names of the entry's
+artists (their aliases, by artist id) are compared with it. "VK Blanka" uploading "Black Rover" by ビッケブランカ
+("Vicke Blanka") is the same person: the song keeps one artist, and "VK Blanka" is learned as his name (so
+MusicBrainz is not asked again). Entries without MusicBrainz artist ids (Deezer, iTunes) are not compared.
 
 ## Anime info (`enrich_anime`, songs in the Anime category)
 1. AnisongDB is asked "which anime has this song?": by song title, then by artist (Latin names only). An entry

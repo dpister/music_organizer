@@ -137,6 +137,8 @@ def merge(session: Session, keep: Track, other: Track, use_other_file: bool = Fa
     session.add(keep)
     session.add(ChangeLog(track_id=keep.id, field="merged", new_value=label, origin="merge"))
     session.flush()
+    from music_organizer.services import aliases  # noqa: PLC0415
+    aliases.move_song(session, other.id, keep.id, keep.title)  # its titles are names of this song now
     delete_song(session, other)
     return left
 

@@ -15,6 +15,8 @@ from music_organizer.metadata.title_parser import detect_variant, parse_title
         ("Demon Slayer - Opening Full『Gurenge』by LiSA", "x", "Gurenge", "LiSA", "Demon Slayer", "original", "Anime"),
         ("YOASOBI「夜に駆ける」Official Music Video", "Ayase / YOASOBI", "夜に駆ける", "YOASOBI", "", "original", "Music"),
         ("夜に駆ける / YOASOBI", "x", "夜に駆ける", "YOASOBI", "", "original", "Music"),
+        ("Vickeblanka/ 「Black Rover」Audio Video ( TV anime \"Black Clover \" Season 3 Opening Theme)", "VK Blanka ",
+         "Black Rover", "Vickeblanka", "TV anime \"Black Clover \" Season 3", "original", "Anime"),
         ("Megalovania (Undertale OST)", "x", "Megalovania", "", "Undertale", "original", "Game"),
         ("Celeste Original Soundtrack - 07 - Resurrections", "x", "Resurrections", "", "Celeste", "original", "Game"),
         ("【MAD】TK from Ling tosite sigure - Unravel [Full]", "x", "Unravel", "TK from Ling tosite sigure", "", "original", "Music"),

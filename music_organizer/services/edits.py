@@ -60,7 +60,7 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     setattr(track, field, value)
     track.updated_at = utcnow()
     if field == "title":
-        aliases.follow(session, "title", value)  # the Names page shows the title the song shows
+        aliases.follow(session, aliases.title_kind(track), value)  # the Names page shows the title the song shows
     if origin == "manual" and field in SEARCH_FIELDS:
         track.db_edited = True  # "Recheck changed songs" picks it up
     # Format-only cleanups and our own database fills don't count as "changed since the last check".

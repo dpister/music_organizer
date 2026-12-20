@@ -342,7 +342,8 @@ def parse_title(raw_title: str, uploader: str = "", rules: ParseRules | None = N
     qm = _QUOTED.search(s)
     if qm:
         title = qm.group(1).strip()
-        before = _tidy(s[: qm.start()])
+        # 'Vickeblanka/ 「Black Rover」': the separator before the quote belongs to neither
+        before = re.sub(r"[\s/／|｜:：\-–—~～]+$", "", _tidy(s[: qm.start()]))
         after = _tidy(_NOISE.sub(" ", s[qm.end():]))  # "FULL Version - Shinsei Kamattechan" -> "Shinsei Kamattechan"
         jp = _JP_ANIME_NOTE.search(after)
         if jp and not series:  # 'さユり『レイメイ』MV TVアニメ『ゴールデンカムイ』第二期OPテーマ'

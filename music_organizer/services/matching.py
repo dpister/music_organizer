@@ -45,8 +45,8 @@ def _search_queries(session: Session, track: Track) -> tuple[list[str], list[str
     parts = split_artists(track.artist)
     # An edit is searched by the name of the song it was made from: 'Song (No Opera Edit)' -> 'Song'
     title = without_edit_kind(track.title) if track.variant == "edit" else track.title
-    title_names = list(dict.fromkeys([*aliases.names(session, "title", title),
-                                      *aliases.names(session, "title", track.title)]))
+    title_names = list(dict.fromkeys([*aliases.names(session, aliases.title_kind(track), title),
+                                      *aliases.names(session, aliases.title_kind(track), track.title)]))
     artist_names = [n for a in parts for n in aliases.names(session, "artist", a)]
     queries = [(prov, title, parts[0] if parts else "") for prov in musicdb.PROVIDERS]
     native_title = next((t for t in title_names if aliases.has_japanese(t)), "")
@@ -167,7 +167,7 @@ def _localized_artists(session: Session, track_parts: list[str], db_artists: lis
 def _learn_aliases(session: Session, track: Track, c: musicdb.DbCandidate, parts: list[str]) -> None:
     """A confirmed match tells us other spellings: remember them (Latin name stays canonical)."""
     if aliases.key(c.title) != aliases.key(track.title) and musicdb.detect_variant(c.title) == "original":
-        aliases.add(session, "title", track.title, [c.title], c.provider, guess=True)
+        aliases.add(session, aliases.title_kind(track), track.title, [c.title], c.provider, guess=True)
     for latin, native in zip(c.artists, c.native_artists):  # MusicBrainz: romanized + original script
         if aliases.key(latin) != aliases.key(native):
             aliases.add(session, "artist", aliases.canonical(session, "artist", latin) or latin, [native], c.provider)
@@ -215,7 +215,7 @@ def _reference_names(session: Session, track: Track, src) -> tuple[list[str], li
         artists += split_artists(p.artist)
     own = track.name_source == "manual"
     if own or track.is_locked("title") or track.is_hinted("title"):
-        titles += aliases.names(session, "title", track.title)
+        titles += aliases.names(session, aliases.title_kind(track), track.title)
     if own or track.is_locked("artist") or track.is_hinted("artist"):
         artists += [n for a in split_artists(track.artist) for n in aliases.names(session, "artist", a)]
     return [t for t in titles if t], [a for a in artists if a], text
@@ -485,7 +485,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     if searching and not (result and result.status == "matched") and track.title and track.artist \
             and not track.is_locked("title") and not track.is_locked("artist") and musicdb.PROVIDERS:
         # 「Friend Shitai - Gakuen Seikatsubu」: maybe title and artist are the other way round
-        swapped_titles = [n for a in split_artists(track.artist) for n in aliases.names(session, "title", a)]
+        swapped_titles = [n for a in split_artists(track.artist) for n in aliases.names(session, aliases.title_kind(track), a)]
         swapped_artists = [n for n in aliases.names(session, "artist", track.title)]
         provider = musicdb.PROVIDERS[0]
         attempts += 1
@@ -674,10 +674,10 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
         db_title = f"{db_title} ({kind})" if kind else db_title
     if db_title and db_title != track.title and not track.is_locked("title"):
         if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
-            aliases.add(session, "title", db_title, [track.title], c.provider, guess=True)
+            aliases.add(session, aliases.title_kind(track), db_title, [track.title], c.provider, guess=True)
             set_field(session, track, "title", db_title, origin="database")
         else:
-            aliases.add(session, "title", track.title, [db_title], c.provider, guess=True)
+            aliases.add(session, aliases.title_kind(track), track.title, [db_title], c.provider, guess=True)
     if db_featured:
         set_field(session, track, "artist", join_artists(merge_ampersand_groups(
             [*split_artists(track.artist), *split_artists(db_featured)])), origin="database")
@@ -685,7 +685,7 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
         set_field(session, track, "year", c.year, origin="database")
     if cover and track.cover_source not in OWN_COVERS and c.cover_url:
         apply_cover(track, [c.cover_url], "database")
-    _credit_people_and_voices(session, track, src, video_voices)
+    _credit_people_and_voices(session, track, src, video_voices, c)
     anime_info.romanize(session, track, src, c)
     anime_info.enrich_anime(session, track, cfg, src, c)
     _drop_series_artists(session, track, c)
@@ -729,7 +729,7 @@ def data_conflicts(session: Session, track: Track, src, how: str = "", title: st
         ref_titles.append(track.title)
     check_title = title if entry else ("" if trusted("title") else track.title)
     if check_title and ref_titles:
-        names = [check_title, *aliases.names(session, "title", check_title)]
+        names = [check_title, *aliases.names(session, aliases.title_kind(track), check_title)]
         if not any(romaji.same_name(_base_title(n), r, 85) or romaji.same_name(n, r, 85)
                    for n in names for r in ref_titles) \
                 and not any(romaji.contained(_base_title(n), text) for n in names):
@@ -1056,10 +1056,12 @@ def voice_producers(title: str, artists: list[str], src) -> list[str]:
     return [channel] if channel else []
 
 
-def _credit_people_and_voices(session: Session, track: Track, src, video_voices: list[str]) -> None:
+def _credit_people_and_voices(session: Session, track: Track, src, video_voices: list[str],
+                              c: musicdb.DbCandidate | None = None) -> None:
     """After a match: voices the video names are credited after the people; a song credited only to a voice
     gets its producer (voice_producers: VocaDB, or a channel that names itself); a confirmed artist channel is
-    credited too ('ななひら / Nanahira' uploading Camellia's 'Petals')."""
+    credited too ('ななひら / Nanahira' uploading Camellia's 'Petals'), unless it is one of the entry's artists
+    under another name (`_entry_artist_named`: 'VK Blanka' is 'ビッケブランカ' = 'Vicke Blanka')."""
     if track.is_locked("artist"):
         return
     current = split_artists(track.artist)
@@ -1069,13 +1071,34 @@ def _credit_people_and_voices(session: Session, track: Track, src, video_voices:
         known = [n for a in artists for n in [a, *aliases.names(session, "artist", a)]]
         if not any(romaji.same_name(n, channel, 85) or romaji.contained(n, channel) for n in known):
             confirmed = channel_artist(channel)
-            if confirmed and not any(romaji.same_name(n, confirmed, 85) for n in known):
+            if confirmed and not any(romaji.same_name(n, confirmed, 85) for n in known) \
+                    and not _entry_artist_named(session, c, [channel.strip(), confirmed]):
                 artists = voices.credit([*artists, confirmed])
     if artists and all(voices.is_voice(a) for a in artists) and track.variant != "cover":
         artists = voices.credit([*voice_producers(track.title, artists, src), *artists])
     value = join_artists(artists)
     if value and value != track.artist:
         set_field(session, track, "artist", value, origin="database")
+
+
+def _entry_artist_named(session: Session, c: musicdb.DbCandidate | None, names: list[str]) -> bool:
+    """Is one of `names` (a channel) another name of an artist of the entry, as MusicBrainz knows them? Then it is
+    remembered as that artist's name. One MusicBrainz call per artist (cached); False when unreachable."""
+    if c is None:
+        return False
+    for credited, artist_id in zip(c.artists, c.artist_ids):
+        if not artist_id:
+            continue
+        try:
+            known = musicdb.musicbrainz_artist_names(artist_id)
+        except Exception:  # noqa: BLE001 - unreachable / limit: not confirmed
+            return False
+        same = next((n for n in names if any(aliases.key(n) == aliases.key(k) for k in known)), "")
+        if same:
+            library = aliases.canonical(session, "artist", credited) or credited
+            aliases.add(session, "artist", library, [credited, same], "MusicBrainz")
+            return True
+    return False
 
 
 def credit_producer(session: Session, track: Track, src) -> None:

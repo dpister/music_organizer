@@ -53,7 +53,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     entry_season = asked_season = None
     video_series = _video_series(session, track, cfg, src)  # 'Noragami Aragoto' (the library says 'Noragami')
     lang = cfg.anime_name_language
-    titles = aliases.names(session, "title", track.title)
+    titles = aliases.names(session, aliases.title_kind(track), track.title)
     if candidate is not None and candidate.title:  # the database's own title ('残酷な天使のテーゼ')
         titles.append(candidate.title)
     # 'Blumenkranz (dj-Jo remix)': the song it is a version of (searched first)
@@ -84,7 +84,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
             or (found.artist if romaji.is_latin(found.artist) else "")
         if song and singer and not track.is_locked("title") and not track.is_locked("artist") \
                 and not track.is_hinted("title") and not track.is_hinted("artist"):
-            aliases.add(session, "title", song, [track.artist], found.provider, guess=True)
+            aliases.add(session, aliases.title_kind(track), song, [track.artist], found.provider, guess=True)
             _set(session, track, "title", song)
             _set(session, track, "artist", singer)
     if found:
@@ -202,7 +202,7 @@ def _romanize_from_theme(session: Session, track: Track, found: anime.ThemeInfo)
     """The anime song database writes names in romaji: use them for Japanese-script names of this song."""
     if found.song_title and romaji.has_japanese(track.title) and romaji.is_latin(found.song_title) \
             and (found.title_match in ("exact", "loose") or romaji.same_name(track.title, found.song_title, 80)):
-        aliases.add(session, "title", found.song_title, [track.title], found.provider,
+        aliases.add(session, aliases.title_kind(track), found.song_title, [track.title], found.provider,
                     guess=found.title_match != "exact")
         _set(session, track, "title", found.song_title)
     parts = split_artists(track.artist)
@@ -237,7 +237,7 @@ def romanize(session: Session, track: Track, src=None, candidate: musicdb.DbCand
         # Romaji sources in order: your names (Names page), the Western stores (same recording), the
         # anime song database (enrich_anime), Latin text in the video title, other known spellings.
         title = track.title
-        latin = aliases.canonical(session, "title", title, manual_only=True)
+        latin = aliases.canonical(session, aliases.title_kind(track), title, manual_only=True)
         latin = latin if latin and not romaji.has_japanese(latin) else ""
         source = "manual"
         if not latin:
@@ -246,11 +246,11 @@ def romanize(session: Session, track: Track, src=None, candidate: musicdb.DbCand
         if not latin:
             latin, source = romaji.latin_in_text(title, text), "YouTube title"
         if not latin:
-            latin = max((n for n in aliases.names(session, "title", title)
+            latin = max((n for n in aliases.names(session, aliases.title_kind(track), title)
                          if romaji.is_latin(n) and romaji.same_name(n, title, 80)),
                         key=lambda n: romaji.similarity(n, title), default="")
         if latin:
-            aliases.add(session, "title", latin, [title], source, guess=source != "manual")
+            aliases.add(session, aliases.title_kind(track), latin, [title], source, guess=source != "manual")
             if _set(session, track, "title", latin):
                 changed.append("title")
     return changed

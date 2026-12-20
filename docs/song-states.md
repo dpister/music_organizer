@@ -18,6 +18,15 @@ The song page has the same five parts with the same menus in its **State** box, 
 (`templates/_pipeline.html`, shared with the row). An action there does exactly what it does in the row; the page
 is loaded again afterwards, and keeps reloading while a check or download of the song is running.
 
+**While an action works.** A single song's action runs at once; until its answer comes, the song's states fade and
+the clicked action reads "· working…" (a button that loads the page again: the whole page fades). Some take a
+while: putting names back to what the video says can ask the anime databases (Remove / Mark wrong DB Entry,
+Approve without DB Entry when there is an entry, Reset Song), covers are downloaded, an added upload is read from
+YouTube. **Several songs at once** (the Actions box): what can take long runs in the jobs panel
+(`app.job_bulk_entries` for Remove / Mark wrong DB Entry and Approve without DB Entry, `job_delete` for Delete
+Song, `job_sync_files` for renaming and tagging the files after a field, the cover, a playlist or a name on the
+Names page changed); the change itself is saved at once where it needs nothing online.
+
 The song page also says what the found entry and each wrong entry is, in words ("Title · Artist · Album (2019) ·
 4:12", `Track.db_previews`). The words are kept at each search. An entry from before that is read from its
 database once, when the page opens (`/tracks/{id}/entry-preview`, one counted call per entry); nothing is shown if
@@ -432,8 +441,8 @@ No song is searched, and no name, entry or cover of a checked song changes. The 
 - marks jobs that were interrupted by the last shutdown as failed;
 - tidies the alternative names (the Names page): clean series names, artist names that are a credit of
   several artists are forgotten, and two groups for one name are joined under the name your songs use
-  ([naming-rules.md](naming-rules.md#one-group-per-name)). Title groups are named after the title their song
-  shows. A series group is tied to the anime (AniList id) its songs are filed under, and two groups of one anime
+  ([naming-rules.md](naming-rules.md#one-group-per-name)). Title names go to their own song (older
+  versions shared them between songs of one name), and title groups are named after the title their song shows. A series group is tied to the anime (AniList id) its songs are filed under, and two groups of one anime
   are joined ([series and seasons](naming-rules.md#series-and-seasons)). No song changes;
 - judges the Data of songs that have a search result but were never judged (libraries from before the Data state);
 - queues a format cleanup for songs whose artist or title isn't in the clean format yet (comma list, "feat." moved

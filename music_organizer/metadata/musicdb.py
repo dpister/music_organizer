@@ -119,12 +119,26 @@ def _latin_from_mb_artist(a: dict) -> str:
 
 
 @lru_cache(maxsize=1024)
+def _musicbrainz_artist(artist_id: str) -> dict:
+    return get_json(f"https://musicbrainz.org/ws/2/artist/{urllib.parse.quote(artist_id)}?inc=aliases&fmt=json",
+                    "musicbrainz", 1.1)
+
+
+def musicbrainz_artist_names(artist_id: str) -> list[str]:
+    """Every name MusicBrainz knows for this artist: its name, its romanized sort name and its aliases
+    ('ビッケブランカ' -> 'Vickeblanka', 'VK Blanka', ...)."""
+    a = _musicbrainz_artist(artist_id)
+    names = [a.get("name", ""), _mb_latin_name({"name": a.get("name", ""), "artist": a}),
+             *(x.get("name", "") for x in a.get("aliases") or [])]
+    return [n for n in dict.fromkeys(n.strip() for n in names) if n]
+
+
+@lru_cache(maxsize=1024)
 def musicbrainz_artist_latin(name: str, artist_id: str = "") -> str:
     """Latin spelling of a Japanese-script artist name from MusicBrainz ('稲葉曇' -> 'Inabakumori'), or ''.
     By id when known (exact), else an artist search that must find this very name."""
     if artist_id:
-        a = get_json(f"https://musicbrainz.org/ws/2/artist/{urllib.parse.quote(artist_id)}?inc=aliases&fmt=json",
-                     "musicbrainz", 1.1)
+        a = _musicbrainz_artist(artist_id)
         latin = _latin_from_mb_artist(a)
         return latin if _latin(latin) else ""
     url = "https://musicbrainz.org/ws/2/artist?" + urllib.parse.urlencode(

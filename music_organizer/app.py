@@ -9,6 +9,7 @@ import re
 import shutil
 import sys
 import time
+from collections import Counter
 from contextlib import asynccontextmanager
 from dataclasses import asdict, fields
 from datetime import datetime
@@ -998,7 +999,7 @@ def track_view(session: Session, c: Config, track: Track, dups: duplicates.Found
     return {
         "no_db": no_db, "no_cover": no_cover, "data_conflict": data_conflict,
         "needs_fixing": dead or src is None or no_db or no_cover or data_conflict,
-        "pending": bool(pending), "db_queued": "check" in pending, "cover_queued": "covers" in pending,
+        "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
         "queued": "download" in pending, "video_queued": bool({"videos", "youtube"} & pending),
         # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other uploads found
         "video": videos.video_label(src), "age": src is not None and src.video_state == "age",
@@ -1157,6 +1158,58 @@ def drop_entry(session: Session, track: Track) -> None:
     remove_entry(session, track)
     _names_from_video(session, track)
     _forget_year(session, track)
+
+
+def _songs(n: int) -> str:
+    return f"{n} song{'' if n == 1 else 's'}"
+
+
+def job_sync_files(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """The files of songs whose names, cover or playlists changed: renamed and tagged again (bulk changes; the
+    change itself is already saved)."""
+    c = cfg()
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("files", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            sync_track_file(s, track, c)
+            s.commit()
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    return f"Files of {_songs(len(track_ids))} updated."
+
+
+def sync_files_later(tracks: list) -> None:
+    """Bulk changes: the files follow in the background (jobs panel), the page doesn't wait for them."""
+    ids_ = [t if isinstance(t, int) else t.id for t in tracks]
+    if ids_:
+        jobs.submit_tracks("files", f"Update the files of {_songs(len(ids_))}", job_sync_files, ids_)
+    else:
+        request_export()
+
+
+def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> str:
+    """Bulk "Remove DB Entry" (remove), "Mark wrong DB Entry" (wrong) and "Approve without DB Entry" (approve):
+    the names go back to what the video says, which may ask the anime databases."""
+    c, done = cfg(), 0
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("entry", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None or (how != "approve" and not has_entry(track)):
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            {"remove": drop_entry, "wrong": reject_entry, "approve": approve_song}[how](s, track)
+            s.add(track)
+            s.commit()
+            sync_track_file(s, track, c)  # names, and a database cover that left
+            s.commit()
+            done += 1
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    what = {"remove": "DB entry removed", "wrong": "DB entry marked as wrong", "approve": "Approved without DB entry"}[how]
+    return f"{what}: {_songs(done)}."
 
 
 def approve_song(session: Session, track: Track) -> None:
@@ -1598,9 +1651,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         for t in tracks:
             remove_cover(session, t)
         session.commit()
-        for t in tracks:
-            sync_track_file(session, t, cfg())
-        session.commit()
+        sync_files_later(tracks)
         return RedirectResponse(back_url, status_code=303)
     if action == "download":
         jobs.submit_tracks("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
@@ -1626,20 +1677,22 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             submit_own_entry(tracks[0], db_link)
         return RedirectResponse(back_url, status_code=303)
     if action in ("reset", "remove-entry"):  # bulk "Mark wrong DB Entry" / "Remove DB Entry" (songs that have one)
-        tracks = [t for t in tracks if has_entry(t)]
-        for t in tracks:
-            (reject_entry if action == "reset" else drop_entry)(session, t)
-        session.commit()
-        for t in tracks:
-            sync_track_file(session, t, cfg())
-        session.commit()
-        request_export()
+        ids_ = [t.id for t in tracks if has_entry(t)]
+        if ids_:
+            how = "wrong" if action == "reset" else "remove"
+            label = f"{'Mark the DB entries of' if how == 'wrong' else 'Remove the DB entries of'} {_songs(len(ids_))}" \
+                + (" as wrong" if how == "wrong" else "")
+            jobs.submit_tracks("entry", label, job_bulk_entries, ids_, how)
         return RedirectResponse(back_url, status_code=303)
     if action == "reset-song":
         jobs.submit_tracks("redetect", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
     if action == "delete-song":
-        delete_songs(session, tracks, keep_file, keep_video)
+        if len(tracks) > 1:  # files tagged or recycled one by one: in the jobs panel
+            jobs.submit_tracks("delete", f"Delete {_songs(len(tracks))}", job_delete, [t.id for t in tracks],
+                               keep_file, keep_video)
+        else:
+            delete_songs(session, tracks, keep_file, keep_video)
         return RedirectResponse(back_url, status_code=303)
     if action == "fill-data":
         jobs.submit_tracks("check", f"Fill in the data of {len(tracks)} songs", job_fill_data,
@@ -1667,12 +1720,15 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         session.commit()
         return RedirectResponse(back_url, status_code=303)
     if action in ("approve", "checked"):
+        entry = [t for t in tracks if has_entry(t)]  # their entry is removed first: names from the video (online)
         for t in tracks:
-            approve_song(session, t)
+            if t not in entry:
+                approve_song(session, t)
         session.commit()
-        for t in tracks:
-            sync_track_file(session, t, cfg())  # a discarded database cover leaves the file too
-        session.commit()
+        if entry:
+            jobs.submit_tracks("entry", f"Approve {_songs(len(entry))} without DB entry", job_bulk_entries,
+                               [t.id for t in entry], "approve")
+        sync_files_later([t for t in tracks if t not in entry])
         return RedirectResponse(back_url, status_code=303)
     kind, _, arg = action.partition(":")
     if action == "add-playlist" and playlist_id:
@@ -1695,10 +1751,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             session.rollback()
             return RedirectResponse(back_url, status_code=303)
     session.commit()
-    for t in tracks:
-        sync_track_file(session, t, cfg())
-    session.commit()
-    request_export()
+    sync_files_later(tracks)  # renamed / tagged in the background
     return RedirectResponse(back_url, status_code=303)
 
 
@@ -1719,7 +1772,7 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
     member_ids = {e.playlist_id for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == track_id))}
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     aka = {"Artist": [alias_service.names(session, "artist", a)[1:] for a in split_artists(track.artist)],
-           "Title": [alias_service.names(session, "title", track.title)[1:]],
+           "Title": [alias_service.names(session, alias_service.title_kind(track), track.title)[1:]],
            "Series": [alias_service.names(session, "series", track.series)[1:]] if track.series else []}
     aka = {k: sorted({n for group in v for n in group}) for k, v in aka.items()}
     r = track_view(session, cfg(), track)
@@ -2167,9 +2220,7 @@ async def bulk_cover(session: SessionDep, image: UploadFile, ids: Annotated[list
         t.updated_at = utcnow()
         session.add(t)
     session.commit()
-    for t in tracks:
-        sync_track_file(session, t, cfg())
-    session.commit()
+    sync_files_later(tracks)  # the cover goes into the files in the background
     return JSONResponse({"songs": len(tracks)})
 
 
@@ -2678,45 +2729,89 @@ def app_restart(request: Request):
 
 @app.get("/names", response_class=HTMLResponse)
 def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = "", ask: str = "",
-               ask_name: str = "", ask_how: str = "spelling"):
+               ask_name: str = "", ask_how: str = "spelling", ask_kind: str = ""):
     kept, forbidden = alias_service.corrections(session)
+    songs = {t.id: t for t in session.exec(select(Track))}  # song titles: whose they are
+
+    def song_of(k: str) -> Track | None:
+        return songs.get(alias_service.song_id(k))
     if kind == "corrections":  # what you took apart or removed, with a way back
         return render(request, "names.html", kind=kind, q="", kinds=alias_service.KINDS, kept=kept,
-                      forbidden=forbidden, corrections_count=len(kept) + len(forbidden))
-    stmt = select(Alias).where(Alias.kind == kind)
-    rows = list(session.exec(stmt.order_by(Alias.canonical, Alias.name)))
+                      forbidden=forbidden, corrections_count=len(kept) + len(forbidden), song_of=song_of)
+    kind = kind if kind in alias_service.KINDS else "artist"
+    stmt = select(Alias).where(Alias.kind.startswith("title:")) if kind == "title" else select(Alias).where(Alias.kind == kind)
+    rows = list(session.exec(stmt))
+    if kind == "title":
+        rows = [a for a in rows if song_of(a.kind) is not None]
+
+    def order(a: Alias) -> tuple:  # alphabetical, whatever the case; a song's artist tells two 'Again' apart
+        song = song_of(a.kind)
+        return (a.canonical.casefold(), a.canonical, (song.artist or "").casefold() if song else "", a.kind,
+                a.name.casefold(), a.name)
+    rows.sort(key=order)
     if q.strip():  # not only exact spellings, best matches first (services/search.py)
-        scored = [(search.score(q, [a.canonical, a.name]), a) for a in rows]
+        scored = [(search.score(q, [a.canonical, a.name, *([song_of(a.kind).artist] if song_of(a.kind) else [])]), a)
+                  for a in rows]
         rows = [a for s, a in sorted(scored, key=lambda x: -x[0]) if s]
-    groups: dict[str, list[Alias]] = {}
+    groups: dict[tuple[str, str], list[Alias]] = {}
     for a in rows[:5000]:
-        groups.setdefault(a.canonical, []).append(a)
-    hints = [] if q.strip() else alias_service.hints(session, kind)
+        groups.setdefault((a.kind, a.canonical), []).append(a)
+    # A library name without other names: why it is kept (Names page note)
+    apart: dict[tuple[str, str], list[str]] = {}
+    for k, one, other in kept:
+        apart.setdefault((k, one), []).append(other)
+        apart.setdefault((k, other), []).append(one)
+    alone = {g: apart.get(g, []) for g, items in groups.items()
+             if all(alias_service.key(a.name) == alias_service.key(g[1]) for a in items)}
+    hints = []  # (kind, library name, other library name, why)
+    if not q.strip():
+        per_kind = Counter(k for k, _ in groups)  # titles: a song with two groups
+        for k in ([k for k, n in per_kind.items() if n > 1] if kind == "title" else [kind]):
+            hints += [(k, *h) for h in alias_service.hints(session, k)]
     # A name that already belongs to another group ("Change spelling", "is also called"): asked first
-    other = alias_service.other_group(session, kind, ask, ask_name) if ask and ask_name else None
+    ask_kind = ask_kind if alias_service.valid_kind(ask_kind) else kind
+    other = alias_service.other_group(session, ask_kind, ask, ask_name) if ask and ask_name else None
     if other and ask_how != "spelling":  # its library name: the groups merge; another of its names: only it moves
         ask_how = "merge" if alias_service.key(other) == alias_service.key(ask_name) else "move"
-    merge_ask = {"canon": ask, "name": ask_name.strip(), "other": other, "how": ask_how,
-                 "names": alias_service.names(session, kind, other)[1:]} if other else None
-    library_names = sorted({a.canonical for a in rows})
+    merge_ask = {"kind": ask_kind, "canon": ask, "name": ask_name.strip(), "other": other, "how": ask_how,
+                 "names": alias_service.names(session, ask_kind, other)[1:]} if other else None
+    library_names = sorted({a.canonical for a in rows}, key=lambda n: (n.casefold(), n)) if kind != "title" else []
     return render(request, "names.html", kind=kind, q=q, groups=groups, kinds=alias_service.KINDS, hints=hints,
-                  library_names=library_names, corrections_count=len(kept) + len(forbidden), merge_ask=merge_ask)
+                  library_names=library_names, corrections_count=len(kept) + len(forbidden), merge_ask=merge_ask,
+                  song_of=song_of, alone=alone)
 
 
 def _back_to_names(request: Request, kind: str, **ask: str) -> RedirectResponse:
-    """Back to the Names page as it was: the same tab and search. ask: a question to show there."""
+    """Back to the Names page as it was: the same tab and search. ask: a question to show there (about a name of
+    `kind`: the song a title belongs to)."""
     ref = urlsplit(request.headers.get("referer", ""))
     query = [(k, v) for k, v in parse_qsl(ref.query) if not k.startswith("ask")] if ref.path == "/names" else []
-    return RedirectResponse("/names?" + urlencode([*(query or [("kind", kind)]), *ask.items()]), status_code=303)
+    ask = {**ask, "ask_kind": kind} if ask else ask
+    tab = alias_service.field(kind) if alias_service.valid_kind(kind) else "artist"
+    return RedirectResponse("/names?" + urlencode([*(query or [("kind", tab)]), *ask.items()]), status_code=303)
+
+
+@app.get("/names/songs", response_class=HTMLResponse)
+def names_songs(request: Request, session: SessionDep, song_q: str = ""):
+    """Song titles tab: the songs that best match what is typed, to pick the one a name is added to."""
+    found = search.filter_tracks(session, song_q, list(session.exec(select(Track)))) if song_q.strip() else []
+    return render(request, "_names_songs.html", songs=found[:8], q=song_q.strip())
 
 
 @app.post("/names")
-def names_add(request: Request, session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()],
-              name: Annotated[str, Form()], confirmed: Annotated[str, Form()] = ""):
+def names_add(request: Request, session: SessionDep, kind: Annotated[str, Form()], name: Annotated[str, Form()],
+              canonical: Annotated[str, Form()] = "", confirmed: Annotated[str, Form()] = "",
+              track_id: Annotated[str, Form()] = ""):
     """"X is also called Y". A Y that belongs to another group is asked about first (`confirmed`): the library
-    name of that group merges the two, another of its names moves alone."""
+    name of that group merges the two, another of its names moves alone. track_id (Song titles tab): the song
+    picked; Y becomes a name of its title."""
+    if kind == "title":
+        track = session.get(Track, int(track_id)) if track_id.isdigit() else None
+        if track is None or not track.title:
+            return _back_to_names(request, kind)
+        kind, canonical = alias_service.title_kind(track), track.title
     canonical, name = canonical.strip(), name.strip()
-    if kind in alias_service.KINDS and canonical and name:
+    if alias_service.valid_kind(kind) and canonical and name:
         other = alias_service.other_group(session, kind, canonical, name)
         if other and not confirmed:
             return _back_to_names(request, kind, ask=canonical, ask_name=name, ask_how="add")
@@ -2734,13 +2829,10 @@ def names_add(request: Request, session: SessionDep, kind: Annotated[str, Form()
 
 
 def _names_changed(session: Session, changed: list | None) -> None:
-    """Songs renamed from the Names page: their files and the playlists follow."""
-    session.commit()
-    for t in changed or []:
-        sync_track_file(session, t, cfg())
+    """Songs renamed from the Names page: their files and the playlists follow (in the background)."""
     session.commit()
     if changed:
-        request_export()
+        sync_files_later(changed)
 
 
 @app.post("/names/spelling")
@@ -2748,7 +2840,7 @@ def names_spelling(request: Request, session: SessionDep, kind: Annotated[str, F
                    name: Annotated[str, Form()], confirmed: Annotated[str, Form()] = ""):
     """"Change spelling": the library name is written this way from now on (another name is added and chosen).
     A name that belongs to another group would merge the two: the page asks first (`confirmed`)."""
-    if kind in alias_service.KINDS:
+    if alias_service.valid_kind(kind):
         if not confirmed and alias_service.other_group(session, kind, canonical, name):
             return _back_to_names(request, kind, ask=canonical, ask_name=name)
         _names_changed(session, alias_service.respell(session, kind, canonical, name))
@@ -2759,7 +2851,7 @@ def names_spelling(request: Request, session: SessionDep, kind: Annotated[str, F
 def names_allow(request: Request, session: SessionDep, kind: Annotated[str, Form()], one: Annotated[str, Form()],
                 other: Annotated[str, Form()]):
     """My corrections tab: forget a "not the same" / a removed name."""
-    if kind in alias_service.KINDS:
+    if alias_service.valid_kind(kind):
         alias_service.allow(session, kind, one, other)
         session.commit()
     return _back_to_names(request, kind)
@@ -2786,14 +2878,14 @@ def names_merge(request: Request, session: SessionDep, kind: Annotated[str, Form
     """"Merge into": two groups are the same artist / song / anime. The songs of the merged group switch to the
     library name of the other."""
     _names_changed(session, alias_service.merge(session, kind, source.strip(), target.strip())
-                   if kind in alias_service.KINDS else None)
+                   if alias_service.valid_kind(kind) else None)
     return _back_to_names(request, kind)
 
 
 @app.post("/names/forget")
 def names_forget(request: Request, session: SessionDep, kind: Annotated[str, Form()], canonical: Annotated[str, Form()]):
     """✕ on a library name: forget the whole group. No song changes."""
-    if kind in alias_service.KINDS:
+    if alias_service.valid_kind(kind):
         alias_service.remove_group(session, kind, canonical)
         session.commit()
     return _back_to_names(request, kind)
@@ -2803,7 +2895,7 @@ def names_forget(request: Request, session: SessionDep, kind: Annotated[str, For
 def names_different(request: Request, session: SessionDep, kind: Annotated[str, Form()], one: Annotated[str, Form()],
                     other: Annotated[str, Form()]):
     """"Not the same" on a hint: never joined automatically, never suggested again."""
-    if kind in alias_service.KINDS:
+    if alias_service.valid_kind(kind):
         alias_service.not_same(session, kind, one, other)
         session.commit()
     return _back_to_names(request, kind)

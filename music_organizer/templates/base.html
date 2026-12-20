@@ -153,9 +153,17 @@
     });
     // A form that reloads the page (rename, change spelling, a button in a long list) keeps your place:
     // the page never jumps back to the top.
+    // ...and says it is working until the next page comes (the window has no loading bar of its own).
     document.addEventListener("submit", e => {
-      if (!e.defaultPrevented && e.target.method === "post")
-        sessionStorage.setItem("place", JSON.stringify([location.pathname, scrollX, scrollY, Date.now()]));
+      if (e.defaultPrevented || e.target.method !== "post") return;
+      sessionStorage.setItem("place", JSON.stringify([location.pathname, scrollX, scrollY, Date.now()]));
+      if (e.target.target) return;  // (opens elsewhere: this page stays)
+      document.body.classList.add("page-busy");
+      if (e.submitter) e.submitter.classList.add("working");
+    });
+    addEventListener("pageshow", () => {  // (back to this page: it is not busy)
+      document.body.classList.remove("page-busy");
+      document.querySelectorAll(".working").forEach(b => b.classList.remove("working"));
     });
     addEventListener("DOMContentLoaded", () => {
       try {
