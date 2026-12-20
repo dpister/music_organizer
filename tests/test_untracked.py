@@ -18,8 +18,9 @@ from music_organizer.config import get_data_dir, load_config, local_dir, save_co
 from music_organizer.db.models import AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.importers import files, youtube_playlist
 from music_organizer.importers.youtube_playlist import ImportReport, import_entries
-from music_organizer.services import jobs, untracked
-from music_organizer.services.library import create_playlist, playlist_names_for
+from music_organizer.metadata.tagger import read_tags
+from music_organizer.services import file_info, jobs, untracked
+from music_organizer.services.library import audio_file_for, create_playlist, delete_song, names_source, playlist_names_for
 from music_organizer.sources import youtube_account
 
 A, B, C = "aaaaaaaaaa1", "bbbbbbbbbb2", "cccccccccc3"
@@ -309,6 +310,7 @@ def test_delete_song(env, session, monkeypatch):
             assert [r.track_id for r in session.exec(select(model))] == [kept]
         untracked.check_files(session, env)
         assert [(i.row.kind, i.what) for i in untracked.listed(session, env)] == [("video", ""), ("file", "")]
+        assert untracked.count(session, env) == 1  # one song: its video and its file
         assert 'data-confirm="Delete this song?"' in client.get(f"/tracks/{kept}").text
         r = client.post(f"/tracks/{kept}/delete", data={"back": "sort=title"}, follow_redirects=False)
         assert r.headers["location"] == "/?sort=title"
@@ -448,6 +450,655 @@ def test_delete_untracked_videos(env, session, monkeypatch):
         assert "Not deleted (2)" in client.get("/jobs").text and [m for m, _ in sent].count("DELETE") == 1
     session.expire_all()
     assert len(untracked.listed(session, env)) == 2
+
+
+# ---------- "Replace song on Youtube" / "Replace song locally" ----------
+
+class FakeYouTube:
+    """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}."""
+
+    def __init__(self, **playlists):
+        self.playlists, self.calls, self.refuse = playlists, [], {}
+
+    def get_bytes(self, url, provider, *a, method=None, data=None, **kw):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        snippet = json.loads(data)["snippet"] if data else {}
+        self.calls.append(method)
+        reason = self.refuse.get("SORTED" if method == "POST" and "position" in snippet and "SORTED" in self.refuse else method)
+        if reason:
+            raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
+                {"error": {"message": reason, "errors": [{"reason": reason}]}}).encode()))
+        if method == "POST":
+            items = self.playlists[snippet["playlistId"]]
+            items.insert(snippet.get("position", len(items)), ("new", snippet["resourceId"]["videoId"]))
+        elif method == "DELETE":
+            for items in self.playlists.values():
+                items[:] = [i for i in items if i[0] != q["id"]]
+            return b""
+        else:
+            return json.dumps({"items": [{"id": i, "snippet": {"position": n}, "contentDetails": {"videoId": v}}
+                                         for n, (i, v) in enumerate(self.playlists[q["playlistId"]])]}).encode()
+        return b"{}"
+
+    def videos(self, playlist="PL1"):
+        return [v for _i, v in self.playlists[playlist]]
+
+
+@pytest.fixture
+def gone(session, env, monkeypatch):
+    """A song whose video is gone but still in the YouTube playlist (between two others), and an upload found for it."""
+    from music_organizer.services import matching
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    t = song(session, env, with_file=False)
+    own = session.get(Source, t.preferred_source_id)
+    own.alive, own.video_state = False, "gone"
+    found = Source(track_id=t.id, external_id=B, url="https://www.youtube.com/watch?v=" + B, title="LiSA - Gurenge (Audio)",
+                   suggested=True, origin="search")
+    session.add(found)
+    for vid, title in (("x1", "One - Uno"), ("x2", "Two - Dos")):
+        import_entries(session, env, [entry(vid, title)], session.exec(select(Playlist)).one(), fetch_covers=False)
+    untracked.compare(session, session.exec(select(Playlist)).one(),
+                      [entry("x1", "One - Uno"), entry(A, "[Deleted video]"), entry("x2", "Two - Dos")])
+    session.commit()
+    yt = FakeYouTube(PL1=[("i1", "x1"), ("i2", A), ("i3", "x2")])
+    monkeypatch.setattr(youtube_account.http, "get_bytes", yt.get_bytes)
+    return t, found, yt
+
+
+def signed_in(env, monkeypatch):
+    env.google_client_id = env.google_client_secret = "one"
+    save_config(env)
+    youtube_account._save({"client_id": "one", "refresh_token": "RT"})
+    monkeypatch.setattr(youtube_account, "_access", ("AT", 9e12))
+
+
+def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
+    """Locally: the song says that its video isn't in the playlist, the old one is untracked. The Video menu can
+    still swap it on YouTube later."""
+    t, found, yt = gone
+    assert untracked.listed(session, env) == []
+    with TestClient(app) as client:
+        window = client.post(f"/tracks/{t.id}/picker").text
+        assert "Replace song locally" in window and "isn't possible: Sign in to YouTube first" in window
+        assert client.post(f"/tracks/{t.id}/picker/{found.id}/local").headers["HX-Refresh"] == "true"
+        jobs.wait_idle()
+        session.expire_all()
+        assert t.preferred_source_id == found.id and not yt.calls
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Not in playlist" in row and "Replace song on Youtube" in row
+        item, = untracked.listed(session, env)
+        assert (item.row.key, item.what, item.song.id, item.can_import) == (A, "replaced", t.id, False)
+        assert "this song has another video now:" in client.get("/import").text and untracked.count(session, env) == 0
+        # not signed in: a message, nothing changes
+        assert "Not signed in" in client.post(f"/tracks/{t.id}/act/video-youtube").headers["HX-Trigger"]
+        signed_in(env, monkeypatch)
+        r = client.post(f"/tracks/{t.id}/act/video-youtube")
+        assert "HX-Trigger" not in r.headers and "Not in playlist" not in r.text
+    assert yt.videos() == ["x1", B, "x2"]
+    session.expire_all()
+    assert untracked.listed(session, env) == []
+
+
+def test_replace_song_on_youtube(env, session, gone, monkeypatch):
+    t, found, yt = gone
+    signed_in(env, monkeypatch)
+    pl = session.exec(select(Playlist)).one()
+    with TestClient(app) as client:
+        yt.refuse["POST"] = "playlistItemsNotAccessible"  # refused: nothing changes here either
+        window = client.post(f"/tracks/{t.id}/picker/{found.id}/youtube").text
+        assert "Mine: YouTube answered: playlistItemsNotAccessible" in window and f"/picker/{found.id}/audio" in window
+        session.expire_all()
+        assert t.preferred_source_id != found.id and yt.videos() == ["x1", A, "x2"]
+        yt.refuse.clear()
+        assert client.post(f"/tracks/{t.id}/picker/{found.id}/youtube").headers["HX-Refresh"] == "true"
+        jobs.wait_idle()
+        assert yt.videos() == ["x1", B, "x2"]  # at the old one's place
+        session.expire_all()
+        assert t.preferred_source_id == found.id and "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        assert untracked.listed(session, env) == []
+    untracked.compare(session, pl, [entry("x1", "One - Uno"), entry(B, "LiSA - Gurenge (Audio)"), entry("x2", "Two - Dos")])
+    session.commit()
+    assert untracked.listed(session, env) == []  # the next check finds what LibSync noted
+
+
+def test_replace_on_youtube_half_done(env, session, gone, monkeypatch):
+    """The new video is in, the old one can't be taken out: the song has its new video, the old one is untracked.
+    A playlist YouTube sorts itself takes no position."""
+    t, found, yt = gone
+    signed_in(env, monkeypatch)
+    yt.refuse |= {"DELETE": "forbidden", "SORTED": "manualSortRequired"}
+    with TestClient(app) as client:
+        to = client.post(f"/tracks/{t.id}/picker/{found.id}/youtube").headers["HX-Redirect"]
+        assert to.startswith(f"/tracks/{t.id}?error=") and "couldn" in client.get(to).text
+        jobs.wait_idle()
+    assert yt.videos() == ["x1", A, "x2", B]
+    session.expire_all()
+    assert t.preferred_source_id == found.id
+    assert [(i.row.key, i.what) for i in untracked.listed(session, env)] == [(A, "replaced")]
+
+
+def test_own_link_in_the_upload_window(env, session, gone, monkeypatch):
+    """A pasted link: when YouTube refuses it, it waits in the window like a found upload."""
+    from music_organizer import app as app_module
+    t, _found, yt = gone
+    signed_in(env, monkeypatch)
+    monkeypatch.setattr(app_module, "read_video", lambda url, cfg: (
+        {"id": C, "title": "LiSA - Gurenge MV", "extractor_key": "Youtube", "webpage_url": url}, "", ""))
+    with TestClient(app) as client:
+        yt.refuse["POST"] = "forbidden"
+        send = {"url": "https://www.youtube.com/watch?v=" + C, "where": "youtube"}
+        assert "LiSA - Gurenge MV" in client.post(f"/tracks/{t.id}/picker-link", data=send).text
+        session.expire_all()
+        assert session.get(Source, t.preferred_source_id).external_id == A
+        yt.refuse.clear()
+        assert client.post(f"/tracks/{t.id}/picker-link", data=send).headers["HX-Refresh"] == "true"
+        jobs.wait_idle()
+    session.expire_all()
+    assert session.get(Source, t.preferred_source_id).external_id == C and yt.videos() == ["x1", C, "x2"]
+
+
+def test_a_video_you_took_out_on_youtube(env, session):
+    """The song stays, its Video says that it isn't in the playlist; an unread or local playlist says nothing."""
+    t = song(session, env, with_file=False)
+    pl = session.exec(select(Playlist)).one()
+    with TestClient(app) as client:
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        untracked.compare(session, pl, [])
+        session.commit()
+        assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
+        assert "Not in playlist" in client.get(f"/playlists/{pl.id}").text
+        pl.origin_url = ""
+        session.commit()
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+
+
+# ---------- playlists: only in LibSync, or on YouTube too; Delete Song: what to keep ----------
+
+@pytest.fixture
+def linked(session, env, monkeypatch):
+    """A song in the YouTube playlist "Mine" (checked), signed in."""
+    t = song(session, env)
+    pl = session.exec(select(Playlist)).one()
+    untracked.compare(session, pl, [entry(A, "LiSA - Gurenge")])
+    session.commit()
+    yt = FakeYouTube(PL1=[("i1", "x1"), ("i2", A)])
+    monkeypatch.setattr(youtube_account.http, "get_bytes", yt.get_bytes)
+    signed_in(env, monkeypatch)
+    return t, pl, yt
+
+
+def test_playlist_changes_only_in_libsync(env, session, linked):
+    """The mismatch shows in the Video state, in both directions."""
+    t, pl, yt = linked
+    with TestClient(app) as client:
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Also remove it from the YouTube playlist" in row and "Still in playlist" not in row
+        client.post(f"/tracks/{t.id}/playlist/{pl.id}", data={"youtube": "false"})
+        jobs.wait_idle()
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Still in playlist" in row and "still in your YouTube playlist Mine" in row
+        session.expire_all()
+        assert [i.what for i in untracked.listed(session, env)] == ["removed"] and not yt.calls
+        # back: the video is there anyway, so there is nothing to ask
+        assert "Also add it" not in row
+        client.post(f"/tracks/{t.id}/playlists", data={"playlist_id": pl.id, "member": "true"})
+        assert "Still in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        # a playlist of LibSync alone: YouTube is no question
+        own = create_playlist(session, "Local")
+        session.commit()
+        assert client.get(f"/tracks/{t.id}/row").text.count("YouTube playlist&#34;") == 1
+        client.post(f"/tracks/{t.id}/playlist/{own.id}", data={"member": "true", "youtube": "true"})
+        jobs.wait_idle()
+    assert not yt.calls
+
+
+def test_playlist_changes_on_youtube_too(env, session, linked):
+    t, pl, yt = linked
+    with TestClient(app) as client:
+        # the playlist page
+        assert "Also remove it from the YouTube playlist" in client.get(f"/playlists/{pl.id}").text
+        client.post(f"/playlists/{pl.id}/tracks/{t.id}/remove", data={"youtube": "true"})
+        jobs.wait_idle()
+        session.expire_all()
+        assert yt.videos() == ["x1"] and untracked.listed(session, env) == []
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Still in playlist" not in row and "Also add it to the YouTube playlist" in row
+        # the song page
+        assert "data-confirm-adds" in client.get(f"/tracks/{t.id}").text
+        client.post(f"/tracks/{t.id}/playlists", data={"playlist_id": pl.id, "member": "true", "youtube": "true"})
+        jobs.wait_idle()
+        session.expire_all()
+        assert yt.videos() == ["x1", A] and playlist_names_for(session, t.id) == ["Mine"]
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        # several songs, the Actions box
+        client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "youtube": "true"})
+        jobs.wait_idle()
+        assert yt.videos() == ["x1"]
+        # refused: in the playlist here, not there; the jobs panel says why
+        yt.refuse["POST"] = "forbidden"
+        client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "member": "true", "youtube": "true"})
+        jobs.wait_idle()
+        assert "Not changed on YouTube" in client.get("/jobs").text
+        assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
+        yt.refuse.clear()
+        client.post("/tracks/bulk", data={"action": f"remove-playlist:{pl.id}", "ids": [t.id], "youtube": "true"})
+        jobs.wait_idle()
+    session.expire_all()
+    assert playlist_names_for(session, t.id) == [] and yt.videos() == ["x1"]
+
+
+def test_changing_youtube_needs_the_sign_in(env, session, linked):
+    t, pl, _yt = linked
+    youtube_account._file().unlink()
+    with TestClient(app) as client:
+        for page in (f"/tracks/{t.id}/row", f"/playlists/{pl.id}", f"/tracks/{t.id}", "/"):
+            assert "sign in to YouTube first" in client.get(page).text
+
+
+@pytest.mark.parametrize("bulk", [False, True])
+def test_delete_song_with_its_file_and_video(env, session, linked, monkeypatch, bulk):
+    t, _pl, yt = linked
+    binned = []
+    monkeypatch.setattr(untracked.recycle, "recycle", lambda p: (binned.append(p), p.unlink()))
+    path = env.library_path / audio_file_for(session, t.id).path
+    assert path.exists()
+    drop = {"keep_file": "false", "keep_video": "false"}
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}").text
+        assert "Keep the file" in page and "Keep the video in your YouTube playlist" in page
+        if bulk:
+            assert "Keep the files" in client.get("/").text
+            client.post("/tracks/bulk", data={"action": "delete-song", "ids": [t.id], **drop})
+        else:
+            client.post(f"/tracks/{t.id}/delete", data=drop)
+        jobs.wait_idle()
+    session.expire_all()
+    assert session.exec(select(Track)).all() == [] and binned == [path.resolve()] and not path.exists()
+    assert yt.videos() == ["x1"]
+    untracked.check_files(session, env)
+    assert untracked.listed(session, env) == []
+
+
+def test_delete_song_keeps_what_you_keep(env, session, linked, monkeypatch):
+    """Each on its own; a file that can't be deleted stays, and the jobs panel says so."""
+    t, _pl, yt = linked
+    path = env.library_path / audio_file_for(session, t.id).path
+
+    def locked(_path):
+        raise OSError("in use")
+    monkeypatch.setattr(untracked.recycle, "recycle", locked)
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/delete", data={"keep_file": "false", "keep_video": "true"})
+        jobs.wait_idle()
+        assert "in use" in client.get("/jobs").text
+    session.expire_all()
+    assert path.exists() and not yt.calls and session.exec(select(Track)).all() == []
+    assert [i.row.key for i in untracked.listed(session, env)] == [A]
+
+
+@pytest.mark.parametrize("choose", ["video", "file", "both"])
+def test_a_video_and_its_file_are_imported_together(env, session, linked, choose):
+    """Deleted with both kept: one song, whichever of the two you import; the video goes into all its playlists."""
+    t, pl, _yt = linked
+    second = create_playlist(session, "Second", "https://www.youtube.com/playlist?list=PL2")
+    untracked.compare(session, second, [entry(A, "LiSA - Gurenge")])
+    session.commit()
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/delete")
+        untracked.check_files(session, env)
+        items = {i.row.kind: i for i in untracked.listed(session, env)}
+        assert len(untracked.listed(session, env)) == 2 and untracked.count(session, env) == 1
+        assert [p.name for p in items["video"].playlists] == ["Mine", "Second"]  # one video: listed once
+        page = client.get("/import").text
+        assert page.count("they are imported together") == 2 and "data-newfile" not in page.split("<script>")[0]
+        ids = [i.row.id for kind, i in items.items() if choose in (kind, "both")]
+        client.post("/import/untracked", data={"ids": ids})
+        jobs.wait_idle()
+        panel = client.get("/jobs").text
+        assert "Import 1 untracked song" in panel and "Imported 1 of 1" in panel
+    session.expire_all()
+    new = session.exec(select(Track)).one()
+    assert playlist_names_for(session, new.id) == ["Mine", "Second"]
+    assert (env.library_path / audio_file_for(session, new.id).path).exists()
+    assert untracked.listed(session, env) == [] and untracked.check_files(session, env) == (0, 0)
+
+
+def test_a_gone_video_gets_its_names_from_the_file(env, session, linked):
+    t, pl, _yt = linked
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/delete")
+        untracked.compare(session, pl, [{"id": A, "title": "[Deleted video]"}])
+        session.commit()
+        untracked.check_files(session, env)
+        video = next(i for i in untracked.listed(session, env) if i.row.kind == "video")
+        client.post("/import/untracked", data={"only": video.row.id})
+        jobs.wait_idle()
+    session.expire_all()
+    new = session.exec(select(Track)).one()
+    assert (new.title, new.artist) == ("Gurenge", "LiSA") and playlist_names_for(session, new.id) == ["Mine"]
+    assert untracked.listed(session, env) == []
+
+
+def test_pairs_that_dont_fit(env, session, linked):
+    """A damaged file stays listed, its video is imported. A missing file doesn't undo what you did to the playlist."""
+    t, pl, _yt = linked
+    path = env.library_path / audio_file_for(session, t.id).path
+    data = path.read_bytes()
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/delete")
+        untracked.check_files(session, env)
+        path.write_bytes(b"x")
+        file = next(i for i in untracked.listed(session, env) if i.row.kind == "file")
+        client.post("/import/untracked", data={"only": file.row.id})
+        jobs.wait_idle()
+        session.expire_all()
+        new = session.exec(select(Track)).one()
+        assert playlist_names_for(session, new.id) == ["Mine"] and audio_file_for(session, new.id) is None
+        item, = untracked.listed(session, env)
+        assert (item.row.kind, item.what) == ("file", "fileless")
+        path.write_bytes(data)
+        client.post(f"/tracks/{new.id}/playlist/{pl.id}")
+        client.post("/import/untracked", data={"only": item.row.id})
+        jobs.wait_idle()
+    session.expire_all()
+    assert audio_file_for(session, new.id) is not None and playlist_names_for(session, new.id) == []
+    assert [i.what for i in untracked.listed(session, env)] == ["removed"]
+
+
+def test_a_mismatch_outlives_the_video(env, session, gone, monkeypatch):
+    """Video gone comes first, its menu names the mismatch; a new video doesn't touch the playlist the song isn't in."""
+    t, found, yt = gone
+    signed_in(env, monkeypatch)
+    mine = session.exec(select(Playlist)).one()
+    second = create_playlist(session, "Second", "https://www.youtube.com/playlist?list=PL2")
+    untracked.compare(session, second, [entry(A, "[Deleted video]")])
+    session.commit()
+    yt.playlists["PL2"] = [("j1", A)]
+    with TestClient(app) as client:
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert ">Video gone" in row and "still in your YouTube playlist Second" in row and "Still in playlist" not in row
+        assert client.post(f"/tracks/{t.id}/picker/{found.id}/youtube").headers["HX-Refresh"] == "true"
+        jobs.wait_idle()
+        assert yt.videos() == ["x1", B, "x2"] and yt.videos("PL2") == [A]
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert ">Still in playlist" in row and "Video gone" not in row
+        session.expire_all()
+        assert playlist_names_for(session, t.id) == [mine.name]
+
+
+# ---------- nothing becomes a second song unnoticed ----------
+
+def test_reset_song_keeps_the_upload_in_your_playlist(env, session, gone, monkeypatch):
+    """Replaced on YouTube, then Reset Song: the new video is still known as this song's, not listed as a new song."""
+    t, found, yt = gone
+    signed_in(env, monkeypatch)
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/picker/{found.id}/youtube")
+        jobs.wait_idle()
+        client.post(f"/tracks/{t.id}/do/reset-song")
+        jobs.wait_idle()
+    session.expire_all()
+    assert session.get(Source, t.preferred_source_id).external_id == A
+    item, = untracked.listed(session, env)
+    assert (item.row.key, item.what, item.song.id) == (B, "replaced", t.id)
+
+
+def test_new_entries_that_look_alike(env, session):
+    """Two uploads of one song, and a file that names a third video: each says so. Another song with that title doesn't."""
+    pl = create_playlist(session, "Mine", "https://www.youtube.com/playlist?list=PL1")
+    untracked.compare(session, pl, [entry(A, "LiSA - Gurenge"), entry(B, "LiSA - Gurenge (Official Video)"),
+                                    entry("ddddddddddd", "Someone - Gurenge")])
+    session.commit()
+    tagged(env.library_path / "x.mp3", "Gurenge", "LiSA", link=f"youtube:{C}")
+    untracked.check_files(session, env)
+    twins = {i.row.key: i.twin for i in untracked.listed(session, env)}
+    assert twins == {A: "LiSA - Gurenge (Official Video)", B: "LiSA - Gurenge", "ddddddddddd": "", "x.mp3": "LiSA - Gurenge"}
+    with TestClient(app) as client:
+        assert client.get("/import").text.count("Looks like the same song as") == 3
+
+
+def test_a_song_without_a_video_in_a_youtube_playlist(env, session, tmp_path):
+    """No video stays the label; the menu says that the YouTube playlist doesn't have the song."""
+    pl = create_playlist(session, "Mine", "https://www.youtube.com/playlist?list=PL1")
+    t = files.import_file(session, env, tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu"), ImportReport())
+    session.add(PlaylistEntry(playlist_id=pl.id, track_id=t.id, position=1))
+    untracked.compare(session, pl, [])
+    session.commit()
+    with TestClient(app) as client:
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert ">No video" in row and "Not in your YouTube playlist Mine" in row
+        assert client.get(f"/playlists/{pl.id}").status_code == 200
+
+
+# ---------- a playlist that is private or deleted; another link ----------
+
+def test_a_gone_playlist_counts_as_empty(env, session, linked, monkeypatch):
+    """Only YouTube's answer counts (test_unreadable_playlist…: offline changes nothing). Readable again: as before."""
+    t, pl, _yt = linked
+    said = ["ERROR: [youtube:tab] PL1: YouTube said: The playlist does not exist."]
+
+    class Ydl:
+        def __init__(self, opts): pass
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+
+        def extract_info(self, url, download):
+            if said:
+                raise youtube_playlist.yt_dlp.utils.DownloadError(said[0])
+            return {"entries": [entry(A, "LiSA - Gurenge")]}
+    monkeypatch.setattr(youtube_playlist.yt_dlp, "YoutubeDL", Ydl)
+    with TestClient(app) as client:
+        client.post("/import/check")
+        jobs.wait_idle()
+        assert "Private or deleted, so it counts as empty: Mine" in client.get("/jobs").text
+        assert "is private or deleted. It counts as empty" in client.get("/").text
+        assert "private or deleted" in client.get("/playlists").text and "paste its new link" in client.get(f"/playlists/{pl.id}").text
+        assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
+        session.expire_all()
+        assert playlist_names_for(session, t.id) == ["Mine"] and untracked.listed(session, env) == []
+        said[0] = "ERROR: Unable to download API page: no connection"
+        r = untracked.check_playlists(session, env)
+        assert r.unread and not r.gone and pl.gone  # no answer: as it was
+        said.clear()
+        untracked.check_playlists(session, env)
+        assert not pl.gone and "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        assert "private or deleted" not in client.get("/").text
+
+
+def test_change_the_link_of_a_playlist(env, session, linked, monkeypatch):
+    t, pl, _yt = linked
+    create_playlist(session, "Other", "https://www.youtube.com/playlist?list=PL9")
+    untracked.compare(session, pl, [entry(A, "LiSA - Gurenge"), entry(B, "Old - Entry")])
+    session.commit()
+    read = []
+    monkeypatch.setattr(untracked, "fetch_playlist", lambda url, cfg: read.append(url) or {"entries": [entry(A, "LiSA - Gurenge"), entry(C, "X - Y")]})
+    with TestClient(app) as client:
+        post = lambda url: client.post(f"/playlists/{pl.id}/link", data={"url": url}).text  # noqa: E731
+        assert "isn&#39;t the link of a YouTube playlist" in post("https://example.com/x")
+        assert "already has that link" in post("https://music.youtube.com/playlist?list=PL9&si=x")
+        post("https://www.youtube.com/playlist?list=PL1&si=abc")  # the same one
+        session.expire_all()
+        assert pl.origin_url.endswith("list=PL1") and pl.checked_at and not read
+        post("https://youtube.com/watch?v=x&list=PLcopy")
+        jobs.wait_idle()
+        session.expire_all()
+        assert pl.origin_url == "https://www.youtube.com/playlist?list=PLcopy" and pl.origin_url in read
+        assert sorted(r.key for r in session.exec(select(Untracked).where(Untracked.kind == "video"))) == [A, C]
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        post("")  # only in LibSync
+        jobs.wait_idle()
+        session.expire_all()
+        assert pl.origin_url == "" and playlist_names_for(session, t.id) == ["Mine"]
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+
+
+# ---------- what LibSync notes in the file ----------
+
+def replaced_song(session, env):
+    """A song that uses another video (B) now, with the file of its old one (A), a lock, a hint and a database entry."""
+    t = song(session, env)
+    own = session.get(Source, t.preferred_source_id)
+    audio_file_for(session, t.id).source_id = own.id
+    own.alive, own.video_state = False, "gone"
+    new = Source(track_id=t.id, external_id=B, url="https://www.youtube.com/watch?v=" + B, title="Gurenge (Audio)",
+                 uploader="Other", duration=201, origin="search", replacement=True)
+    session.add(new)
+    session.flush()
+    t.preferred_source_id = new.id
+    t.title, t.artist, t.series, t.theme, t.year = "Gurenge 紅蓮華", "LiSA", "Kimetsu no Yaiba", "OP1", "2019"
+    t.locked_fields, t.hinted_fields, t.data_approved = ["title"], ["artist"], True
+    t.db_status, t.db_source, t.db_id, t.db_url = "matched", "Deezer", "deezer:1", "https://www.deezer.com/track/1"
+    t.db_rejected, t.needs_review, t.data_status = ["itunes:9"], False, "confident"
+    untracked.sync_track_file(session, t, env)
+    session.commit()
+    return t
+
+
+def state(session, t):
+    names = ("title", "artist", "series", "theme", "year", "category", "variant", *file_info.KEPT)
+    f = audio_file_for(session, t.id)
+    return ({n: getattr(t, n) for n in names},
+            [(s.external_id, s.title, s.uploader, s.duration, s.origin, s.replacement, s.video_state, s.alive)
+             for s in session.exec(select(Source).where(Source.track_id == t.id).order_by(Source.external_id))],
+            session.get(Source, t.preferred_source_id).external_id, session.get(Source, f.source_id).external_id,
+            names_source(session, t).external_id)
+
+
+@pytest.mark.parametrize("youtube_answers", [True, False])
+@pytest.mark.parametrize("choose", ["video", "file"])
+def test_delete_and_import_again_is_the_same_song(env, session, monkeypatch, youtube_answers, choose):
+    t = replaced_song(session, env)
+    pl = session.exec(select(Playlist)).one()
+    untracked.compare(session, pl, [entry(A, "[Deleted video]")])
+    session.commit()
+    monkeypatch.setattr(untracked, "fetch_playlist", lambda url, cfg: {"entries": [entry(A, "[Deleted video]")]})
+    if youtube_answers:
+        monkeypatch.setattr(files, "read_video", lambda url, cfg: (entry(B, "Gurenge (Audio)", "Other") | {"duration": 201}, "", ""))
+    before, old_id = state(session, t), t.id
+    searched = []
+    monkeypatch.setattr(app_module, "job_check_db", lambda ctx, ids, *a: searched.extend(ids) or "")
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/delete", data={"keep_file": "true", "keep_video": "true"})
+        jobs.wait_idle()
+        session.expire_all()
+        assert session.exec(select(Track)).all() == []
+        client.post("/import/check")
+        jobs.wait_idle()
+        session.expire_all()
+        items = {i.row.kind: i for i in untracked.listed(session, env)}
+        # the file names B, the playlist has A: still one song
+        assert set(items) == {"video", "file"} and untracked.count(session, env) == 1
+        assert items["video"].other.id == items["file"].row.id and not items["video"].twin and not items["file"].twin
+        cfg = load_config()
+        cfg.music_db_lookup = True
+        save_config(cfg)
+        client.post("/import/untracked", data={"only": str(items[choose].row.id)})
+        jobs.wait_idle()
+    session.expire_all()
+    again = session.exec(select(Track)).one()
+    assert state(session, again) == before and playlist_names_for(session, again.id) == ["Mine"]
+    assert searched == [] and (again.id, old_id)
+    assert not [i for i in untracked.listed(session, env) if i.can_import]
+
+
+def test_the_notes_follow_the_song(env, session):
+    """A file from before gets them at the next check; so does every change that isn't written at once (a lock)."""
+    t = song(session, env)
+    path = env.library_path / audio_file_for(session, t.id).path
+    tags = ID3(path)
+    tags.delall("TXXX:LIBSYNC")
+    tags.save(path, v2_version=3)
+    assert untracked.check_files(session, env) == (0, 1) and untracked.check_files(session, env) == (0, 0)
+    t.locked_fields = ["artist"]
+    session.add(t)
+    session.commit()
+    assert untracked.check_files(session, env) == (0, 1) and untracked.check_files(session, env) == (0, 0)
+    assert file_info.unpack(read_tags(path).info)["song"]["locked_fields"] == ["artist"]
+
+
+def test_a_song_that_is_there_stays_as_it_is(env, session, tmp_path):
+    """The file of a song the library has (its old video): it becomes its file, the database is right."""
+    t = replaced_song(session, env)
+    copy = tmp_path / "copy.mp3"
+    copy.write_bytes((env.library_path / audio_file_for(session, t.id).path).read_bytes())
+    delete_song(session, t)
+    session.commit()
+    mine = song(session, env, with_file=False)  # A, imported from the playlist
+    report = ImportReport()
+    assert files.import_file(session, env, copy, report).id == mine.id and not report.new_track_ids
+    assert (mine.title, mine.locked_fields, mine.db_status) == ("Gurenge", [], "")
+    assert session.get(Source, mine.preferred_source_id).external_id == A
+    assert session.get(Source, audio_file_for(session, mine.id).source_id).external_id == A
+    assert session.exec(select(Source).where(Source.external_id == B)).one().track_id == mine.id  # known now
+
+
+@pytest.mark.parametrize("text", ["", "x", "[]", '{"v":1}', '{"v":1,"song":5,"uploads":{"a":1},"audio":3}',
+    '{"v":1,"song":{"locked_fields":["id","title",4],"db_url":"javascript:x","locked":"yes","series_id":"1","theme":7},'
+    '"uploads":[1,{"id":5},{"id":"web:1","url":"file:///c"},{"id":"youtube:ddddddddddd","length":"long","title":[]}]}'])
+def test_notes_nobody_can_trust(env, session, tmp_path, text):
+    path = tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu")
+    tags = ID3(path)
+    tags.add(TXXX(encoding=3, desc="LIBSYNC", text=text))
+    tags.save(path)
+    t = files.import_file(session, env, path, ImportReport())
+    session.commit()
+    assert (t.title, t.artist, t.locked, t.db_url, t.series_id, t.theme) == ("Lemon", "Kenshi Yonezu", False, "", None, "")
+    assert t.locked_fields == (["title"] if "locked_fields" in text else [])
+    assert [s.external_id for s in session.exec(select(Source))] == (["ddddddddddd"] if "ddd" in text else [])
+
+
+# ---------- the upload window: keep or overwrite the file ----------
+
+@pytest.mark.parametrize("fails", [False, True])
+def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
+    from music_organizer.sources import download
+    t, found, _yt = gone
+    own = t.preferred_source_id
+    make_mp3(env.library_path / "old.mp3")
+    session.add(AudioFile(track_id=t.id, path="old.mp3", format="mp3", source_id=own, fingerprint="1:x"))
+    session.commit()
+    binned = []
+    monkeypatch.setattr(download.recycle, "recycle", lambda p: (binned.append(p.read_bytes()), p.unlink()))
+    old_bytes = (env.library_path / "old.mp3").read_bytes()
+
+    def fetch(url, cfg, cookies, outtmpl, **kw):
+        if fails:
+            raise download.yt_dlp.utils.DownloadError("no connection")
+        make_mp3(outtmpl and type(env.library_path)(outtmpl % {"id": B, "ext": "mp3"}), 77)
+        return {"id": B, "title": "LiSA - Gurenge (Audio)"}
+    monkeypatch.setattr(download, "download", fetch)
+    monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
+    monkeypatch.setattr(download, "usable_preview", lambda src, cfg: None)
+    monkeypatch.setattr(download, "fetch_image", lambda urls: None)
+    with TestClient(app) as client:
+        window = client.post(f"/tracks/{t.id}/picker").text
+        assert f'src="/audio/{t.id}"' in window and "Keep my file" in window and "Overwrite it" in window
+        client.post(f"/tracks/{t.id}/picker/{found.id}/local", data={"overwrite": "true"})
+        jobs.wait_idle()
+        assert ("the old one is still there" in client.get("/jobs").text) == fails
+        page = client.get(f"/tracks/{t.id}").text
+        assert page.count("Your file</span>") == 1
+    session.expire_all()
+    f = audio_file_for(session, t.id)
+    assert t.preferred_source_id == found.id and (env.library_path / f.path).exists()
+    if fails:
+        assert f.source_id == own and binned == []
+    else:
+        assert f.source_id == found.id and f.fingerprint is None and len(binned) == 1 and len(binned[0]) >= len(old_bytes)
+        assert (env.library_path / f.path).stat().st_size > 77 * 417 and "old.mp3" not in f.path
+
+
+def test_keep_the_file_remembers_where_it_came_from(env, session, gone, monkeypatch):
+    t, found, _yt = gone
+    own = t.preferred_source_id
+    make_mp3(env.library_path / "old.mp3")
+    session.add(AudioFile(track_id=t.id, path="old.mp3", format="mp3", source_id=own))
+    session.commit()
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/picker/{found.id}/local", data={"overwrite": "false"})
+        jobs.wait_idle()
+    session.expire_all()
+    assert t.preferred_source_id == found.id and audio_file_for(session, t.id).source_id == own
 
 
 # ---------- your YouTube account ----------

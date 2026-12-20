@@ -24,16 +24,24 @@ database once, when the page opens (`/tracks/{id}/entry-preview`, one counted ca
 the database can't be asked. Entries of the anime song databases have no preview.
 
 These ask first (a confirmation window, texts: `CONFIRMS` in `app.py` and the templates): Delete Song, Reset Song,
-taking a song out of a playlist, No cover, and Automatic Cover / Use YouTube thumbnail if you uploaded the cover.
-Database actions, 🗑 of a field, Wrong song and Forget don't: they can be taken back.
+taking a song out of a playlist, adding one to a playlist that comes from YouTube, No cover, and Automatic Cover / Use YouTube thumbnail if you uploaded the cover.
+Database actions, 🗑 of a field, Wrong song and Forget don't: they can be taken back. The window can have tick boxes
+(`confirm_option`): what to keep ([Delete Song](#-delete-song-actions-box-song-page)), and whether YouTube changes too
+([playlists](#adding-to-and-removing-from-a-playlist)).
 
 ## The parts and their states
 
 ### Video
+Only one label shows, the first that fits: gone / blocked / members only, 18+, *Not in playlist*, *Still in playlist*,
+Video. The menu names every playlist mismatch, also when the label is another one. Replacing the video on YouTube only
+changes playlists that the song is in, in LibSync and on YouTube, so a mismatch stays and shows afterwards.
+
 | Label | `Source.video_state` | Meaning |
 |---|---|---|
 | Video | empty | The YouTube video is available. |
 | Video (dashed) | empty, `replacement` | Another upload of the same song stands in for a video that is gone. The names stay those of the old video. |
+| Not in playlist (dashed) | empty | The video is there, but a YouTube playlist the song belongs to doesn't have it: you replaced the song only locally, took the video out on YouTube, or put the song into that playlist in LibSync. Not a problem to fix: green, not in *Needs fixing*. Decided from the last check (`untracked.mismatch`); gone, blocked and 18+ come first. |
+| Still in playlist (dashed) | empty | The other way round: the song's video, or one it had before, is in a YouTube playlist you imported, but the song isn't in that playlist in LibSync (you removed it only in LibSync). Green too; the video is also listed under Untracked songs. *Not in playlist* comes first. |
 | Video gone | `gone` | Deleted, private, or the channel was terminated. The snapshot taken at import keeps the song. |
 | Blocked here | `blocked` | Not available in this country (also: blocked on copyright grounds here). |
 | Members only | `members` | Only for the channel's members or YouTube Premium. |
@@ -113,13 +121,14 @@ replaced by anything automatic.
 ## Video actions
 
 The Video menu of a row offers what applies: *Open video* (a working one), *Find another Upload* (a video that is
-gone or 18+, no video, or uploads already found: "(2 found)"), *Search on YouTube* (YouTube's search for
-the song's names, in your browser), *Add video link* (asks for the link in the app's own
+gone or 18+, or no video), called *Show alternative uploads (2)* once the song has other uploads to show, *Search on YouTube* (YouTube's search for
+the song's names, in your browser), *Replace song on Youtube* (the song's video isn't in the YouTube playlist, but an
+older one of it is), *Add video link* (asks for the link in the app's own
 window), *Check Video* and *Show known sources* (the song page's Sources). The Actions box has *Check Video* and
 *Find another Upload* for the selected songs.
 
 The song page lists the song's uploads under **Sources** (the star: the one in use), the uploads found for it under
-**Suggestions** (only while there are any, best first: *Use this Upload*, *Wrong song*) and the ones marked as not
+**Suggestions** (only while there are any, best first: *Replace song locally*, *Wrong song*) and the ones marked as not
 this song under **Wrong sources**.
 
 ### Check Video
@@ -134,30 +143,44 @@ Asks YouTube about each upload of the song (one call each, `services/videos.chec
 - **Implicitly:** nothing else. The names don't change (except for an "Unavailable video" song, above).
 - A playlist import runs it at once for the new songs whose video is already gone.
 
-### Find another Upload (one song: the upload window)
-Opens a window with **one upload at a time**, the best first: its thumbnail (opens it on YouTube), an audio player,
-its channel and length and how alike it sounds to the song's file ("Sounds the same as your file (93 %)"). The
-audio is the upload's own, played by LibSync (YouTube's embedded player refuses many uploads): the copy downloaded
-for the sound comparison is kept for a day (`videos.fetch_preview`, `%LOCALAPPDATA%\LibSync\staging\previews`),
-else it is fetched as the window opens (a turning circle until it can play). It is the whole file in the best
+### Find another Upload / Show alternative uploads (one song: the upload window)
+Opens a window with **one upload at a time** (`videos.alternatives`): first the uploads the song already has (used
+before an Undo, imported, your links), then the ones a search found, best first. Never a wrong source or one that is
+gone. It shows its thumbnail (opens it on YouTube), an audio player,
+its channel and length, and how alike it sounds to the song's file ("Sounds the same as your file (93 %)"). The
+audio is the upload's own, played by LibSync (YouTube's embedded player refuses many uploads): it is
+kept for a day (`videos.fetch_preview`, `%LOCALAPPDATA%\LibSync\staging\previews`); a turning circle shows until it
+can play, and a server that doesn't answer is given up after about 20 s and another one
+is asked (`ytdlp.download`). It is the whole file in the best
 quality YouTube serves (yt-dlp's "bestaudio/best", not converted).
-- No uploads found yet: YouTube is searched first (`services/videos.find_uploads`, about a minute; the rules:
+- A song that has a file: **Your file** has its own player below **This upload**. One starts, the other pauses.
+- **Keep my file / Overwrite it with the upload's audio** (only with a file, kept unless you choose) applies to both Replace
+  buttons and to a link of your own.
+- No uploads to show yet: YouTube is searched first (`services/videos.find_uploads`; the rules:
   [matching-rules.md](matching-rules.md#replacing-a-dead-video)); the window waits and can be closed meanwhile.
   Here nothing is used on its own, not even the same sound: you see it first.
-- **Use this Upload:** it becomes the song's video (below), the window closes and the page reloads.
-- **Find something else:** this upload is not the song: it goes to **Wrong sources** and is never suggested again;
-  the next one is shown. When none is left, YouTube is searched again (uploads already seen are skipped).
-- Nothing (more) found: YouTube's search in your browser and a field for a link (*Add video link*).
+- **In the background** (`app.job_compare_uploads`): the audio of the first upload is fetched as soon as the search is
+  done, whether the window is open or not. If the song has a file, the first is then compared with it, then the others;
+  the percentage appears by itself. Without a file the others are fetched when they are shown.
+- **Replace song on Youtube:** this upload takes the place of the old video in the YouTube playlists of the song that
+  still have it, and the old one is taken out (`untracked.replace_on_youtube`, with your YouTube account:
+  [sync.md](sync.md#replacing-a-video)); then as *Replace song locally*. If YouTube refuses, nothing changes and the
+  window says why. Greyed out, with the reason, when you aren't signed in or no YouTube playlist has the old video.
+- **Replace song locally:** it becomes the song's video in LibSync only (below), the window closes and the page
+  reloads. The song is *Not in playlist*, and the old video is an untracked song while it is in the YouTube playlist.
+- **Show next / Previous upload:** only looking, in a fixed order (the song's own uploads, then the found ones).
+- **Find something else** (on the last upload): none of them is the song. All the uploads you saw go to **Wrong
+  sources** and are never suggested again, and YouTube is searched again. *Previous upload* on the first one (or when
+  nothing is left) takes these marks back, the last one first (`Source.rejected_at`).
+- Nothing (more) found: YouTube's search in your browser and a field for a link, with the same two
+  Replace buttons.
 
 ### Find another Upload (Actions box, selected songs)
-Searches for each song. **The same sound** (and the song's video is gone or 18+): that upload becomes the song's
-video at once, as a **replacement**: Video (dashed). The dead upload stays listed with its snapshot. The others wait
-for the song's upload window. **A working video is never swapped.**
-- **Implicitly:** none of the names change: a replacement gives the audio and the playlist slot, the names stay those
-  of the song's own video (`names_source`). The file stays (it is the same recording); *Download* gets the new
-  upload's audio.
+The same as the button of one song, for each selected song: YouTube is searched (not for a song that already has other
+uploads to show), then the first upload of each is fetched and the uploads are compared with the song's file.
+**Nothing is replaced:** the uploads wait in the song's Video menu, *Show alternative uploads (3)*, where you choose.
 
-### Add video link / Use this Upload / Use this (Sources)
+### Replace song locally / Add video link / Use this (Sources)
 The upload (a link you paste, one from the upload window, or one of the song's own uploads again) becomes the
 song's video (`videos.use_upload`).
 - The video it takes over from is gone or 18+: it is a **replacement** (names stay). The song's first upload is never
@@ -165,12 +188,17 @@ song's video (`videos.use_upload`).
   (Not in DB goes back to Check DB).
 - The other uploads found are discarded (a new search may find them again); wrong sources are kept.
 - It is in the **History** (field "video", from → to); **Undo** makes the upload before it the song's video again.
+  Undo never changes YouTube: after *Replace song on Youtube* the new video stays in the playlist (untracked then).
 - **Then, as for a newly imported song** (`refresh_after_pick`, also after a sound match and after Undo): the
   databases are searched (the names start from the song's own video) and the automatic cover follows: the entry's
   cover, else the new video's thumbnail. A cover you chose stays.
 - **The file:** a song without one gets it at once from the audio the upload window kept, converted to the
   library's format: no second download (`download.usable_preview`; for m4a / opus only when the kept audio is that
-  stream, otherwise *Download* fetches it). A song that has a file keeps it.
+  stream, otherwise *Download* fetches it). A song that has a file keeps it, unless you chose *Overwrite* in the upload
+  window: then the new file is made first, and the old one goes to the Recycle Bin. If that fails, the old file stays
+  and the jobs panel says why.
+- **Where the file came from** (`AudioFile.source_id`) is remembered: *Your file* marks that upload under Sources. The
+  upload in use shows no sound percentage: you chose it.
 - An upload that belongs to another song is refused; one that can't be played says why.
 
 ### Wrong song / Find something else / Forget (Wrong sources)
@@ -288,15 +316,44 @@ As if the song had just been imported and never searched:
 - cover = the video's thumbnail, **also instead of your own cover**;
 - the imported video is the song's video again (in the History), and every upload found or added since is
   forgotten: suggestions, wrong sources, a replacement or a link you added (`videos.reset_uploads`;
-  `Source.origin`). The imported uploads lose their "wrong" marks.
+  `Source.origin`). The imported uploads lose their "wrong" marks. Two exceptions stay known as the song's: an upload
+  that was the song's video and is in one of your YouTube playlists (forgotten, it would be listed as a new song), and the
+  one the song's file came from.
 
 The downloaded file, the playlists and the History stay. The file is renamed and retagged.
 
+### Merge into this song (Possible duplicates, song page)
+Makes one song of two (`duplicates.merge`). The song whose page you are on stays, with its names, cover, video and file.
+- The other song's uploads are listed under its Sources ("from a merged song"). They are known then: never imported again
+  as new songs. Wrong marks stay; found suggestions are dropped. The names never come from a merged upload.
+- It joins the other song's playlists, at that song's place.
+- It takes the other song's video or file only if it has none, or the file if you tick *Use the other song's file*. The
+  file that isn't used goes to the Recycle Bin.
+- *Also remove the other video from the YouTube playlist that has both* (unticked; needs the sign-in): otherwise the
+  video is listed on the Import page as "this song has another video now".
+- The other song's names, hints, history and cover are lost. It is in the History (field "merged") without Undo.
+- Refused while a job works on one of the two songs.
+
 ### 🗑 Delete Song (Actions box, song page)
 The song leaves the database (`library.delete_song`): its names, hints, history, uploads, wrong marks and cover, and its
-place in the playlists. A song a job still works on is deleted when that job is done. **The file stays** in the library
-folder: it is listed as an untracked file, and the video as untracked while it is in a YouTube playlist
-([sync.md](sync.md)). There is no Undo; importing it again makes a new song.
+place in the playlists. A song a job still works on is deleted when that job is done. There is no Undo; importing it
+again makes a new song. The confirmation window asks what to keep, both ticked (only what the song has):
+- **Keep the file:** it stays in the library folder and is listed as an untracked file. Its tags are brought up to date
+  first: imported again, it is the same song ([sync.md](sync.md#what-is-written-into-a-file)). Unticked: it goes to the
+  Recycle Bin. A file that can't be deleted stays, and the jobs panel says why.
+- **Keep the video in your YouTube playlist:** it is listed as an untracked video ([sync.md](sync.md)). Unticked: the
+  song's videos are removed from your YouTube playlists in the background (`app.job_change_youtube`). Needs the YouTube
+  sign-in, else it can't be unticked.
+
+### Adding to and removing from a playlist
+In the library (a song's playlist menu, the Actions box), on the song page and on the playlist's page
+(`app.change_playlist`). LibSync changes at once. For a playlist that comes from YouTube the confirmation window has a
+tick box, not ticked:
+- **Also remove it from the YouTube playlist:** every video of the song that is in it. **Also add it to the YouTube
+  playlist:** the song's video, at the end. In the background; the Video shows "Checking…" meanwhile.
+- Not ticked, or YouTube refused (the jobs panel says why): the Video says *Still in playlist* or *Not in playlist*.
+- Greyed out, with the reason: not signed in, no YouTube video, video gone. No question when adding a song whose video
+  is in the YouTube playlist anyway, or for a playlist that is only in LibSync.
 
 ### Editing a name (💡 / 🔒 / 🗑)
 - Title, artist, series or variant changed: the Database state becomes Check DB (the entry stays attached until
@@ -382,7 +439,8 @@ No song is searched, and no name, entry or cover of a checked song changes. The 
 - queues a format cleanup for songs whose artist or title isn't in the clean format yet (comma list, "feat." moved
   to the artists). It changes the spelling only; it never makes a song "Check DB".
 - compares the library folder and your YouTube playlists with the library ([sync.md](sync.md)): a known video can
-  become "Video gone" (or be back), and a wrong video link in a song's file is corrected. Nothing is imported.
+  become "Video gone" (or be back), and a wrong video link in a song's file is corrected. Nothing is imported;
+- compares the sound of the files, for the hint [possible duplicates](matching-rules.md#possible-duplicates).
 
 ## When a green part can turn orange
 Only through something you do, or through something going offline:

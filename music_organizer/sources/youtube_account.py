@@ -154,7 +154,7 @@ def _error(e: urllib.error.HTTPError) -> tuple[str, str]:
 
 # ---------- the YouTube Data API ----------
 
-def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET") -> dict:
+def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", body: dict | None = None) -> dict:
     """Ask the API: `what` = "channels", "playlists", "playlistItems"... Raises AccountError."""
     who = account(cfg)
     if who is None:
@@ -163,6 +163,7 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET") ->
         _token(cfg, {"grant_type": "refresh_token", "refresh_token": who["refresh_token"]})["access_token"]
     try:
         answer = http.get_bytes(f"{API}{what}?{urlencode(params)}", "youtube_api", breaker=False, method=method,
+                                data=json.dumps(body).encode() if body is not None else None,
                                 accept="application/json", headers={"Authorization": f"Bearer {token}"})
         return json.loads(answer) if answer else {}  # (nothing after a DELETE)
     except urllib.error.HTTPError as e:
@@ -184,16 +185,36 @@ def playlist_id(url: str) -> str:
 
 def playlist_items(cfg: Config, url: str) -> dict[str, list[str]]:
     """Every video of a playlist with its places in it (the ids `remove_video` needs; a video can be in it twice)."""
-    places: dict[str, list[str]] = {}
-    page = ""
+    return {vid: [item_id for item_id, _at in places] for vid, places in playlist_places(cfg, url).items()}
+
+
+def playlist_places(cfg: Config, url: str) -> dict[str, list[tuple[str, int]]]:
+    """Every video of a playlist with its places in it: [(the id of the place, its position from 0)]."""
+    places: dict[str, list[tuple[str, int]]] = {}
+    page, n = "", 0
     while True:
-        answer = call(cfg, "playlistItems", {"part": "contentDetails", "playlistId": playlist_id(url), "maxResults": "50"}
+        answer = call(cfg, "playlistItems", {"part": "snippet,contentDetails", "playlistId": playlist_id(url), "maxResults": "50"}
                       | ({"pageToken": page} if page else {}))
         for item in answer.get("items") or []:
-            places.setdefault(item["contentDetails"]["videoId"], []).append(item["id"])
+            at = (item.get("snippet") or {}).get("position", n)
+            places.setdefault(item["contentDetails"]["videoId"], []).append((item["id"], at))
+            n += 1
         page = answer.get("nextPageToken") or ""
         if not page:
             return places
+
+
+def insert_video(cfg: Config, url: str, video_id: str, position: int | None = None) -> None:
+    """Put a video into a playlist on YouTube at that position (None: at the end; 50 units). A playlist YouTube sorts itself (by date,
+    by views) takes no position: YouTube puts it where it belongs."""
+    snippet = {"playlistId": playlist_id(url), "resourceId": {"kind": "youtube#video", "videoId": video_id}}
+    try:
+        call(cfg, "playlistItems", {"part": "snippet"}, method="POST", body={
+            "snippet": snippet | ({} if position is None else {"position": position})})
+    except AccountError as e:
+        if e.reason != "manualSortRequired" or position is None:
+            raise
+        call(cfg, "playlistItems", {"part": "snippet"}, method="POST", body={"snippet": snippet})
 
 
 def remove_video(cfg: Config, places: list[str]) -> None:

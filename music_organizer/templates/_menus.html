@@ -3,7 +3,9 @@
   document.body.addEventListener('app-alert', e => appAlert(e.detail.value));
   // State menus float on top of the page (fixed position, so the scrollable table can't clip them).
   function closeMenus(except) { document.querySelectorAll('details.menu[open]').forEach(d => { if (d !== except) d.open = false; }); }
-  document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d => d.contains(e.target))));
+  // (a click in the confirmation window leaves the playlist menu it was asked from open)
+  document.addEventListener('click', e => closeMenus([...document.querySelectorAll('details.menu[open]')].find(d =>
+    d.contains(e.target) || (e.target.closest('dialog') && d.matches('.plmenu, .bulkpl')))));
   document.addEventListener('toggle', e => {
     const d = e.target;
     if (!(d instanceof HTMLDetailsElement) || !d.classList.contains('menu') || !d.open) return;

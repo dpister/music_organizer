@@ -3,7 +3,8 @@ the library, the originals stay).
 
 A file whose tags name its YouTube video becomes the song of that video (names, cover and state as from a
 playlist); if the library has that song without a file, it becomes its file. Any other file is a song without a
-video: its names come from its tags, else from its file name (Track.file_tags, naming.detect_tags)."""
+video: its names come from its tags, else from its file name (Track.file_tags, naming.detect_tags).
+A file that LibSync wrote also says what it knew about the song (services/file_info.py): a new song gets that back."""
 from __future__ import annotations
 
 import re
@@ -19,6 +20,7 @@ from music_organizer.metadata import http
 from music_organizer.metadata.covers import normalize_cover, save_cover
 from music_organizer.metadata.tagger import FileTags, read_cover, read_tags
 from music_organizer.metadata.title_parser import VARIANTS
+from music_organizer.services import file_info
 from music_organizer.services.library import audio_file_for, file_exists, sync_track_file
 from music_organizer.services.naming import detect_tags
 from music_organizer.sources.ytdlp import read_video, set_video_state, watch_url
@@ -57,13 +59,18 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
     """Make the file the file of a song. rel: its path in the library folder when it is already there; else it is
     moved into the library. Raises AlreadyThere, or another exception when it is no audio file. Commits nothing."""
     tags = read_tags(path)
+    info, songs_before = file_info.unpack(tags.info), len(report.new_track_ids)
     link = link_in(tags).removeprefix("youtube:")
     sure = bool(link)
     if not link and (m := _NAME_ID.search(path.stem)):  # only if YouTube confirms it: '[Remastered2]' looks alike
         link = m[1]
     track, state, reason = None, "", ""
     if link:
-        track, state, reason = _song_of_video(session, cfg, link, report, default_category)
+        track = song_with(session, [link, *file_info.youtube_ids(info)])
+        if track is not None:
+            report.existing_tracks += 1
+        else:
+            track, state, reason = _song_of_video(session, cfg, link, report, default_category)
         if track is not None and file_exists(cfg, audio_file_for(session, track.id)):
             raise AlreadyThere(track)
     if track is None:
@@ -78,8 +85,49 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
             session.add(src)
             session.flush()
             track.preferred_source_id = src.id
-    _attach(session, cfg, track, path, rel)
+    new, audio = len(report.new_track_ids) > songs_before, ""
+    if info:
+        audio = info["audio"]
+        file_info.restore_uploads(session, track, info, new)
+        if new:
+            _restore(session, track, info, tags, path, report)
+    _attach(session, cfg, track, path, rel, audio)
     return track
+
+
+def song_with(session: Session, video_ids: list[str]) -> Track | None:
+    """The song that has one of these videos (not only as a suggestion or a wrong song); the first one counts."""
+    found = {s.external_id: s for s in session.exec(select(Source).where(
+        Source.platform == "youtube", Source.external_id.in_(video_ids))) if not found_only(s)}
+    return next((session.get(Track, found[v].track_id) for v in video_ids if v in found), None)
+
+
+def _restore(session: Session, track: Track, info: dict, tags: FileTags, path: Path, report: ImportReport) -> None:
+    """The song is as it was when the file was written: its video, names, hints, locks, database entry, cover."""
+    video = file_info.find_upload(session, tags.source_id)
+    if video is not None and video.track_id == track.id:
+        track.preferred_source_id = video.id
+    had_cover = track.cover_source
+    if not file_info.restore_song(track, info, tags):
+        return
+    if track.cover_source == "none":
+        track.cover_path = None
+    elif not _cover_from(track, path):
+        track.cover_source = had_cover
+    session.add(track)
+    if track.db_status:
+        report.restored_ids.append(track.id)  # searched already
+
+
+def _cover_from(track: Track, path: Path) -> bool:
+    """The picture in the file becomes the song's cover."""
+    try:
+        picture = read_cover(path)
+        if picture:
+            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(picture))
+        return bool(picture)
+    except Exception:  # noqa: BLE001 - a broken picture: no cover
+        return False
 
 
 def _song_of_video(session: Session, cfg: Config, video_id: str, report: ImportReport, default_category: str
@@ -118,17 +166,13 @@ def _from_tags(session: Session, cfg: Config, path: Path, tags: FileTags, defaul
                   file_tags=kept, name_source=d.source, category_source=d.category_source, needs_review=True)
     session.add(track)
     session.flush()
-    try:
-        picture = read_cover(path)
-        if picture:
-            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(picture))
-            track.cover_source = "file"
-    except Exception:  # noqa: BLE001 - a broken picture: no cover
-        pass
+    if _cover_from(track, path):
+        track.cover_source = "file"
     return track
 
 
-def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str) -> None:
+def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, audio: str = "") -> None:
+    """audio: the upload its sound came from, if the file says that it isn't its video."""
     ext = path.suffix.lower()
     lib = cfg.library_path
     if not rel:
@@ -137,6 +181,9 @@ def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str) -
         shutil.move(str(path), str(lib / rel))
     f = audio_file_for(session, track.id) or AudioFile(track_id=track.id, path=rel)
     f.path, f.format, f.source_id = rel, ext.lstrip("."), track.preferred_source_id
+    if audio:
+        src = file_info.find_upload(session, audio)
+        f.source_id = src.id if src is not None and src.track_id == track.id else None
     f.bitrate = f.fingerprint = None
     f.tagged_playlists = ""
     session.add_all([track, f])

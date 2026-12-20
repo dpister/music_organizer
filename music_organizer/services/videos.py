@@ -3,17 +3,18 @@
 - `check_video`: asks YouTube about one upload (one yt-dlp call) and stores its state (sources/ytdlp.classify_error).
 - `recover_from_archive`: a video that was gone before LibSync saw it gets its title, channel and length from the
   Wayback Machine (metadata/archive.py).
-- `find_uploads`: searches YouTube for other uploads of the song, keeps those whose length and variant fit, and
-  compares the sound of the best three with the song's file (metadata/fingerprint.py). The same sound: used at once
-  (a replacement). Otherwise they are suggestions on the song page.
+- `find_uploads`: searches YouTube for other uploads of the song and suggests the best three whose names, length and
+  variant fit. Their sound is compared with the song's file (metadata/fingerprint.py) if it has one. You choose.
+- `alternatives`: what the upload window shows: the uploads the song already has, then the suggestions.
 Rules: docs/matching-rules.md, "Replacing a dead video"; states and actions: docs/song-states.md, Video.
 """
 from __future__ import annotations
 
 import re
 import shutil
+import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,7 @@ import yt_dlp
 from sqlmodel import Session, select
 
 from music_organizer.config import Config, local_dir
-from music_organizer.db.models import AudioFile, ChangeLog, Source, Track, utcnow
+from music_organizer.db.models import AudioFile, ChangeLog, Source, Track, Untracked, utcnow
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata import archive, http
 from music_organizer.metadata.fingerprint import SAME_SOUND, fpcalc_path, raw_fingerprint, similarity
@@ -33,8 +34,8 @@ from music_organizer.services.library import absolute_path, audio_file_for, file
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
     VIDEO_STATES,
-    base_opts,
     best_audio,
+    download,
     read_video,
     search,
     set_video_state,
@@ -42,7 +43,7 @@ from music_organizer.sources.ytdlp import (
 )
 
 LENGTH_TOLERANCE = 3.0   # seconds: the same recording has the same length (a TV size or a longer MV cut doesn't)
-SOUND_CHECKS = 3         # candidates whose audio is downloaded and compared, per song
+SUGGESTIONS = 3          # uploads a search suggests (and compares with the song's file), per song
 SEARCH_RESULTS = 15
 # Words that make an upload something else than the song, unless the song (or its own video) says them too
 OTHER_THING = ("cover", "live", "reaction", "8d", "slowed", "sped up", "nightcore", "karaoke", "instrumental",
@@ -112,8 +113,6 @@ def _with_note(reason: str, note: str) -> str:
 class Candidate:
     entry: dict[str, Any]
     score: float
-    sound: float | None = None
-    notes: list[str] = field(default_factory=list)
 
     @property
     def video_id(self) -> str:
@@ -194,11 +193,9 @@ def fetch_audio(url: str, cfg: Config, folder: Path) -> Path:
     """The best audio of an upload, as YouTube serves it (no conversion), into `folder`."""
     shutil.rmtree(folder, ignore_errors=True)
     folder.mkdir(parents=True)
-    opts = base_opts(cfg, format="bestaudio/best", outtmpl=str(folder / "%(id)s.%(ext)s"), noplaylist=True,
+    download(url, cfg, format="bestaudio/best", outtmpl=str(folder / "%(id)s.%(ext)s"), noplaylist=True,
+                     socket_timeout=10, retries=1,  # a stuck download holds up the others: give up soon
                      progress_hooks=[lambda _d: jobs.check_stop()])
-    http.acquire("youtube")
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        ydl.extract_info(url, download=True)
     files = [p for p in folder.iterdir() if p.is_file() and not p.name.endswith(".part")]
     if not files:
         raise RuntimeError("no audio was downloaded")
@@ -250,26 +247,69 @@ def prune_previews() -> None:
 
 
 def fetch_preview(src: Source, cfg: Config) -> Path:
-    """The preview of an upload: kept from the comparison, else downloaded now (its best audio, no conversion)."""
-    found = preview_file(src.external_id)
-    if found:
-        return found
-    prune_previews()
-    staging = local_dir() / "staging" / f"preview-{src.external_id}"
-    try:
-        _keep_preview(fetch_audio(src.url, cfg, staging), src.external_id)
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
-    found = preview_file(src.external_id)
+    """The preview of an upload: the kept one, else downloaded now (its best audio, no conversion). Being downloaded
+    already (the window opened while it was fetched in the background): waits for that."""
+    with _fetching.setdefault(src.external_id, threading.Lock()):
+        found = preview_file(src.external_id)
+        if found:
+            return found
+        prune_previews()
+        staging = local_dir() / "staging" / f"preview-{src.external_id}"
+        try:
+            _keep_preview(fetch_audio(src.url, cfg, staging), src.external_id)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
+        found = preview_file(src.external_id)
     if not found:
         raise RuntimeError("no audio was downloaded")
     return found
 
 
-def find_uploads(session: Session, track: Track, cfg: Config, auto: bool = True) -> str:
-    """Search for other uploads of the song. The same sound as the song's file: used at once (a replacement for
-    the dead one), unless `auto` is False (the upload window: you see it first). Otherwise the best fits become
-    suggestions, shown one at a time in the upload window. Returns what happened, in words."""
+_fetching: dict[str, threading.Lock] = {}  # one download per upload: the window and the comparison share it
+
+
+def own_sound(session: Session, track: Track, cfg: Config) -> list[int] | None:
+    """The fingerprint of the song's file; None without a file or fpcalc."""
+    if not comparable(session, track, cfg):
+        return None
+    return raw_fingerprint(absolute_path(cfg, audio_file_for(session, track.id)), fpcalc_path(cfg.fpcalc_location))[1]
+
+
+def comparable(session: Session, track: Track, cfg: Config) -> bool:
+    """Can uploads be compared with the song's file (it is there, and so is fpcalc)?"""
+    return file_exists(cfg, audio_file_for(session, track.id)) and bool(fpcalc_path(cfg.fpcalc_location))
+
+
+def uncompared(src: Source) -> bool:
+    """Neither compared with the song's file yet, nor tried in vain (the reason says why)."""
+    return src.sound_match is None and not src.unavailable_reason
+
+
+def compare_sound(src: Source, cfg: Config, mine: list[int]) -> tuple[float | None, str]:
+    """(how alike an upload sounds to the song's file, why it couldn't be compared). Its audio is kept as preview."""
+    try:
+        theirs = raw_fingerprint(fetch_preview(src, cfg), fpcalc_path(cfg.fpcalc_location))[1]
+        return round(similarity(mine, theirs), 3), ""
+    except http.LimitReached:
+        raise  # not this upload's fault: compared another day
+    except Exception as e:  # noqa: BLE001 - this one couldn't be compared; the others still can
+        return None, f"{NOT_COMPARED}: {str(e)[:120]}"
+
+
+NOT_COMPARED = "couldn't compare the sound"
+
+
+def retry_failed(session: Session, uploads: list[Source]) -> None:
+    """Uploads whose audio couldn't be fetched last time (a bad connection) are tried again."""
+    for src in uploads:
+        if src.sound_match is None and src.unavailable_reason.startswith(NOT_COMPARED):
+            src.unavailable_reason = ""
+            session.add(src)
+
+
+def find_uploads(session: Session, track: Track, cfg: Config) -> str:
+    """Search for other uploads of the song; the best fits become suggestions. Nothing is used: you choose in the
+    upload window. Their sound is compared later (app.job_compare_uploads). Returns what happened, in words."""
     own = names_source(session, track)
     own_title = own.title if own else ""
     length = reference_length(session, track, cfg)
@@ -285,59 +325,19 @@ def find_uploads(session: Session, track: Track, cfg: Config, auto: bool = True)
             c = judge(entry, track, own_title, length)
             if c:
                 candidates[c.video_id] = c
-        if len(candidates) >= SOUND_CHECKS:
+        if len(candidates) >= SUGGESTIONS:
             break
-    best = sorted(candidates.values(), key=lambda c: -c.score)[:SOUND_CHECKS]
+    best = sorted(candidates.values(), key=lambda c: -c.score)[:SUGGESTIONS]
     if not best:
         return f"no upload with the same length{' and variant' if track.variant not in ('', 'original') else ''} found"
-
-    f = audio_file_for(session, track.id)
-    fpcalc = fpcalc_path(cfg.fpcalc_location)
-    mine: list[int] | None = None
-    prune_previews()
-    if file_exists(cfg, f) and fpcalc:
-        _dur, mine = raw_fingerprint(absolute_path(cfg, f), fpcalc)
-    chosen: Source | None = None
-    current = preferred_source(session, track)
-    # a working video is never swapped on its own: only one that is gone or 18+ (and only for the same sound)
-    automatic = auto and (current is None or not usable(current))
-    staging = local_dir() / "staging" / f"upload-{track.id}"
-    try:
-        for c in best:
-            jobs.check_stop()
-            if mine is not None:
-                try:
-                    audio = fetch_audio(watch_url(c.video_id), cfg, staging)
-                    _dur, theirs = raw_fingerprint(audio, fpcalc)
-                    c.sound = round(similarity(mine, theirs), 3)
-                    _keep_preview(audio, c.video_id)
-                except Exception as e:  # noqa: BLE001 - this one couldn't be compared; the others still can
-                    c.notes.append(f"couldn't compare the sound: {str(e)[:120]}")
-            src = _add_suggestion(session, track, c)
-            if automatic and c.sound is not None and c.sound >= SAME_SOUND:
-                use_upload(session, track, src, origin="same sound")
-                chosen = src
-                break
-    finally:
-        shutil.rmtree(staging, ignore_errors=True)
+    found = [_add_suggestion(session, track, c) for c in best]
     session.commit()
-    if chosen:
-        return f"replaced by \"{chosen.title}\" ({chosen.uploader}): the same sound ({chosen.sound_match:.0%})"
-    if any(c.sound is not None and c.sound >= SAME_SOUND for c in best):
-        return f"{len(best)} possible uploads, one with the same sound: {FIND_HINT}"
-    if mine is None:
-        why = "no file to compare with" if not file_exists(cfg, f) else "fpcalc wasn't found"
-        return f"{len(best)} possible uploads ({why}): {FIND_HINT}"
-    return f"{len(best)} possible uploads, none with the same sound: {FIND_HINT}"
-
-
-FIND_HINT = "Find another Upload shows them one by one"
+    return f"{len(found)} possible upload{'' if len(found) == 1 else 's'}"
 
 
 def _add_suggestion(session: Session, track: Track, c: Candidate) -> Source:
     src = Source(track_id=track.id, platform="youtube", external_id=c.video_id, url=watch_url(c.video_id),
-                 suggested=True, origin="search", sound_match=c.sound, last_checked=utcnow(),
-                 unavailable_reason="; ".join(c.notes))
+                 suggested=True, origin="search", last_checked=utcnow())
     snapshot_source(src, c.entry)
     session.add(src)
     session.flush()
@@ -375,7 +375,9 @@ def own_video(session: Session, track: Track) -> Source | None:
 def reset_uploads(session: Session, track: Track) -> None:
     """Reset Song, the video part: as just imported. The imported video is the song's video again (in the History,
     like any change of video); every upload found or added since is forgotten (suggestions, wrong sources,
-    replacements); the imported ones lose their "wrong" marks."""
+    replacements); the imported ones lose their "wrong" marks. An upload that was the song's video stays known
+    as the song's, unused, if it is in one of your YouTube playlists (forgotten, it would be listed as a new song) or if
+    the song's file came from it."""
     own = own_video(session, track)
     if own is not None:
         own.rejected = False
@@ -383,11 +385,15 @@ def reset_uploads(session: Session, track: Track) -> None:
         own.replacement = False
         session.add(own)
     keep = own.id if own is not None else None
+    file_from = set(session.exec(select(AudioFile.source_id).where(AudioFile.track_id == track.id)))
+    in_playlists = set(session.exec(select(Untracked.key).where(Untracked.kind == "video")))
     for src in session.exec(select(Source).where(Source.track_id == track.id)):
         if src.id == keep:
             continue
-        if imported(src):
-            src.rejected = False
+        listed = (src.id in file_from or src.platform == "youtube" and src.external_id in in_playlists) \
+            and not src.rejected and not src.suggested
+        if imported(src) or (own is not None and listed):
+            src.rejected = src.replacement = False
             session.add(src)
             continue
         for f in session.exec(select(AudioFile).where(AudioFile.source_id == src.id)):
@@ -452,10 +458,23 @@ def wrong_sources(session: Session, track: Track) -> list[Source]:
                              .order_by(Source.id)))
 
 
+def mark_wrong(session: Session, src: Source) -> None:
+    """The upload isn't this song: never used or suggested again until forgotten."""
+    src.rejected, src.rejected_at = True, utcnow()
+    session.add(src)
+
+
+def last_skipped(session: Session, track: Track) -> Source | None:
+    """The last upload you said no to (Find something else): "Previous upload" goes back to it. Not one that is gone."""
+    return session.exec(select(Source).where(Source.track_id == track.id, Source.alive == True,  # noqa: E712
+                                             Source.rejected == True)  # noqa: E712
+                        .order_by(Source.rejected_at.desc(), Source.id.desc())).first()
+
+
 def forget_wrong(session: Session, src: Source) -> None:
     """Take back a "wrong" mark: the upload is back where it was (one of the song's own uploads under Sources, a
     found one among the suggestions)."""
-    src.rejected = False
+    src.rejected, src.rejected_at = False, None
     session.add(src)
 
 
@@ -467,6 +486,16 @@ def usable(src: Source) -> bool:
 def dead_now(session: Session, track: Track) -> bool:
     src = preferred_source(session, track)
     return src is not None and src.video_state in DEAD_STATES
+
+
+def alternatives(session: Session, track: Track) -> list[Source]:
+    """The other uploads the song could use, in the order the upload window shows them: the ones it already has (used
+    before, imported, your links), then the suggestions. Never the one in use, a wrong source or one that is gone."""
+    current = preferred_source(session, track)
+    found = session.exec(select(Source).where(Source.track_id == track.id, Source.alive == True,  # noqa: E712
+                                              Source.rejected == False)  # noqa: E712
+                         .order_by(Source.suggested, Source.id))  # (a fixed order: the window goes back and forth)
+    return [s for s in found if current is None or s.id != current.id]
 
 
 def suggestions(session: Session, track: Track) -> list[Source]:

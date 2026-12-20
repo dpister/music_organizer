@@ -137,6 +137,7 @@ class FileTags:
     source_id: str = ""    # LibSync's own tag: "youtube:<id>"
     texts: list[str] = field(default_factory=list)  # comment, web addresses: other programs put the link there
     duration: float | None = None
+    info: str = ""         # LibSync's own tag: what else it knows about the song (services/file_info.py)
 
 
 def read_tags(path: Path) -> FileTags:
@@ -149,9 +150,9 @@ def read_tags(path: Path) -> FileTags:
         def get(key: str) -> str:
             return str(tags[key].text[0]) if key in tags and tags[key].text else ""
         texts = [str(f.text[0] if getattr(f, "text", None) else getattr(f, "url", "")) for key, f in tags.items()
-                 if key.startswith(("COMM", "WXXX", "WOAS", "WOAF", "TXXX:")) and key != "TXXX:SOURCE_ID"]
+                 if key.startswith(("COMM", "WXXX", "WOAS", "WOAF", "TXXX:")) and key not in ("TXXX:SOURCE_ID", "TXXX:LIBSYNC")]
         out = FileTags(get("TIT2"), get("TPE1"), get("TALB"), get("TCON"), get("TDRC"), get("TXXX:VARIANT"),
-                       get("TXXX:SOURCE_ID"), texts)
+                       get("TXXX:SOURCE_ID"), texts, info=get("TXXX:LIBSYNC"))
     elif ext == ".m4a":
         audio = MP4(path)
         tags = audio.tags or {}
@@ -161,14 +162,16 @@ def read_tags(path: Path) -> FileTags:
             return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
         own = "----:com.musicorganizer:"
         out = FileTags(get("\xa9nam"), get("\xa9ART"), get("\xa9alb"), get("\xa9gen"), get("\xa9day"),
-                       get(f"{own}VARIANT"), get(f"{own}SOURCE_ID"), [get("\xa9cmt"), get("purl")])
+                       get(f"{own}VARIANT"), get(f"{own}SOURCE_ID"), [get("\xa9cmt"), get("purl")],
+                       info=get(f"{own}LIBSYNC"))
     elif ext == ".opus":
         audio = OggOpus(path)
 
         def get(key: str) -> str:
             return (audio.get(key) or [""])[0]
         out = FileTags(get("title"), get("artist"), get("album"), get("genre"), get("date"), get("variant"),
-                       get("source_id"), [get("comment"), get("purl"), get("description")])
+                       get("source_id"), [get("comment"), get("purl"), get("description")],
+                       info=get("libsync"))
     else:
         raise ValueError(f"Unsupported audio type: {ext}")
     out.year = out.year[:4]
@@ -205,6 +208,7 @@ class TagData:
     source_id: str
     playlists: list[str]
     cover_jpeg: bytes | None = None
+    info: str = ""  # services/file_info.py
 
 
 def write_tags(path: Path, t: TagData) -> None:
@@ -240,6 +244,8 @@ def _write_id3(path: Path, t: TagData) -> None:
     tags.add(TXXX(encoding=3, desc="VARIANT", text=t.variant))
     if t.source_id:
         tags.add(TXXX(encoding=3, desc="SOURCE_ID", text=t.source_id))
+    if t.info:
+        tags.add(TXXX(encoding=3, desc="LIBSYNC", text=t.info))
     if t.source_url:
         tags.add(COMM(encoding=3, lang="eng", desc="", text=t.source_url))
     if t.cover_jpeg:
@@ -270,6 +276,8 @@ def _write_mp4(path: Path, t: TagData) -> None:
     tags["----:com.musicorganizer:VARIANT"] = MP4FreeForm(t.variant.encode())
     if t.source_id:
         tags["----:com.musicorganizer:SOURCE_ID"] = MP4FreeForm(t.source_id.encode())
+    if t.info:
+        tags["----:com.musicorganizer:LIBSYNC"] = MP4FreeForm(t.info.encode())
     if t.source_url:
         tags["\xa9cmt"] = t.source_url
     if t.cover_jpeg:
@@ -297,6 +305,8 @@ def _write_opus(path: Path, t: TagData) -> None:
     audio["variant"] = t.variant
     if t.source_id:
         audio["source_id"] = t.source_id
+    if t.info:
+        audio["libsync"] = t.info
     if t.source_url:
         audio["comment"] = t.source_url
     if t.cover_jpeg:

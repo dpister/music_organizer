@@ -17,7 +17,7 @@ def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
     return subprocess.run(args, **kwargs)  # noqa: S603
 
 
-def popen(args: list[str], keep_console: bool = False, **kwargs: Any) -> subprocess.Popen:
+def popen(args: list[str] | str, keep_console: bool = False, **kwargs: Any) -> subprocess.Popen:
     """subprocess.Popen without a console window. keep_console: share this process's console instead (the
     server started from run.bat logs into it and gets Ctrl+C); without one it still opens no window."""
     if not keep_console:

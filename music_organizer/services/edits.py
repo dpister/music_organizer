@@ -89,6 +89,8 @@ def undo_change(session: Session, change_id: int) -> Track:
     if change is None or change.undone:
         raise EditError("Nothing to undo")
     track = session.get(Track, change.track_id)
+    if change.field == "merged":
+        raise EditError("A merge can't be undone")
     if change.field == "video":  # another upload became the song's video: the one before it is again
         from music_organizer.services.videos import undo_video_change  # noqa: PLC0415
         undo_video_change(session, track, change)

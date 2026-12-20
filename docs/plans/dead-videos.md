@@ -3,7 +3,7 @@
 Status (2026-12-14): **steps 1a–1d and 2 are built**, without the daily schedule of 1b and without the "Dead videos"
 tab of 1c (the existing **Video gone** tab is used); **step 4 is built** (cookies only where needed, Deno as a
 downloaded program, `yt-dlp[default]` for yt-dlp-ejs; song #92 downloaded in a trial run), without a separate *Test
-cookies* button; step 3 (YouTube playlist edits) is open. Goal: LibSync notices when a song's video is gone (deleted,
+cookies* button; step 3 (YouTube playlist edits): see there. Goal: LibSync notices when a song's video is gone (deleted,
 private, blocked), finds another upload of the **same recording**, uses it, and (optionally) swaps it in the
 YouTube playlist itself. Videos that are only age-restricted (18+) are not dead: they can be read and
 downloaded with the cookies of an age-verified account.
@@ -202,7 +202,8 @@ yt-dlp only reads. Writing needs the **YouTube Data API v3** with an OAuth sign-
 ### 3a. Signing in
 **Built** (Settings → This computer → YouTube playlists; [../sync.md](../sync.md)), simpler than planned below:
 Google's new "Personal mode" needs no publishing, shows no warning page and never ends the sign-in after 7 days.
-The ID and secret are pasted instead of a JSON file. 3b and 3c (changing the playlist) are open.
+The ID and secret are pasted instead of a JSON file. 3b is built as *Replace song on Youtube*, one song
+at a time from the upload window ([../sync.md](../sync.md#replacing-a-video)); the collected list and "Undo on YouTube" of 3c aren't.
 
 - Settings → YouTube → "Connect YouTube account": you pick the client JSON from your Google Cloud project
   (copied to `%LOCALAPPDATA%\LibSync\youtube_client.json`), the browser opens Google's sign-in page, Google sends

@@ -16,6 +16,8 @@
   <td class="editable {{ col }}" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-swap="outerHTML" title="Click to edit">
     {% if field in ('theme', 'category', 'variant') %}{{ shown(field) }}{% else %}{{ t[field] or '—' }}{{ mark(field) }}{% endif %}
     {% if field == 'title' and r.src and r.src.title %}<div class="orig" title="Original YouTube title">YouTube: {{ r.src.title }}{% if t.name_source and t.name_source != 'YouTube title' %}<br><span class="found">name found in {{ t.name_source }}</span>{% endif %}</div>{% endif %}
+    {% if field == 'title' and r.duplicates %}<a class="duphint" href="/tracks/{{ t.id }}#duplicates" onclick="event.stopPropagation()"
+      title="{% for other, d in r.duplicates %}{{ other.artist }} - {{ other.title }}: {{ d.why }}. {% endfor %}Click to compare them">{{ icon('copy') }} Possible duplicate</a>{% endif %}
   </td>
   {% endfor %}
   {# a narrow table: Info, Category and Variant on top of each other, each one edited on its own #}
@@ -40,8 +42,7 @@
         {% for p in playlists %}
         <label class="menu-check"><input type="checkbox" name="member" value="true" {% if p.name in r.playlists %}checked{% endif %}
           hx-post="/tracks/{{ t.id }}/playlist/{{ p.id }}" hx-trigger="change" hx-swap="none"
-          {{ confirm("Remove from playlist?", "“" ~ t.title ~ "” is taken out of “" ~ p.name ~ "”.",
-          "The song stays in your library." ~ (" It is listed on the Import page while it is in the YouTube playlist." if p.origin_url else ""), "Remove") }}> {{ p.name }}</label>
+          {{ ask_playlist_box(p, signed_in, r) }}> {{ p.name }}</label>
         {% endfor %}
       </div>
     </details>

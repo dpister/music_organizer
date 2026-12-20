@@ -13,6 +13,11 @@
     <span class="muted">{{ rows|length }} songs</span>
     {% if pl.origin_url %}<a class="muted small" href="{{ pl.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
   </div>
+  {% if pl.gone %}<p class="small plgone">{{ icon('triangle-alert') }} This YouTube playlist is private or deleted. It counts as empty; your songs stay. If it moved, paste its new link{% if not has_cookies(cfg) %}; if it is your own private playlist, set YouTube cookies in <a href="/settings?tab=computer">Settings</a>{% endif %}.</p>{% endif %}
+  <form method="post" action="/playlists/{{ pl.id }}/link" class="row pllink">
+    <input name="url" value="{{ pl.origin_url }}" placeholder="Link of a YouTube playlist (empty: only in LibSync)" aria-label="Link of the YouTube playlist" autocomplete="off">
+    <button title="Compare this playlist with another YouTube playlist: it moved to another account, or you use a copy. Nothing is imported or changed on YouTube. Empty: the playlist is only in LibSync">{{ L.playlist_link }}</button>
+  </form>
   <div class="plcard-actions">
     <label class="inline" title="Set on every song of the playlist whose category is only a guess. Categories you chose, or that were clearly detected, stay. Saved as you type.">Default category
       <input name="category" value="{{ pl.default_category }}" list="pl-cats" class="combo" placeholder="e.g. Music" size="12"
@@ -36,14 +41,14 @@
     <td class="grip" title="Hold and drag to move this song">{{ icon('grip-vertical') }}</td>
     <td class="muted plnum">{{ loop.index }}</td>
     <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}" alt="" loading="lazy">{% endif %}</td>
-    <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a></td>
+    <td><a href="/tracks/{{ t.id }}">{{ t.title }}</a>{% if r.duplicates %}
+      <a class="duphint" href="/tracks/{{ t.id }}#duplicates" title="{% for other, d in r.duplicates %}{{ other.artist }} - {{ other.title }}: {{ d.why }}. {% endfor %}Click to compare them">{{ icon('copy') }} Possible duplicate</a>{% endif %}</td>
     <td>{{ t.artist }}</td>
     <td><span class="tagpill{% if t.variant == 'original' %} plain{% endif %}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span></td>
     <td class="pipeline">{% include "_state_flags.html" %}</td>
     <td class="rowbtns">
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist"
-        {{ confirm("Remove from playlist?", "“" ~ t.title ~ "” is taken out of “" ~ pl.name ~ "”.",
-          "The song stays in your library." ~ (" It is listed on the Import page while it is in the YouTube playlist." if pl.origin_url else ""), "Remove") }}>{{ icon('x') }}</button></form>
+        {{ ask_playlist(pl, false, signed_in, r) }}>{{ icon('x') }}</button></form>
     </td>
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}

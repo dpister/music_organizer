@@ -50,7 +50,7 @@ LIMITS: dict[str, Limit] = {
     "ann": Limit(1.0, 50, 2000, "Anime News Network: ours (1 / second)"),
     "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
-    "youtube_api": Limit(0.2, 60, 1000, "YouTube Data API: 10 000 units / day; ours (reading costs 1 unit, removing a video 50)"),
+    "youtube_api": Limit(0.2, 60, 1000, "YouTube Data API: 10 000 units / day; ours (reading costs 1 unit, adding or removing a video 50)"),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
     "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
     "archive": Limit(1.0, 15, 500, "Wayback Machine: ours (no published limit; it slows down busy clients)"),
@@ -103,7 +103,7 @@ SERVICES: dict[str, Service] = {
     "youtube": Service("YouTube", "Playlist import, video details, downloads (yt-dlp)",
                        "https://www.youtube.com/generate_204"),
     # without a sign-in it answers "API key missing" (403): it is there
-    "youtube_api": Service("YouTube Data API", "Your YouTube account: the sign-in, which playlists you may change, removing videos from them",
+    "youtube_api": Service("YouTube Data API", "Your YouTube account: the sign-in, which playlists you may change, adding, removing and replacing videos in them",
                            "https://www.googleapis.com/youtube/v3/videos?part=id&id=x"),
     "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
     # rate_limit is not counted against GitHub's limit

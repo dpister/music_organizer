@@ -148,13 +148,14 @@ After each check the song's title, artist, series and Info are judged the same w
 - **Order:** names (title 3, artist 1.5, the own video's title 2), the label's or the artist's channel ("- Topic",
   "Official") +1.5, a closer length; **−3** for each word that makes it something else (cover, live, nightcore,
   slowed, karaoke, instrumental, fandub, amv …) unless the song or its video says it too.
-- **Sound** (`fingerprint.similarity`): the best three are downloaded and the first two minutes of each are compared
+- **Sound** (`fingerprint.similarity`), only for a song with a file: the best three are downloaded and the first two minutes of each are compared
   with the song's file on this computer (`fpcalc -raw`; the share of equal bits at the best time shift, up to 10 s;
   no AcoustID call). **≥ 90 %: the same recording.** Measured on the library: the same upload again 99.8 %, the
   official upload of the same recording 93 %, another version of the song 77 %, a 90 s TV edit 86 %, another song
   about 50 %.
-- **Outcome:** the first upload with the same sound replaces a video that is gone or 18+. Without a file (never
-  downloaded) or without fpcalc nothing is compared: the uploads are only listed, never used on their own.
+- **Outcome:** names, length and variant choose the three uploads; the sound only adds the percentage in the upload
+  window. Without a file (never downloaded) or without fpcalc nothing is compared. No upload
+  is ever used on its own: you choose.
 
 ## Voice synths
 Voices (`metadata/voices.py`: Vocaloid, UTAU, Synthesizer V, CeVIO, VOICEROID, VOICEVOX…) named in the video
@@ -227,3 +228,22 @@ Used for confirmed songs, in this order (never for hinted or locked fields):
    the artist's own name (澤野弘之 → Hiroyuki Sawano), never a different name (deadman 死人 ≠ Noah Ryan Murphy).
 
 A pykakasi reading itself is never written into a field.
+
+## Possible duplicates
+Two songs of the library that are probably one (`services/duplicates.py`). Each sign is enough on its own:
+- **Sound:** their files sound the same, whatever they are called. The stored fingerprints are compared (the first two
+  minutes, from 90 % on; at any shift, so a longer intro doesn't matter). Measured on 183 songs: two uploads of one
+  song 92 %, the most alike other pair 57 %. A shortened (TV size), live or sped-up version doesn't sound the same.
+- **Entry:** both are matched (not Unsure) to the same database entry, with the same variant.
+- **Names:** the same title and variant, and an artist in common (in any script, `romaji.fold`). The same title alone
+  says nothing ("Again" by YUI and by Masaru Yokoyama).
+
+It is only a hint: *Possible duplicate* under the title (library, playlists), the tab *Duplicates?*, and *Possible
+duplicates* on the song page with the reasons, both videos and both files to listen to. Nothing is changed, and it
+isn't part of *Needs fixing*. **Not a duplicate** removes the hint on both songs for good (`DuplicatePair.different`);
+*Might be a duplicate* takes that back. **Merge into this song** makes one song of the two
+([song-states.md](song-states.md#merge-into-this-song-possible-duplicates-song-page)).
+
+Names and entries are compared whenever songs are shown. The sound is compared in the background at app start, when the
+Import page opens, and after downloads and imports (`app.check_duplicates`); a file without a fingerprint is listened to first (needs
+fpcalc, not an AcoustID key). All of it on this computer: nothing is sent.

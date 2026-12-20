@@ -16,6 +16,7 @@
       <a class="plname" href="/playlists/{{ p.id }}">{{ p.name }}</a>
       <span class="muted">{{ counts[p.id] }} songs{% if missing[p.id] %} · {{ missing[p.id] }} not downloaded{% endif %}</span>
       {% if p.origin_url %}<a class="muted small" href="{{ p.origin_url }}" target="_blank" rel="noopener">YouTube playlist {{ icon('external-link') }}</a>{% endif %}
+      {% if p.gone %}<a class="small plgone" href="/playlists/{{ p.id }}" title="It counts as empty. Click to change or remove its link">{{ icon('triangle-alert') }} private or deleted</a>{% endif %}
     </div>
     <div class="plcard-actions">
       <label class="inline" title="Set on every song of the playlist whose category is only a guess. Categories you chose, or that were clearly detected, stay. Saved as you type.">Default category

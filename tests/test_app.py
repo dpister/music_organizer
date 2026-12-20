@@ -807,3 +807,14 @@ def test_song_page_says_what_the_database_entries_are(env, session, monkeypatch)
         assert client.get(url).text == "Lemon &lt;Remix&gt; · DJ · 1:01"
         assert client.get(url).text == "Lemon &lt;Remix&gt; · DJ · 1:01" and asked == ["deezer:2"]
         assert client.get(f"/tracks/{t.id}/entry-preview?entry=deezer%3A99").text == ""  # not an entry of this song
+
+
+def test_show_in_explorer_quotes_only_the_path(monkeypatch):
+    """A path with spaces or commas: Explorer wants /select,"path"; else it opens Documents."""
+    from pathlib import PureWindowsPath
+    from music_organizer import app as app_module
+    started = []
+    monkeypatch.setattr(app_module.sys, "platform", "win32")
+    monkeypatch.setattr(app_module.procs, "popen", started.append)
+    app_module.reveal_in_explorer(PureWindowsPath(r"C:\My Music\supercell, Miku - World is Mine.mp3"))
+    assert started == [r'explorer /select,"C:\My Music\supercell, Miku - World is Mine.mp3"']

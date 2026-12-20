@@ -25,8 +25,8 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 | Anime News Network | `ann` | Anime themes from the encyclopedia (XML) | `animenewsnetwork.com/encyclopedia/api.xml` | none |
 | Jikan (MyAnimeList) | `jikan` | Anime themes of a series | `api.jikan.moe/v4/anime` | none |
 | AniList | `anilist` | Official anime names, AniList id, season number (prequel chain), "is this an anime at all?" | `graphql.anilist.co` (POST, GraphQL) | none |
-| YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download; *Check Video* (one call per upload); *Find another Upload* (a search, at most three, and the audio of up to three uploads to compare) | yt-dlp | optional cookies (Settings) |
-| YouTube Data API | `youtube_api` | Optional, your own Google app (Settings): signing in, the name of your channel, which imported playlists it owns, removing a video from a playlist (*Delete* on the Import page) (`sources/youtube_account.py`). Playlists are still read with yt-dlp | `accounts.google.com` (your browser), `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` | client ID and secret of your Google app, sign-in |
+| YouTube (yt-dlp; downloads over IPv4 first, `ytdlp.download`) | `youtube` | Playlist import, video details, audio download; *Check Video* (one call per upload); *Find another Upload* (a search, at most three, and the audio of the first upload, or of all of them to compare when the song has a file) | yt-dlp | optional cookies (Settings) |
+| YouTube Data API | `youtube_api` | Optional, your own Google app (Settings): signing in, the name of your channel, which imported playlists it owns, removing a video from a playlist (*Delete* on the Import page), putting another upload in its place (*Replace song on Youtube*), adding and removing a song's video when you choose that in the confirmation window (`sources/youtube_account.py`). Playlists are still read with yt-dlp | `accounts.google.com` (your browser), `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` | client ID and secret of your Google app, sign-in |
 | Wayback Machine (Internet Archive) | `archive` | What a video was that was gone before LibSync saw it (*Check Video*): the saved copies of its watch page, then a binary search over them for the newest copy that still shows the video (about log2(copies) reads, at most 10) (`metadata/archive.py`) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` | none |
 | VocaDB | `vocadb` | The producer of a song credited only to a voice synth (Vocaloid, UTAU, SynthV): one song search by title at the database check (`metadata/vocadb.py`) | `vocadb.net/api/songs` | none |
 | Cover images | `images` | Cover downloads: YouTube thumbnails (`i.ytimg.com`), Cover Art Archive, Deezer and Apple image servers | image URLs | none |
@@ -68,7 +68,7 @@ publishes nothing, the limit is a conservative one of ours.
 | Anime News Network | 1 s | 50 | 2 000 | ours (none published) |
 | AnisongDB | 1 s | 40 | 3 000 | ours (none published) |
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (polite, avoids blocks) |
-| YouTube Data API | 0.2 s | 60 | 1 000 | YouTube: 10 000 units / day per Google project; reading costs 1 unit (50 entries), removing a video 50: about 200 a day |
+| YouTube Data API | 0.2 s | 60 | 1 000 | YouTube: 10 000 units / day per Google project; reading costs 1 unit (50 entries), adding or removing a video 50: about 200 a day, or 100 replaced songs |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | GitHub: 60 API requests / hour without an account; ours (2 calls per download) |
 | Wayback Machine | 1 s | 15 | 500 | ours (none published; it slows down busy clients) |
@@ -129,5 +129,7 @@ publishes nothing, the limit is a conservative one of ours.
   Signed in, YouTube's JavaScript challenges must be answered: yt-dlp-ejs (comes with `yt-dlp[default]`)
   with Deno (Settings → Programs).
 - To the YouTube Data API: your sign-in and the ids of the imported playlists, only when you sign in, click
-  *Test again* or delete an untracked video (then also which place of the playlist to remove).
+  *Test again*, delete an untracked video (then also which place of the playlist to remove) or click *Replace song on
+  Youtube* (then also the id of the new video and its position), or add, remove or delete a song and choose YouTube too
+  (then also the id of its video or its place in the playlist).
 - Nothing else: no library contents, file paths or account data.

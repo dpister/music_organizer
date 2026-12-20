@@ -63,7 +63,8 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   Upload* compares the sound with the song's file (`fingerprint.similarity`); a replacement (`Source.replacement`)
   only gives the audio: the names come from the song's own video (`library.names_source`). Choosing an upload is
   `videos.use_upload` (History "video", Undo) + `app.refresh_after_pick` (as on import). One song: the upload
-  window (`_picker.html`, `app.picker_*`), one upload at a time with a preview; skipped ones are wrong sources. Plan: [docs/plans/dead-videos.md](docs/plans/dead-videos.md).
+  window (`_picker.html`, `app.picker_*`), one upload at a time with a preview; the uploads the song already has come first (`videos.alternatives`), their sound is
+  compared in the background (`app.job_compare_uploads`); "Show next" / "Previous upload" only look, "Find something else" on the last one marks those seen as wrong sources. Plan: [docs/plans/dead-videos.md](docs/plans/dead-videos.md).
 - Untracked songs (`services/untracked.py`, Import page): what a check (at app start, when the Import page opens, "Check now") finds in the YouTube playlists and the
   library folder that no song has, and songs you took out of the playlist their video is in (`Untracked` rows); the database is right (a wrong link in a file is corrected).
   Files are imported by `importers/files.py`; a song without a video has its names in `Track.file_tags`.
@@ -71,13 +72,19 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
 - The user's YouTube account (`sources/youtube_account.py`, optional, own Google app in Settings): `call()` is the
   only door to the YouTube Data API; the sign-in stays in `config.local_dir()`
   (what it reads, stores and changes is promised in `PRIVACY.md`: update it with any change). Only "Delete" on untracked videos
-  (Import page) changes a playlist (`untracked.delete_video`).
+  (Import page, `untracked.delete_video`), "Replace song on Youtube" (`untracked.replace_on_youtube`) and adding / removing /
+  deleting songs with YouTube chosen in the confirmation window (`app.change_playlist`, `app._delete` → `job_change_youtube`) change a playlist.
+  What is only done locally shows in the song's Video: "Not in playlist" / "Still in playlist" (`untracked.mismatch`).
+- Possible duplicates (`services/duplicates.py`): same sound (stored fingerprints), database entry or names; only a hint
+  (tab "Duplicates?", song page), "Not a duplicate" is kept in `DuplicatePair`; "Merge into this song" is `duplicates.merge` (no Undo). Pass `duplicates.find(session)` to `track_view` in loops.
 - YouTube cookies only where needed (`ytdlp.base_opts(cookies=True)`: 18+ videos, private playlists; yt-dlp gets a
   copy, `ytdlp.cookies_copy`: it rewrites the file it is given); signed in,
   yt-dlp needs Deno (`tools.deno_path`, downloaded like ffmpeg) and yt-dlp-ejs (`yt-dlp[default]`).
 - Alternative names (`services/aliases.py`, Names page): a group = the names with one `canonical`; a name is in
   one group. Learn names only through `aliases.add` / `aliases.join` (they keep one group per name, refuse
   multi-artist credits and respect what you took apart: `AliasPair`). `guess=True` for names the app concluded.
+- The file remembers the song (`services/file_info.py`, the `LIBSYNC` tag): its uploads, where the sound came from, hints,
+  locks, approvals, database entry. A new `Track` column you set or the app concludes belongs in `file_info.KEPT`.
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
 - File names/folders come from templates in config (`metadata/tagger.py`); `sync_track_file` renames + retags after changes.
@@ -140,6 +147,7 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
 - A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.
 - Deleting (songs, playlists, shortcuts, covers), taking songs out of a playlist and Reset Song ask in the app's own window, never the browser's `confirm()`:
   `{{ C.<key> }}` (texts in `app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on the form, its button, a
-  `type="button"` (htmx or onclick) or a tick box (asks when it is unticked). Script and `<dialog>`: `templates/base.html`.
+  `type="button"` (htmx or onclick) or a tick box (asks when it is unticked). Tick boxes in that window: `confirm(..., options=[confirm_option(...)])`,
+  for playlists `ask_playlist` / `ask_playlist_box`, for Delete Song `ask_delete_song`; a missing answer means: LibSync only, keep everything. Script and `<dialog>`: `templates/base.html`.
 - A form that reloads the page keeps the scroll position (script in `templates/base.html`); redirect back to the
   page the form was on, with its query (`app._back_to_names`), never to a bare URL.

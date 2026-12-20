@@ -7,6 +7,7 @@ so its fingerprint does not match the original recording. Needs:
 """
 from __future__ import annotations
 
+import base64
 import json
 import urllib.error
 import urllib.parse
@@ -48,6 +49,35 @@ def raw_fingerprint(audio_path: Path, fpcalc: str, seconds: int = COMPARE_SECOND
                     text=True, timeout=120, check=True)
     data = json.loads(out.stdout)
     return float(data["duration"]), [int(x) & 0xFFFFFFFF for x in data["fingerprint"]]
+
+
+def decode(compressed: str) -> list[int]:
+    """The numbers of raw_fingerprint from the compressed text of fingerprint() (Chromaprint's format: which bits
+    change from one number to the next, as distances in 3 bits, longer ones with 5 more)."""
+    data = base64.urlsafe_b64decode(compressed + "=" * (-len(compressed) % 4))
+    count, data, pos = int.from_bytes(data[1:4], "big"), data[4:], 0
+
+    def read(bits: int) -> int:
+        nonlocal pos
+        if pos + bits > len(data) * 8:
+            raise ValueError("not a fingerprint")
+        value = int.from_bytes(data[pos >> 3:(pos >> 3) + 2], "little") >> (pos & 7) & (1 << bits) - 1
+        pos += bits
+        return value
+    steps, ends = [], 0
+    while ends < count:
+        steps.append(read(3))
+        ends += steps[-1] == 0
+    pos = (pos + 7) // 8 * 8
+    out, number, bit = [], 0, 0
+    for step in steps:
+        if step == 0:  # the next number
+            out.append(number)
+            bit = 0
+            continue
+        bit += step + read(5) if step == 7 else step
+        number ^= 1 << (bit - 1)
+    return out
 
 
 def similarity(a: list[int], b: list[int], max_shift: int = MAX_SHIFT, min_overlap: int = 50) -> float:

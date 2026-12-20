@@ -16,36 +16,68 @@
     // One confirmation window for everything that deletes, removes or resets:
     //   data-confirm="Title?" data-confirm-text="…" data-confirm-note="…" data-confirm-ok="Delete playlist"
     // on a form or one of its buttons, on a type="button" (htmx or onclick), or on a tick box (asked when it is
-    // unticked). Both listeners run before htmx and before any other script of the page (capture).
+    // unticked; with data-confirm-tick='{"title", "text", "note", "ok", "options"}' also when it is ticked).
+    // data-confirm-options='[{"name", "label", "ticked", "why_not"}]': tick boxes in the window. The answers go along
+    // as name=true/false: in the form, or with the element's htmx request (el._options). data-confirm-adds: nothing is
+    // removed, so the button isn't red. data-confirm-one='{"title", …}' ("one" in data-confirm-tick): what it says
+    // instead when a single song of the library is selected.
+    // Both listeners run before htmx and before any other script of the page (capture).
+    const words = q => q.one && document.querySelectorAll(".sel:checked").length === 1 ? {...q, ...q.one} : q;
+    const asked = el => words({title: el.dataset.confirm, text: el.dataset.confirmText, note: el.dataset.confirmNote,
+                          ok: el.dataset.confirmOk || "Delete", options: JSON.parse(el.dataset.confirmOptions || "[]"),
+                          adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null")});
     function confirmFirst(asks, go) {
-      const dialog = document.getElementById("confirm-dialog");
-      for (const [part, text] of [["title", asks.dataset.confirm], ["text", asks.dataset.confirmText],
-                                  ["note", asks.dataset.confirmNote], ["ok", asks.dataset.confirmOk || "Delete"]]) {
+      const dialog = document.getElementById("confirm-dialog"), list = dialog.querySelector("[data-part=options]");
+      for (const part of ["title", "text", "note", "ok"]) {
         const el = dialog.querySelector("[data-part=" + part + "]");
-        el.textContent = text || ""; el.hidden = !text;
+        el.textContent = asks[part] || ""; el.hidden = !asks[part];
       }
-      dialog.querySelector("[data-part=ok]").onclick = () => {
-        dialog.close(); go();
+      list.replaceChildren(...asks.options.map(o => {
+        const label = document.createElement("label"), box = document.createElement("input");
+        Object.assign(box, {type: "checkbox", name: o.name, checked: o.ticked, disabled: !!o.why_not});
+        label.append(box, o.label + (o.why_not ? ` (${o.why_not})` : ""));
+        label.classList.toggle("muted", !!o.why_not);
+        return label;
+      }));
+      list.hidden = !asks.options.length;
+      const ok = dialog.querySelector("[data-part=ok]");
+      ok.className = asks.adds ? "primary" : "danger-solid";
+      ok.onclick = () => {
+        const answers = Object.fromEntries([...list.querySelectorAll("input")].map(b => [b.name, String(b.checked)]));
+        dialog.close(); go(answers);
       };
       dialog.showModal();
     }
     document.addEventListener("submit", e => {
       const form = e.target, by = e.submitter;
       const asks = by && by.hasAttribute("data-confirm") ? by : form.hasAttribute("data-confirm") ? form : null;
-      if (!asks || form.dataset.confirmed) { delete form.dataset.confirmed; return; }
+      if (form.dataset.confirmed) { delete form.dataset.confirmed; return; }
+      form.querySelectorAll("input[data-answer]").forEach(i => i.remove());  // (of a question before this one)
+      if (!asks) return;
       e.preventDefault(); e.stopImmediatePropagation();
-      confirmFirst(asks, () => {
+      confirmFirst(asked(asks), answers => {
         form.dataset.confirmed = "1";
+        for (const [name, value] of Object.entries(answers)) {
+          const input = Object.assign(document.createElement("input"), {type: "hidden", name, value});
+          input.dataset.answer = ""; form.append(input);
+        }
         if (by) by.click(); else form.requestSubmit();  // a click: htmx then sends the button's name and value too
       });
     }, true);
     document.addEventListener("click", e => {
       const el = e.target.closest("button[type=button][data-confirm], input[type=checkbox][data-confirm]");
-      if (!el || (el.type === "checkbox" && el.checked)) return;  // (checked is the new state already)
+      if (!el) return;
       if (el.dataset.confirmed) { delete el.dataset.confirmed; return; }
-      e.preventDefault(); e.stopImmediatePropagation();  // (the box stays ticked)
-      confirmFirst(el, () => { el.dataset.confirmed = "1"; el.click(); });
+      delete el._options;
+      const ticked = el.type === "checkbox" && el.checked;  // (checked is the new state already)
+      if (ticked && !el.dataset.confirmTick) return;
+      e.preventDefault(); e.stopImmediatePropagation();  // (the box stays as it was)
+      confirmFirst(ticked ? {...words(JSON.parse(el.dataset.confirmTick)), adds: true} : asked(el),
+                   answers => { el._options = answers; el.dataset.confirmed = "1"; el.click(); });
     }, true);
+    document.addEventListener("htmx:configRequest", e => {
+      for (const [name, value] of Object.entries(e.detail.elt._options || {})) e.detail.parameters[name] = value;
+    });
     // One window for "type or paste something" (never the browser's prompt()): askText({title, text,
     // placeholder, ok}) answers the text, or null for Cancel. On an htmx button: data-ask="Title" (+ data-ask-text,
     // -placeholder, -ok); the answer goes with the request as its HX-Prompt header.
@@ -65,6 +97,15 @@
         dialog.showModal(); input.focus();
       });
     }
+    // The volume you set in a player is the volume of every player, also after a restart.
+    const setVolume = root => root.querySelectorAll("audio").forEach(a => {
+      const [volume, muted] = JSON.parse(localStorage.getItem("volume") || "[1, false]");
+      a.volume = volume; a.muted = muted;
+    });
+    addEventListener("DOMContentLoaded", () => setVolume(document));
+    document.addEventListener("htmx:afterSwap", e => setVolume(e.target));
+    document.addEventListener("volumechange", e =>  // (media events don't bubble: caught on the way down)
+      localStorage.setItem("volume", JSON.stringify([e.target.volume, e.target.muted])), true);
     // The upload window (Find another Upload): a button with hx-target="#picker-body" fills it and it opens;
     // closing it empties it (the preview stops, the search is no longer asked about).
     document.addEventListener("htmx:afterSwap", e => {
@@ -76,6 +117,8 @@
       }
       document.querySelectorAll("details.menu[open]").forEach(d => d.removeAttribute("open"));
     });
+    // One thing plays at a time: comparing two players needs no pause click.
+    document.addEventListener("play", e => document.querySelectorAll("audio").forEach(a => { if (a !== e.target) a.pause(); }), true);
     function appAlert(text) {  // a message in the app's own window (never the browser's alert())
       const dialog = document.getElementById("message-dialog");
       dialog.querySelector("[data-part=text]").textContent = text;
@@ -219,6 +262,7 @@
   <dialog id="confirm-dialog" class="dialog">
     <h3 data-part="title"></h3>
     <p data-part="text"></p>
+    <div class="options" data-part="options"></div>
     <p class="muted small" data-part="note"></p>
     <div class="row end">
       <button type="button" onclick="this.closest('dialog').close()">Cancel</button>

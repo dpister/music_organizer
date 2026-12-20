@@ -59,6 +59,31 @@ def base_opts(cfg: Config, cookies: bool = False, **extra: Any) -> dict[str, Any
     return opts
 
 
+_CONNECTION = ("timed out", "timeout", "connection", "unreachable", "getaddrinfo", "failed to resolve",
+               "http error 403")  # (now and then a server refuses an address it was just given for)
+
+
+def download(url: str, cfg: Config, cookies: bool = False, **extra: Any) -> dict[str, Any]:
+    """Download with yt-dlp; returns the video's details. YouTube names the server that has the file, and which one
+    depends on how it is asked: over IPv6 some connections are sent to servers that never answer (seen 2026-12-20:
+    sn-2oh0j5-5w), and retrying asks the same server again. So: over IPv4 first, then, if the connection fails or is refused, all over
+    again without that choice (another server)."""
+    import yt_dlp  # noqa: PLC0415
+
+    from music_organizer.metadata import http  # noqa: PLC0415
+
+    def fetch(**more: Any) -> dict[str, Any]:
+        http.acquire("youtube")
+        with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, **(extra | more))) as ydl:
+            return ydl.extract_info(url, download=True)
+    try:
+        return fetch(source_address="0.0.0.0", socket_timeout=10, retries=1)
+    except yt_dlp.utils.DownloadError as e:
+        if not any(word in str(e).lower() for word in _CONNECTION):
+            raise
+        return fetch()
+
+
 def ffmpeg_available(cfg: Config) -> bool:
     return ffmpeg_dir(cfg) is not None
 

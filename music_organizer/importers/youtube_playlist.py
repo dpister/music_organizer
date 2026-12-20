@@ -30,25 +30,39 @@ class ImportReport:
     notes: set[str] = field(default_factory=set)
     new_track_ids: list[int] = field(default_factory=list)
     dead_track_ids: list[int] = field(default_factory=list)  # new songs whose video was already gone
+    restored_ids: list[int] = field(default_factory=list)  # new songs whose file says what LibSync knew about them
     new_video_ids: list[int] = field(default_factory=list)  # known songs that got another video (a suggestion)
+
+
+class PlaylistGone(ValueError):
+    """YouTube says that there is no such playlist (or only its owner can see it). Not: no connection, try again."""
+
+
+# YouTube's answers about the playlist itself. Anything else (a network error, throttling) is no answer.
+_GONE = ("does not exist", "playlist is private", "playlist type is unviewable", "been terminated")
 
 
 def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
     """The playlist's entries. Read without signing in; a playlist only your account can see (private) is read
-    again with the YouTube cookies from Settings."""
-    info = _read_playlist(url, cfg, cookies=False)
+    again with the YouTube cookies from Settings. Raises PlaylistGone when YouTube says it isn't there."""
+    info, error = _read_playlist(url, cfg, cookies=False)
     if not info and has_cookies(cfg):
-        info = _read_playlist(url, cfg, cookies=True)
-    if not info:
-        raise ValueError("Could not read that playlist (is it private? set YouTube cookies in Settings)")
-    return info
+        info, error = _read_playlist(url, cfg, cookies=True)
+    if info:
+        return info
+    if any(words in error.lower() for words in _GONE):
+        raise PlaylistGone("the playlist is private or deleted (your own private playlist: set YouTube cookies in Settings)")
+    raise ValueError(f"Could not read that playlist{f': {error[:200]}' if error else ''}")
 
 
-def _read_playlist(url: str, cfg: Config, cookies: bool) -> dict[str, Any] | None:
-    with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, extract_flat="in_playlist", skip_download=True,
-                                    ignoreerrors=True)) as ydl:
+def _read_playlist(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | None, str]:
+    """(the playlist or None, what yt-dlp said)"""
+    with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, extract_flat="in_playlist", skip_download=True)) as ydl:
         http.acquire("youtube")
-        return ydl.extract_info(url, download=False)
+        try:
+            return ydl.extract_info(url, download=False), ""
+        except yt_dlp.utils.DownloadError as e:
+            return None, str(e)
 
 
 def _best_thumb(entry: dict[str, Any]) -> str:

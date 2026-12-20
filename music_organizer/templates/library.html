@@ -21,6 +21,10 @@
 </div>
 {% endif %}
 
+{% for p in playlists if p.gone %}
+<div class="banner warn small">The YouTube playlist of <a href="/playlists/{{ p.id }}">{{ p.name }}</a> is private or deleted. It counts as empty; your songs stay. <a href="/playlists/{{ p.id }}">Change or remove its link</a></div>
+{% endfor %}
+
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}
@@ -99,7 +103,7 @@
       <div class="row actrow">
         <span class="steplabel">Video</span>
         <button name="action" value="check-videos" title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
-        <button name="action" value="find-uploads" title="Search YouTube for other uploads of the selected songs with the same length and version. For a song whose video is gone or 18+, an upload that sounds the same as its file is used at once; the others wait in the song's Find another Upload window. A working video is never swapped.">{{ L.video_find }}</button>
+        <button name="action" value="find-uploads" title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
@@ -123,7 +127,8 @@
         <button name="action" value="cover-auto" title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
         <button name="action" value="cover-thumbnail" title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
-        <button name="action" value="cover-none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers") }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
+        <button name="action" value="cover-none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers",
+          one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">File</span>
@@ -132,24 +137,25 @@
       <div class="row actrow">
         <span class="steplabel">Other</span>
         <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
-                data-confirm="Reset the selected songs?" data-confirm-text="Back to the imported video. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten."
-                data-confirm-note="Names and covers go back to what the videos say. The downloaded files stay." data-confirm-ok="Reset songs">{{ L.reset_song }}</button>
-        <button name="action" value="delete-song" class="danger" title="Take the selected songs out of the library (the database). Their files stay in the library folder."
-                {{ confirm("Delete the selected songs?", "They leave the library and its playlists. Their names, hints, history and covers are lost.",
-                           "Their files stay in the library folder. The files, and videos still in your YouTube playlists, are then listed under Untracked songs on the Import page.", "Delete songs") }}>{{ L.song_delete }}</button>
+                {{ confirm("Reset the selected songs?", "Back to the imported videos. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten.",
+                           "Names and covers go back to what the videos say. The downloaded files stay.", "Reset songs",
+                           one=("Reset the selected song?", "Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten.",
+                                "Names and cover go back to what the video says. The downloaded file stays.", "Reset song")) }}>{{ L.reset_song }}</button>
+        <button name="action" value="delete-song" class="danger" title="Take the selected songs out of the library (the database). You choose whether their files and YouTube videos stay."
+                {{ ask_delete_song(signed_in) }}>{{ L.song_delete }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
           <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">{{ icon('list-plus') }} Add to playlist {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             {% for p in playlists %}
             <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"
-              {{ confirm("Remove from playlist?", "The selected songs are taken out of “" ~ p.name ~ "”.", "The songs stay in your library.", "Remove") }}> {{ p.name }}</label>
+              {{ ask_playlist_box(p, signed_in) }}> {{ p.name }}</label>
             {% endfor %}
           </div>
         </details>
         {% endif %}
-        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}"
-          {{ confirm("Remove from playlist?", "The selected songs are taken out of this playlist.", "The songs stay in your library.", "Remove") }}>{{ icon('list-minus') }} Remove from this playlist</button>{% endif %}
+        {% for p in playlists if p.id == playlist %}<button name="action" value="remove-playlist:{{ p.id }}"
+          {{ ask_playlist(p, false, signed_in) }}>{{ icon('list-minus') }} Remove from this playlist</button>{% endfor %}
       </div>
     </fieldset>
     <fieldset class="box" disabled>
@@ -205,7 +211,7 @@
   const sels = () => [...document.querySelectorAll('.sel')];
   function updateBar() {
     const n = sels().filter(c => c.checked).length;
-    bar.querySelector('[value=delete-song]').dataset.confirm = n === 1 ? 'Delete the selected song?' : `Delete ${n} songs?`;
+    bar.querySelector('[value=delete-song]').dataset.confirm = `Delete ${n} songs?`;
     document.getElementById('selinfo').textContent = n
       ? `${n} song${n === 1 ? '' : 's'} selected`
       : 'Select songs to use these buttons';
@@ -333,16 +339,23 @@
     const more = e.target.closest('.plmore');
     if (more) { e.preventDefault(); more.closest('td').querySelector('details.plmenu > summary').click(); }
   });
-  // Playlist tick boxes: remember that something changed, refresh when the menu closes.
+  // Playlist tick boxes: remember that something changed, refresh when the menu closes and the change is saved (_saved).
   document.addEventListener('change', e => {
     const menu = e.target.closest('details.plmenu, details.bulkpl');
     if (menu) menu.dataset.dirty = '1';
+    if (menu && menu.dataset.row) menu._saved = new Promise(done => e.target.addEventListener('htmx:afterRequest', done, {once: true}));
     const pl = e.target.dataset.pl;
     if (pl) {  // bulk: add/remove every selected song
       const body = new URLSearchParams({playlist_id: pl, member: e.target.checked ? 'true' : 'false'});
+      for (const [name, value] of Object.entries(e.target._options || {})) body.append(name, value);
       sels().filter(c => c.checked).forEach(c => body.append('ids', c.value));
-      fetch('/tracks/bulk-playlist', {method: 'POST', body});
+      menu._saved = fetch('/tracks/bulk-playlist', {method: 'POST', body});
     }
+  });
+  // answered for YouTube: the row is drawn again (the menu's questions depend on what is on YouTube now)
+  document.addEventListener('htmx:afterRequest', e => {
+    const box = e.detail.elt;
+    if (box.matches('.plmenu input') && box._options && 'youtube' in box._options) box.closest('details').open = false;
   });
   document.addEventListener('toggle', e => {
     const d = e.target;
@@ -357,9 +370,11 @@
     }
     if (!d.open && d.dataset.dirty) {
       delete d.dataset.dirty;
-      if (d.classList.contains('bulkpl')) { setTimeout(() => location.reload(), 150); return; }
-      const tr = d.closest('tr');
-      if (tr && d.dataset.row) htmx.ajax('GET', `/tracks/${d.dataset.row}/row`, {target: tr, swap: 'outerHTML'});
+      Promise.resolve(d._saved).finally(() => {
+        if (d.classList.contains('bulkpl')) { location.reload(); return; }
+        const tr = d.closest('tr');
+        if (tr && d.dataset.row) htmx.ajax('GET', `/tracks/${d.dataset.row}/row`, {target: tr, swap: 'outerHTML'});
+      });
     }
   }, true);
   document.body.addEventListener('htmx:afterSwap', e => { if (e.target.id === 'track-rows' || e.detail.target.id === 'track-rows') updateBar(); });

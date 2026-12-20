@@ -4,10 +4,11 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 
 from sqlalchemy import func
-from sqlmodel import Session, select
+from sqlmodel import Session, select, or_
 
 from music_organizer.config import Config, get_data_dir
-from music_organizer.db.models import AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.services import file_info
 from music_organizer.metadata.tagger import (
     PLAYLIST_SEP, TagData, move_file, render_relative_path, unique_relative_path, write_tags,
 )
@@ -38,16 +39,19 @@ def names_source(session: Session, track: Track) -> Source | None:
         return src
     own = session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False,  # noqa: E712
                                             Source.suggested == False, Source.replacement == False,  # noqa: E712
-                                            Source.title != "").order_by(Source.id)).first()
+                                            Source.title != "").order_by(Source.origin != "", Source.id)).first()
     return own or src
 
 
-def playlist_names_for(session: Session, track_id: int) -> list[str]:
-    rows = session.exec(
-        select(Playlist.name).join(PlaylistEntry, PlaylistEntry.playlist_id == Playlist.id)
+def playlists_of(session: Session, track_id: int) -> list[Playlist]:
+    return list(session.exec(
+        select(Playlist).join(PlaylistEntry, PlaylistEntry.playlist_id == Playlist.id)
         .where(PlaylistEntry.track_id == track_id).order_by(Playlist.name)
-    )
-    return list(rows)
+    ))
+
+
+def playlist_names_for(session: Session, track_id: int) -> list[str]:
+    return [p.name for p in playlists_of(session, track_id)]
 
 
 def playlist_tracks(session: Session, playlist_id: int) -> list[tuple[PlaylistEntry, Track]]:
@@ -71,6 +75,7 @@ def tag_data_for(session: Session, track: Track) -> TagData:
         year=track.year, variant=track.variant,
         source_url=src.url if src else "", source_id=f"{src.platform}:{src.external_id}" if src else "",
         playlists=playlist_names_for(session, track.id), cover_jpeg=cover,
+        info=file_info.pack(session, track, src, audio_file_for(session, track.id)),
     )
 
 
@@ -167,6 +172,9 @@ def delete_song(session: Session, track: Track) -> None:
         for row in session.exec(select(model).where(model.track_id == track.id)):
             session.delete(row)
         session.flush()
+    for pair in session.exec(select(DuplicatePair).where(or_(DuplicatePair.a_id == track.id, DuplicatePair.b_id == track.id))):
+        session.delete(pair)
+    session.flush()
     (get_data_dir() / f"covers/{track.id}.jpg").unlink(missing_ok=True)  # the next song may get the same id
     session.delete(track)
 
@@ -182,12 +190,17 @@ def reorder_playlist(session: Session, playlist_id: int, track_ids: list[int]) -
         session.add(e)
 
 
-def delete_playlist(session: Session, playlist: Playlist) -> None:
-    for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist.id)):
-        session.delete(e)
-    for row in session.exec(select(Untracked).where(Untracked.kind == "video")):  # (the id is used again)
+def forget_playlist(session: Session, playlist: Playlist) -> None:
+    """Forget which videos its YouTube playlist has."""
+    for row in session.exec(select(Untracked).where(Untracked.kind == "video")):
         if playlist.id in row.playlist_ids:
             row.playlist_ids = [p for p in row.playlist_ids if p != playlist.id]
             session.add(row) if row.playlist_ids else session.delete(row)
+
+
+def delete_playlist(session: Session, playlist: Playlist) -> None:
+    for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist.id)):
+        session.delete(e)
+    forget_playlist(session, playlist)  # (the id is used again)
     session.flush()  # entries must be gone before the playlist (FK); no ORM relationship orders this for us
     session.delete(playlist)

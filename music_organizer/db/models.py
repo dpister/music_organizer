@@ -121,6 +121,7 @@ class Source(SQLModel, table=True):
     # Why it can't be used, or 18+ (alive, needs cookies): "" | gone | blocked | members | age (sources/ytdlp.classify)
     video_state: str = ""
     rejected: bool = False  # user said "wrong song": never suggest again
+    rejected_at: datetime | None = None  # when: "Previous upload" in the upload window goes back to the last one
     # "Find another Upload" found it; not used until you (or a sound match) choose it
     suggested: bool = False
     # Stands in for a dead upload: gives the audio and the playlist slot, the names stay the song's own video's
@@ -154,6 +155,8 @@ class Playlist(SQLModel, table=True):
     default_category: str = ""
     checked_at: datetime | None = None  # last compared with the YouTube playlist (services/untracked.py)
     video_count: int | None = None  # how many videos it had then (None: its videos weren't kept yet)
+    # YouTube says that the playlist doesn't exist (private or deleted: it doesn't tell which). It counts as empty.
+    gone: bool = False
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -164,6 +167,17 @@ class PlaylistEntry(SQLModel, table=True):
     playlist_id: int = Field(foreign_key="playlist.id", index=True)
     track_id: int = Field(foreign_key="track.id", index=True)
     position: int = 0
+
+
+class DuplicatePair(SQLModel, table=True):
+    """What is known about two songs (a_id < b_id) that may be the same one (services/duplicates.py)."""
+    __table_args__ = (UniqueConstraint("a_id", "b_id"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    a_id: int = Field(foreign_key="track.id", index=True)
+    b_id: int = Field(foreign_key="track.id", index=True)
+    sound: float | None = None  # how alike their files sound, if they sound the same (from 0.90 on)
+    different: bool = False  # you said "Not a duplicate"
 
 
 class Untracked(SQLModel, table=True):
@@ -181,6 +195,7 @@ class Untracked(SQLModel, table=True):
     entry: dict = Field(default_factory=dict, sa_column=Column(JSON))  # video: the playlist entry, for the import
     dead: bool = False  # video: deleted or private
     link: str = ""  # file: the video its tags name ("youtube:<id>")
+    also: list[str] | None = Field(default=None, sa_column=Column(JSON))  # file: the song's other videos (ids) in its tags
     stamp: str = ""  # file: size and time when its tags were read
     found_at: datetime = Field(default_factory=utcnow)
 

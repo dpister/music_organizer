@@ -7,19 +7,18 @@ from pathlib import Path
 import yt_dlp
 from sqlmodel import Session
 
-from music_organizer import procs
+from music_organizer import procs, recycle
 
 from music_organizer.config import Config, get_data_dir, local_dir
 from music_organizer.db.models import AudioFile, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
-from music_organizer.metadata import http
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.services import jobs
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
-    base_opts,
+    download,
     best_audio,
     classify_error,
     ffmpeg_available,
@@ -79,7 +78,9 @@ def _convert_preview(preview: Path, cfg: Config, target: Path) -> None:
         raise DownloadError(f"ffmpeg couldn't convert the kept audio: {(result.stderr or b'')[-300:]!r}")
 
 
-def download_track(session: Session, track: Track, cfg: Config, force: bool = False) -> AudioFile:
+def download_track(session: Session, track: Track, cfg: Config, force: bool = False, to_bin: bool = False) -> AudioFile:
+    """The song's video as its file. force: also if it has one; that one is deleted when the new one is there (to_bin:
+    into the Recycle Bin)."""
     existing = audio_file_for(session, track.id)
     if existing and file_exists(cfg, existing) and not force:
         return existing
@@ -97,14 +98,11 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     fmt, post = _FORMATS[cfg.audio_format]
 
     def fetch(cookies: bool) -> dict:
-        opts = base_opts(cfg, cookies=cookies, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"),
+        return download(src.url, cfg, cookies=cookies, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"),
                          postprocessors=[post],
                          # ✕ Stop / closing the app ends a download mid-file (the staging folder is cleared next time)
                          progress_hooks=[lambda _d: jobs.check_stop()],
                          postprocessor_hooks=[lambda _d: jobs.check_stop()])
-        with yt_dlp.YoutubeDL(opts) as ydl:
-            http.acquire("youtube")
-            return ydl.extract_info(src.url, download=True)
 
     # Signed in only for an 18+ video (known, or YouTube asks for the age): fewer requests carry the account
     signed_in = src.video_state == "age" and has_cookies(cfg)
@@ -160,7 +158,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     if existing:
         old = lib / existing.path
         if old.exists():
-            old.unlink()
+            recycle.recycle(old) if to_bin else old.unlink()
         f = existing
     else:
         f = AudioFile(track_id=track.id, path=rel)
