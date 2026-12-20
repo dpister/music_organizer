@@ -69,7 +69,9 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   Files are imported by `importers/files.py`; a song without a video has its names in `Track.file_tags`.
   Rules: [docs/sync.md](docs/sync.md).
 - The user's YouTube account (`sources/youtube_account.py`, optional, own Google app in Settings): `call()` is the
-  only door to the YouTube Data API; the sign-in stays in `config.local_dir()`. Nothing changes a playlist yet.
+  only door to the YouTube Data API; the sign-in stays in `config.local_dir()`
+  (what it reads, stores and changes is promised in `PRIVACY.md`: update it with any change). Only "Delete" on untracked videos
+  (Import page) changes a playlist (`untracked.delete_video`).
 - YouTube cookies only where needed (`ytdlp.base_opts(cookies=True)`: 18+ videos, private playlists; yt-dlp gets a
   copy, `ytdlp.cookies_copy`: it rewrites the file it is given); signed in,
   yt-dlp needs Deno (`tools.deno_path`, downloaded like ffmpeg) and yt-dlp-ejs (`yt-dlp[default]`).
@@ -131,7 +133,8 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
   The `env` fixture waits for the job worker (`jobs.wait_idle`) before it leaves a test's database: a job
   must never run in the next test.
 - Title parsing is rule-based (`metadata/title_parser.py`); add real-world titles as test cases in `tests/test_title_parser.py`.
-- Never delete user files outside what the app created (m3u marker, `playlists.M3U_MARKER`).
+- Never delete user files outside what the app created (m3u marker, `playlists.M3U_MARKER`). The exception is "Delete" on
+  an untracked file (`untracked.delete_file`): you ask for it, and it goes to the Recycle Bin (`recycle.py`).
 - No emoji or symbol characters as icons in the UI: `icon('name')` (a Lucide icon from `static/icons.svg`, in the
   text colour). A new icon: add its Lucide SVG to the sprite as a `<symbol id="name">`.
 - A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.

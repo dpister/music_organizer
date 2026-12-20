@@ -216,7 +216,7 @@ def test_check_playlists_lists_new_videos_and_imports_them(env, session, monkeyp
         rows = {r.key: r.id for r in session.exec(select(Untracked))}
         client.post("/import/untracked", data={"only": rows[B], "ids": [rows[C]], "new_playlist": "Second"})
         jobs.wait_idle()
-        assert client.get("/import/untracked").text.count('name="only"') == 1
+        assert client.get("/import/untracked").text.count('name="only"') == 2  # Import, Delete
     session.expire_all()
     new = session.exec(select(Track).where(Track.title == "Brave Shine")).one()
     assert playlist_names_for(session, new.id) == ["Mine", "Second"]
@@ -309,7 +309,9 @@ def test_delete_song(env, session, monkeypatch):
             assert [r.track_id for r in session.exec(select(model))] == [kept]
         untracked.check_files(session, env)
         assert [(i.row.kind, i.what) for i in untracked.listed(session, env)] == [("video", ""), ("file", "")]
-        client.post("/tracks/bulk", data={"action": "delete-song", "ids": [kept]})
+        assert 'data-confirm="Delete this song?"' in client.get(f"/tracks/{kept}").text
+        r = client.post(f"/tracks/{kept}/delete", data={"back": "sort=title"}, follow_redirects=False)
+        assert r.headers["location"] == "/?sort=title"
         jobs.wait_idle()
         assert "Deleted 1 song from" in client.get("/jobs").text
     session.expire_all()
@@ -356,6 +358,96 @@ def test_found_uploads_in_a_playlist(env, session):
     other = session.exec(select(Source).where(Source.external_id == C)).one()
     assert other.track_id != t.id and not other.rejected and session.get(Track, other.track_id).title == "Rising Hope"
     assert untracked.listed(session, env) == []
+
+
+# ---------- "Delete" ----------
+
+def test_delete_untracked_files(env, session):
+    song(session, env)
+    tagged(env.library_path / "Downloads" / "x.mp3", "Lemon", "Kenshi Yonezu")
+    tagged(env.library_path / "copy.mp3", "Gurenge", "LiSA", link=f"youtube:{A}")  # can't be imported, but deleted
+    changed = tagged(env.library_path / "changed.mp3", "Changed")
+    stays = tagged(env.library_path / "stays.mp3", "Stays")
+    untracked.check_files(session, env)
+    rows = {r.key: r.id for r in session.exec(select(Untracked))}
+    make_mp3(changed, 60)
+    mine = env.library_path / session.exec(select(AudioFile.path)).one()
+    with TestClient(app) as client:
+        assert client.get("/import").text.count('formaction="/import/untracked/delete"') == 5  # 4 rows + selected
+        client.post("/import/untracked", data={"only": rows["copy.mp3"]})  # nothing: the song has a file
+        client.post("/import/untracked/delete", data={"ids": [rows["Downloads/x.mp3"], rows["copy.mp3"], rows["changed.mp3"]]})
+        jobs.wait_idle()
+        panel = client.get("/jobs").text
+    assert "2 files deleted." in panel and "Not deleted (1): Changed: the file was changed since" in panel
+    assert "Import 1 untracked" not in panel
+    assert not (env.library_path / "Downloads").exists() and not (env.library_path / "copy.mp3").exists()
+    assert changed.exists() and stays.exists() and mine.exists()
+    session.expire_all()
+    assert {r.key for r in session.exec(select(Untracked))} == {"changed.mp3", "stays.mp3"}
+    row = session.exec(select(Untracked).where(Untracked.key == "stays.mp3")).one()
+    t = Track(title="T", artist="A")
+    session.add(t)
+    session.flush()
+    session.add(AudioFile(track_id=t.id, path="Stays.mp3"))
+    with pytest.raises(ValueError):  # a song's file by now
+        untracked.delete_file(session, env, row)
+    assert stays.exists()
+
+
+def test_delete_untracked_videos(env, session, monkeypatch):
+    t = song(session, env, with_file=False)
+    mine = session.exec(select(Playlist)).one()
+    other = create_playlist(session, "Other", "https://www.youtube.com/playlist?list=PL2")
+    untracked.compare(session, mine, [entry(A, "LiSA - Gurenge"), entry(B, "X - Y"), entry(C, "V - W")])
+    untracked.compare(session, other, [entry(A, "LiSA - Gurenge")])  # the song isn't in this one
+    session.commit()
+    places = {"PL1": [("i1", A), ("i2", B), ("i3", C), ("i4", B)], "PL2": [("j1", A)]}
+    sent, refuse = [], [""]
+
+    def get_bytes(url, provider, *a, method=None, **kw):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        sent.append((method, q.get("id") or q["playlistId"]))
+        if method == "DELETE":
+            if q["id"] == "i4":
+                refuse[0] = "playlistItemNotFound"
+            if refuse[0]:
+                reason, refuse[0] = refuse[0], "" if refuse[0] == "playlistItemNotFound" else refuse[0]
+                raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
+                    {"error": {"message": "Forbidden", "errors": [{"reason": reason}]}}).encode()))
+            return b""
+        start = int(q.get("pageToken") or 0)  # a page: two entries
+        page = places[q["playlistId"]][start:start + 2]
+        return json.dumps({"items": [{"id": i, "contentDetails": {"videoId": v}} for i, v in page]}
+                          | ({"nextPageToken": str(start + 2)} if len(places[q["playlistId"]]) > start + 2 else {})).encode()
+    monkeypatch.setattr(youtube_account.http, "get_bytes", get_bytes)
+    rows = {r.key: r.id for r in session.exec(select(Untracked))}
+    with TestClient(app) as client:
+        assert "data-signedin" not in client.get("/import/untracked").text
+        client.post("/import/untracked/delete", data={"only": rows[B]})
+        jobs.wait_idle()
+        assert "X - Y: Not signed in" in client.get("/jobs").text and not sent
+        env.google_client_id = env.google_client_secret = "one"
+        save_config(env)
+        youtube_account._save({"client_id": "one", "refresh_token": "RT"})
+        monkeypatch.setattr(youtube_account, "_access", ("AT", 9e12))
+        assert "data-signedin" in client.get("/import/untracked").text
+        client.post("/import/untracked/delete", data={"ids": [rows[B], rows[A]]})
+        jobs.wait_idle()
+        assert "2 videos removed from YouTube playlists." in client.get("/jobs").text
+        assert [x for m, x in sent if m == "DELETE"] == ["i2", "i4", "j1"]  # twice in it; not where its song is
+        session.expire_all()
+        assert {r.key: r.playlist_ids for r in session.exec(select(Untracked))} == {A: [mine.id], C: [mine.id]}
+        assert session.get(Track, t.id) and playlist_names_for(session, t.id) == ["Mine"]
+        sent.clear()
+        untracked.compare(session, mine, [entry(A, "LiSA - Gurenge"), entry(B, "X - Y"), entry(C, "V - W")])
+        session.commit()
+        ids = [r.id for r in session.exec(select(Untracked).where(Untracked.key != A))]
+        refuse[0] = "forbidden"
+        client.post("/import/untracked/delete", data={"ids": ids})
+        jobs.wait_idle()
+        assert "Not deleted (2)" in client.get("/jobs").text and [m for m, _ in sent].count("DELETE") == 1
+    session.expire_all()
+    assert len(untracked.listed(session, env)) == 2
 
 
 # ---------- your YouTube account ----------

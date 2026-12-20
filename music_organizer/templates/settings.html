@@ -131,19 +131,56 @@
     <p class="muted small">Optional: lets LibSync change your own YouTube playlists. Importing and checking playlists works without it.</p>
     <details class="howto">
       <summary>{{ icon('info') }} How to set it up (about 5 minutes, free)</summary>
+      <p class="small"><strong>A. Your Google account's own channel</strong></p>
       <ol class="small">
         <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google's "Personal mode" page</a>
-          with the Google account that owns your playlists. Choose the application type <strong>Desktop app</strong> and create it.</li>
+          with exactly the Google account that owns the playlists (only that account can sign in later).
+          Choose the application type <strong>Desktop app</strong> and create it.</li>
         <li>Copy the <strong>Client ID</strong> and the <strong>Client secret</strong> into the fields below. Google shows the secret only once.</li>
         <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page, check that the same project
           is chosen at the top, and click <strong>Enable</strong>.</li>
-        <li>Click <strong>Sign in with Google</strong> below and allow LibSync to manage your YouTube account. If Google asks for a
-          channel, take the one that owns the playlists.</li>
+        <li>Click <strong>Sign in with Google</strong> below and allow LibSync to manage your YouTube account.</li>
       </ol>
-      <p class="muted small">You need both: the client ID and secret say which app is asking (Google only lets registered apps change
-        playlists, so LibSync becomes your own private app), and the sign-in allows that app to use your account. You do each once. Google has no smaller permission than "manage your YouTube account". LibSync never sees your password.
-        The sign-in stays on this computer; on another computer, paste the same ID and secret and sign in there.</p>
+      <p class="small"><strong>B. A channel with its own name (Brand Account)</strong></p>
+      <ol class="small">
+        <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Create a new project</a> with the Google account
+          that manages the channel. A project from way A can't be changed into this kind. Keep the new project chosen at the top in all steps.</li>
+        <li>Open the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>,
+          click <strong>Get started</strong> and fill it in: any app name, your email address, audience <strong>External</strong>.</li>
+        <li>Under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, "Test users", add the email address of the Google account
+          that manages the channel.</li>
+        <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, create a client of the type
+          <strong>Desktop app</strong> and copy its <strong>Client ID</strong> and <strong>Client secret</strong> into the fields below.</li>
+        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page and click <strong>Enable</strong> for the same project.</li>
+        <li>Click <strong>Sign in with Google</strong> below and pick the channel that owns the playlists. Google warns that it hasn't verified
+          the app: it is your own, so go on (<strong>Continue</strong>, or <strong>Advanced</strong> and <strong>Go to …</strong>).</li>
+      </ol>
+      <p class="small">With B, Google ends the sign-in after 7 days and you sign in again. <strong>To sign in only once (optional):</strong>
+        under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, click <strong>Publish app</strong>, so that the status is "In production", then sign in again.
+        If the button is grey, Google wants the <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener">Branding</a> page filled in first. Try:</p>
+      <ul class="small">
+        <li>App name, support email and, at the bottom, the developer's email: yours.</li>
+        <li>Logo: <strong>leave it empty</strong>. With a logo, Google wants to verify the app. Terms of service: can stay empty.</li>
+        <li>Authorized domain: <code>github.com</code></li>
+        <li>Home page: <code>https://github.com/dpister/music_organizer</code></li>
+        <li>Privacy policy: <code>https://github.com/dpister/music_organizer/blob/main/PRIVACY.md</code></li>
+      </ul>
+      <p class="muted small">Google doesn't say which field it misses, and for some people the button stays grey. Then keep the app in "Testing". You never need to have it verified.</p>
+      <p class="small"><strong>If Google refuses</strong></p>
+      <ul class="small">
+        <li><strong>403 client_user_mismatch:</strong> an app from way A, but you picked another account or channel than the one that made it. Use that account, or way B.</li>
+        <li><strong>403 access_denied</strong> ("the app is being tested"): the app is in "Testing" and the account isn't one of the test users. Step 3 of way B.</li>
+        <li><strong>The sign-in is no longer valid:</strong> the 7 days are over. Sign in again.</li>
+        <li><strong>The YouTube Data API is switched off:</strong> enable it for the same project and wait a few minutes.</li>
+      </ul>
     </details>
+    <div class="muted small whyboth">You need both the sign in and the client:
+      <ul>
+        <li>The client ID and secret say which app is asking. Google only lets registered apps change playlists, so LibSync becomes your own private app.</li>
+        <li>The sign-in allows that app to use your account. You do each once. Google has no smaller permission than "manage your YouTube account". LibSync never sees your password.
+        The sign-in stays on this computer; on another computer, paste the same ID and secret and sign in there.</li>
+      </ul>
+    </div>
     <label>Client ID
       <input name="google_client_id" value="{{ c.google_client_id }}" autocomplete="off" placeholder="….apps.googleusercontent.com"></label>
     <label>Client secret

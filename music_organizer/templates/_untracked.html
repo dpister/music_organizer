@@ -1,14 +1,18 @@
 {# Songs a check found that the library doesn't have (services/untracked.py) #}
+{% set busy = importing or deleting %}
 {% macro song_table(items, kind) %}
 <table class="tracks untracked">
   <thead><tr><th><input type="checkbox" aria-label="Select all"
-    onclick="this.closest('table').querySelectorAll('[name=ids]:not(:disabled)').forEach(b => b.checked = this.checked)"></th>
+    onclick="this.closest('table').querySelectorAll('[name=ids]').forEach(b => b.checked = this.checked)"></th>
     <th>Title</th><th>{{ 'Channel' if kind == 'video' else 'Artist' }}</th><th>Length</th>
     <th>{{ 'Playlist' if kind == 'video' else 'File' }}</th><th></th></tr></thead>
   <tbody>
   {% for item in items %}{% set r = item.row %}
-  <tr>
-    <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select" {% if not item.can_import %}disabled{% endif %}></td>
+  {# data-…: what the confirmation windows say (import.html). data-newfile: a new song from a file #}
+  <tr data-kind="{{ kind }}" data-name="{{ r.title or r.key }}"{% if kind == 'file' and item.what not in ('fileless', 'double') %} data-newfile{% endif %}
+      {%- if kind == 'video' %} data-playlists="{{ item.playlists|map(attribute='name')|join(', ') }}"{% if r.dead %} data-dead{% endif %}{% endif %}
+      {%- if item.can_import %} data-import{% endif %}{% if item.what in ('removed', 'double', 'fileless') %} data-insong{% endif %}>
+    <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select"></td>
     <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what == 'removed') or 'Unknown video ' ~ r.key }}</a>
       {% else %}{{ r.title }}{% endif %}
       {% if r.dead %}<span class="pill bad">Video gone</span>{% endif %}
@@ -19,21 +23,29 @@
     <td>{{ r.artist }}</td>
     <td class="muted">{% if r.duration %}{{ '%d:%02d'|format(r.duration // 60, r.duration % 60) }}{% endif %}</td>
     <td class="small muted">{{ item.playlists|map(attribute='name')|join(', ') if kind == 'video' else r.key }}</td>
-    <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if importing %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}</td>
+    <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if busy %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}
+      <button name="only" value="{{ r.id }}" formaction="/import/untracked/delete" class="danger iconly" {% if busy %}disabled{% endif %} aria-label="{{ N.untracked_delete }}"
+        title="{{ 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this file' }}">{{ I.untracked_delete }}</button></td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 {% endmacro %}
-<section id="untracked"{% if importing or checking %} hx-get="/import/untracked" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<section id="untracked"{% if signed_in %} data-signedin{% endif %}{% if busy %} data-busy{% endif %}{% if busy or checking %} hx-get="/import/untracked" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="pagehead">
     <h3>Untracked songs</h3>
     <button type="button" hx-post="/import/check" hx-target="#untracked" hx-swap="outerHTML" {% if checking %}disabled{% endif %}
       title="Compare the library folder and all your YouTube playlists with the library. Nothing is imported.">{{ L.check_untracked }}</button>
-    {% if importing or checking %}<span class="spinner small"></span><span class="muted small">{{ 'Importing… (progress in the jobs panel)' if importing else 'Checking…' }}</span>{% endif %}
+    {% if busy or checking %}<span class="spinner small"></span><span class="muted small">{{ 'Importing… (progress in the jobs panel)' if importing else 'Deleting… (progress in the jobs panel)' if deleting else 'Checking…' }}</span>{% endif %}
   </div>
   <form hx-post="/import/untracked" hx-target="#untracked" hx-swap="outerHTML" class="stack">
-    {% if videos or files %}{% include "_playlist_picks.html" %}{% endif %}
+    {% if videos or files %}{% include "_playlist_picks.html" %}
+    <div class="row selbuttons">
+      <button class="primary" data-selected="import" disabled>{{ L.import_selected }}</button>
+      <button class="danger" data-selected="delete" formaction="/import/untracked/delete" disabled
+        title="Videos are removed from your YouTube playlist, files are deleted">{{ L.delete_selected }}</button>
+      <span class="muted small" data-count>Tick songs to use these buttons</span>
+    </div>{% endif %}
     <div class="stack tight">
       <h4>Videos <span class="muted small">in your YouTube playlists{% if videos_checked %} · checked {{ videos_checked|ago }}{% endif %}</span></h4>
       {% if videos %}{{ song_table(videos, 'video') }}
@@ -47,6 +59,5 @@
       {% elif files_checked %}<p class="small">{{ icon('check', 'ok') }} Every file belongs to a song.</p>
       {% else %}<p class="muted small">Not checked yet.</p>{% endif %}
     </div>
-    {% if videos or files %}<div class="row"><button class="primary" {% if importing %}disabled{% endif %}>{{ L.import_selected }}</button></div>{% endif %}
   </form>
 </section>

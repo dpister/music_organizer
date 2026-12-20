@@ -50,6 +50,11 @@
       <form method="post" action="/tracks/{{ t.id }}/do/reset-song" data-confirm="Reset this song?" data-confirm-text="Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten."
             data-confirm-note="Names and cover go back to what the video says. The downloaded file stays." data-confirm-ok="Reset song">
         <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/delete" onsubmit="this.elements.back.value = localStorage.getItem('libraryView') || ''">
+        <input type="hidden" name="back">
+        <button class="danger" title="Take the song out of the library (the database). Its file stays in the library folder."
+                {{ confirm("Delete this song?", "“" ~ t.title ~ "” leaves the library and its playlists. Its names, hints, history and cover are lost.",
+                           "Its file stays in the library folder. The file, and its video if it is still in your YouTube playlist, are then listed under Untracked songs on the Import page.", "Delete song") }}>{{ L.song_delete }}</button></form>
     </div>
 
     {% if aka.values()|select|list %}
@@ -220,7 +225,7 @@
 <script>
   // State box: an action of a menu changes more than the box, so the whole page is loaded again.
   // (Not after "Show in file explorer", which changes nothing.)
-  const typing = () => document.querySelector('details.menu[open]') || [...document.querySelectorAll('.fields [data-orig]')].some(i => i.value !== i.dataset.orig);
+  const typing = () => document.querySelector('details.menu[open], dialog[open]') || [...document.querySelectorAll('.fields [data-orig]')].some(i => i.value !== i.dataset.orig);
   document.getElementById('state').addEventListener('htmx:afterRequest', e => { if (!e.detail.elt.hasAttribute('data-stay')) location.reload(); });
   {% if r.pending %}// work in progress (a check, a download): look again until it is done, unless you are busy on the page
   setInterval(() => { if (!document.hidden && !typing()) location.reload(); }, 2000);{% endif %}

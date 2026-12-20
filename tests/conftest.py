@@ -59,6 +59,13 @@ def _no_auto_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_recycle_bin(monkeypatch):
+    """Deleted test files never land in the real Recycle Bin."""
+    from music_organizer import recycle
+    monkeypatch.setattr(recycle, "recycle", lambda path: path.unlink())
+
+
+@pytest.fixture(autouse=True)
 def _no_artist_lookups(monkeypatch):
     """Channel-as-artist confirmation asks Deezer: never in tests (a test can patch it back)."""
     from music_organizer.metadata import musicdb, vocadb

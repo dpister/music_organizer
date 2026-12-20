@@ -283,6 +283,7 @@ table.library .menu-check input[type=checkbox], .menu-check input[type=checkbox]
 .newpl { margin: 8px 0; }
 .pltracks td { vertical-align: middle; }
 .rowbtns { white-space: nowrap; width: 1%; }
+.rowbtns button.iconly { padding: 5px 8px; margin-left: 4px; }
 .rowbtns form { display: inline-block; margin: 0 2px 0 0; }
 td.nowrap { white-space: nowrap; }
 .row.end { justify-content: flex-end; }
@@ -583,6 +584,10 @@ button:has(> svg.i) > svg.i, summary:has(> svg.i) > svg.i, a:has(> svg.i) > svg.
 .steps .step, .steps button.step { display: flex; }  /* the state pills of a row: full width, text centred */
 .menu-list button:has(> svg.i), .menu-link:has(> svg.i), th.sortable a:has(> svg.i) { display: flex; justify-content: flex-start;
   align-items: center; gap: .4em; }
+/* Whole pixels: with a fractional line height the browser rounds the text up, away from the middle of the icon */
+button:has(> svg.i), label.btnlike:has(> svg.i), summary.btnlike:has(> svg.i) { line-height: round(up, 1.45em, 1px); }
+button:has(> svg.i) > svg.i:not(.caret), label.btnlike > svg.i, summary.btnlike > svg.i:not(.caret) { width: round(1.15em, 1px); height: round(1.15em, 1px); }
+.row.actions button > svg.i { translate: 0 -1px; }  /* song page, larger letters: their middle is higher */
 button:has(> .idle), button .idle:has(> svg.i) { display: inline-flex; align-items: center; gap: .4em; }
 th.sortable a:has(> svg.i) { gap: .3em; }
 /* the tick of a done state: the same check icon, drawn by CSS */
@@ -734,6 +739,9 @@ table.sources tr.suggested td:first-child { color: var(--accent-hi); }
 #untracked .pagehead { align-items: center; justify-content: flex-start; gap: 14px; }
 table.untracked td { vertical-align: middle; }
 .stack .chip.pick { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--g700); cursor: pointer; font-weight: 500; }
+/* tick box and text on one middle line: whole pixels, as in the buttons with an icon */
+.stack .chip.pick, .menu-check { line-height: round(up, 1.45em, 1px); }
+.stack .chip.pick input { width: 15px; height: 15px; margin: 0; flex: none; }
 .stack .chip.pick:has(:checked) { border-color: var(--accent); }
 .navcount { position: absolute; left: calc(100% - 3px); top: -7px; min-width: 15px; padding: 0 4px; border-radius: 8px; font-size: 10px;
   font-weight: 700; line-height: 15px; text-align: center; color: #fff; background: var(--accent); }  /* at the text's top right corner */
@@ -741,7 +749,9 @@ table.untracked td { vertical-align: middle; }
 #untracked h4 .small { font-weight: 400; margin-left: 4px; }
 #untracked .stack > p { margin: 0; }
 .howto summary { cursor: pointer; display: inline-flex; gap: .4em; color: var(--link); }
-.howto ol { margin: 10px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+.setpanel .howto p { margin: 14px 0 0; }
+.whyboth ul { margin: 6px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.howto ol, .howto ul { margin: 10px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
 a.btnlike { display: inline-flex; align-items: center; gap: .4em; padding: 5px 10px; border: 1px solid var(--g700); color: var(--text); }
 a.btnlike:hover { text-decoration: none; border-color: var(--g500); }
 .plpicks { min-width: 0; }

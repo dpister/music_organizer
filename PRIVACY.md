@@ -1,0 +1,28 @@
+# LibSync: privacy policy
+
+LibSync runs on your own computer. There is no LibSync server: its developer doesn't receive, see or store any of your data.
+
+## Your Google / YouTube account
+Signing in is optional. You do it with a Google app that you registered yourself.
+- **What LibSync asks Google for:** permission to manage your YouTube account (`https://www.googleapis.com/auth/youtube`).
+  Google has no smaller permission that can change playlists.
+- **What it does with it:** it reads the name of your channel and which playlists belong to it, reads the entries of your
+  imported playlists, and removes a video from a playlist when you click Delete and confirm it. Nothing else is changed.
+- **What is stored:** the sign-in (a refresh token), the name and id of your channel and the names of those playlists, in
+  LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). LibSync never sees your password.
+- **Who gets it:** nobody. It is only sent to Google itself, never sold, shared or used for advertising.
+- **Taking it back:** "Sign out" in LibSync's settings deletes the sign-in and tells Google that it is no longer valid. You can
+  also remove the access at https://myaccount.google.com/connections.
+
+LibSync's use of information received from Google APIs adheres to the
+[Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the
+Limited Use requirements. LibSync uses the YouTube API Services: the
+[YouTube Terms of Service](https://www.youtube.com/t/terms) and the [Google Privacy Policy](https://policies.google.com/privacy)
+apply.
+
+## Other online services
+To find names and covers, LibSync asks public music and anime databases about song titles, artists, lengths and sound
+fingerprints. Which services, and what is sent to each: [docs/apis.md](docs/apis.md).
+
+## Questions
+Open an issue: https://github.com/dpister/music_organizer/issues

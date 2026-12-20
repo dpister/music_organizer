@@ -171,6 +171,8 @@ ACTIONS = {
     "import_one": ("plus", "Import"),
     "import_back": ("undo-2", "Add back"),
     "import_selected": ("plus", "Import selected"),
+    "untracked_delete": ("trash-2", "Delete"),
+    "delete_selected": ("trash-2", "Delete selected"),
     "check_untracked": ("refresh-cw", "Check now"),
     "files_choose": ("upload", "Choose files"),
     "folder_choose": ("folder-open", "Choose a folder"),
@@ -414,6 +416,43 @@ def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids:
                 s.delete(row)
         s.commit()
     return msg
+
+
+def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
+    """"Delete" on untracked songs: videos out of their YouTube playlists, files into the Recycle Bin."""
+    c, videos_, files, failed = cfg(), 0, 0, []
+    read: dict[int, dict[str, list[str]]] = {}
+    youtube_says = ""  # YouTube refused: it would refuse the other videos too
+    for i, row_id in enumerate(row_ids, start=1):
+        with _session() as s:
+            item = next((x for x in untracked.listed(s, c, names=False) if x.row.id == row_id), None)
+            if item is None:
+                continue  # gone from the list meanwhile
+            name = item.row.title or item.row.key
+            ctx.progress(i - 1, len(row_ids), name)
+            try:
+                if item.row.kind == "file":
+                    untracked.delete_file(s, c, item.row)
+                elif youtube_says:
+                    raise youtube_account.AccountError("not tried")
+                else:
+                    untracked.delete_video(s, c, item, read)
+                s.commit()
+                files, videos_ = files + (item.row.kind == "file"), videos_ + (item.row.kind == "video")
+            except youtube_account.AccountError as e:
+                s.rollback()
+                youtube_says = youtube_says or str(e)
+                failed.append(name if str(e) == "not tried" else f"{name}: {e}")
+            except Exception as e:  # noqa: BLE001 - the others go on
+                s.rollback()
+                logging.getLogger("libsync").warning("%s couldn't be deleted", name, exc_info=True)
+                failed.append(f"{name}: {str(e)[:120]}")
+    ctx.progress(len(row_ids), len(row_ids), "")
+    parts = [f"{videos_} video{'' if videos_ == 1 else 's'} removed from YouTube playlists."] if videos_ else []
+    parts += [f"{files} file{'' if files == 1 else 's'} deleted."] if files else []
+    if failed:
+        parts.append(f"Not deleted ({len(failed)}): " + " | ".join(failed[:8]))
+    return " ".join(parts) or "Nothing left to delete."
 
 
 def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) -> str:
@@ -956,6 +995,18 @@ def job_delete(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     return f"Deleted {len(track_ids)} song{'' if len(track_ids) == 1 else 's'} from the library."
 
 
+def delete_songs(session: Session, tracks: list[Track]) -> None:
+    """"Delete Song": at once, but a song a job still works on when that is done."""
+    busy = [t.id for t in tracks if jobs.pending_for(t.id)]
+    for t in tracks:
+        if t.id not in busy:
+            delete_song(session, t)
+    session.commit()
+    if busy:
+        jobs.submit_tracks("delete", f"Delete {len(busy)} song{'' if len(busy) == 1 else 's'}", job_delete, busy)
+    request_export()
+
+
 def submit_own_entry(track: Track, link: str) -> str:
     """Queue the check of an entry you gave by its link. Returns an error message, '' if queued."""
     entry_id, country = musicdb.entry_from_link(link)
@@ -1272,15 +1323,8 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     if action == "reset-song":
         jobs.submit_tracks("redetect", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
-    if action == "delete-song":  # at once, but a song a job still works on when that is done
-        busy = [t.id for t in tracks if jobs.pending_for(t.id)]
-        for t in tracks:
-            if t.id not in busy:
-                delete_song(session, t)
-        session.commit()
-        if busy:
-            jobs.submit_tracks("delete", f"Delete {len(busy)} song{'' if len(busy) == 1 else 's'}", job_delete, busy)
-        request_export()
+    if action == "delete-song":
+        delete_songs(session, tracks)
         return RedirectResponse(back_url, status_code=303)
     if action == "fill-data":
         jobs.submit_tracks("check", f"Fill in the data of {len(tracks)} songs", job_fill_data,
@@ -1344,6 +1388,13 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
 
 
 # ---------------- track detail ----------------
+
+@app.post("/tracks/{track_id}/delete")
+def track_delete(track_id: int, session: SessionDep, back: Annotated[str, Form()] = ""):
+    """Delete Song on the song page: back to the library as you left it (its query)."""
+    delete_songs(session, [session.get(Track, track_id) or _404()])
+    return RedirectResponse("/" + (f"?{back}" if back else ""), status_code=303)
+
 
 @app.get("/tracks/{track_id}", response_class=HTMLResponse)
 def track_detail(request: Request, track_id: int, session: SessionDep, error: str = ""):
@@ -1822,13 +1873,15 @@ def untracked_view(session: Session) -> dict:
     """What templates/_untracked.html shows."""
     # before the list: a job that ends in between is asked about once more
     importing, checking = _pending(session, "import"), _pending(session, "untracked")
+    deleting = _pending(session, "delete-untracked")
     last = session.exec(select(Job.finished_at).where(Job.kind == "untracked", Job.status == "done")
                         .order_by(Job.id.desc())).first()
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     read = [p.checked_at for p in playlists if p.origin_url]
     items = untracked.listed(session, cfg())
     return {"videos": [i for i in items if i.row.kind == "video"], "files": [i for i in items if i.row.kind == "file"],
-            "importing": importing, "checking": checking, "files_checked": last, "playlists": playlists,
+            "importing": importing, "checking": checking, "deleting": deleting,
+            "signed_in": youtube_account.account(cfg()) is not None, "files_checked": last, "playlists": playlists,
             "from_youtube": bool(read), "videos_checked": min(read) if read and all(read) else None}
 
 
@@ -1841,7 +1894,7 @@ def import_page(request: Request, session: SessionDep):
 @app.get("/import/untracked", response_class=HTMLResponse)
 def import_untracked_list(request: Request, session: SessionDep):
     """Asked every two seconds while a check or an import runs: the new list once it is done."""
-    if _pending(session, "import", "untracked"):
+    if _pending(session, "import", "untracked", "delete-untracked"):
         return Response(status_code=204)
     return render(request, "_untracked.html", **untracked_view(session))
 
@@ -1868,10 +1921,22 @@ def import_untracked(request: Request, session: SessionDep, ids: Annotated[list[
                      only: Annotated[int | None, Form()] = None, playlist_ids: Annotated[list[int], Form()] = [],
                      new_playlist: Annotated[str, Form()] = ""):
     """Import one untracked song (its button: `only`) or the ticked ones."""
-    chosen = [only] if only else ids
+    can = {i.row.id for i in untracked.listed(session, cfg(), names=False) if i.can_import}  # (not a song's second file)
+    chosen = [i for i in ([only] if only else ids) if i in can]
     if chosen:
         jobs.submit("import", f"Import {len(chosen)} untracked song{'' if len(chosen) == 1 else 's'}",
                     job_import_untracked, chosen, _chosen_playlists(session, playlist_ids, new_playlist))
+    return render(request, "_untracked.html", **untracked_view(session))
+
+
+@app.post("/import/untracked/delete", response_class=HTMLResponse)
+def delete_untracked(request: Request, session: SessionDep, ids: Annotated[list[int], Form()] = [],
+                     only: Annotated[int | None, Form()] = None):
+    """Delete one untracked song (its button: `only`) or the ticked ones: a file, or a video in a YouTube playlist."""
+    chosen = [only] if only else ids
+    if chosen:
+        jobs.submit("delete-untracked", f"Delete {len(chosen)} untracked song{'' if len(chosen) == 1 else 's'}",
+                    job_delete_untracked, chosen)
     return render(request, "_untracked.html", **untracked_view(session))
 
 

@@ -50,7 +50,16 @@ The number at "Import" in the navigation bar is how many untracked songs can be 
 Importing puts a song into the ticked playlists and the one typed in (made if there is none with that name). A video
 also goes into the playlist it is in on YouTube. Then it goes on like any import: database check, playlist files.
 
+## Deleting
+*Delete* on an untracked song, or *Delete selected*, asks first and says what happens (`job_delete_untracked`):
+- **A video** is removed from the YouTube playlists it is listed for, with your YouTube account (below). The video itself
+  and the song in your library, if there is one, stay. YouTube has no undo. If YouTube refuses one (not your playlist,
+  quota used up), the other videos aren't tried.
+- **A file** goes to the Recycle Bin (`recycle.py`; a drive without one deletes it for good), and folders left empty
+  are removed. Not if the file was changed since the check, or belongs to a song by now.
+
 ## Importing files
+- With no playlist ticked or typed in, importing new songs from files asks first (both places on the Import page).
 - Files you pick are sent to LibSync one by one (`/import/upload`, kept in `local_dir()/staging/import`) and then
   moved into the library: your originals stay. A folder's name is suggested as the playlist. A file already in the
   library folder is renamed and tagged where it is.
@@ -69,10 +78,16 @@ Certain: the same video (one video is one song, enforced by the database). Every
 
 ## Your YouTube account (optional)
 Settings → This computer → YouTube playlists; `sources/youtube_account.py`. Needed only to *change* playlists on
-YouTube. Nothing in LibSync does that yet: signing in shows the channel and which imported playlists it owns.
-- You register your own Google app in Google's
-  [Personal mode](https://support.google.com/cloud/answer/15544987#personal-mode-onboarding): only your account can
-  use it, no verification, no warning page, and the sign-in doesn't run out after 7 days.
+YouTube, which only *Delete* on untracked videos does. Settings show the channel and which imported playlists it owns.
+- You register your own Google app (the steps are in Settings). Two ways:
+  - Google's [Personal mode](https://support.google.com/cloud/answer/15544987#personal-mode-onboarding): only the Google
+    account that made it can use it, no verification, no warning page, and the sign-in doesn't run out after 7 days.
+    Any other account gets "403 client_user_mismatch", also a channel that is a Brand Account of the same person.
+  - An External app: for a channel that is a Brand Account. In "Testing", the account that manages the channel must be a test
+    user (else "403 access_denied"), and every sign-in ends after 7 days. Published ("In production") there is no such limit.
+    Verification isn't needed, but a warning page comes first. Google may only allow publishing with a home page and a
+    privacy policy on the Branding page ([PRIVACY.md](../PRIVACY.md)); it doesn't say so, and some people can't publish at all
+    (as of December 2026). A Personal mode project can't be changed into an External one.
 - Sign-in: OAuth for desktop apps in your browser (Google refuses app windows), with PKCE and a one-time `state`;
   Google answers to `http://127.0.0.1:8765/app/youtube/callback`.
 - The client ID and secret are in this computer's `settings.json`, the refresh token in

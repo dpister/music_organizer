@@ -21,15 +21,17 @@ from typing import Callable
 from sqlalchemy.orm import defer
 from sqlmodel import Session, func, select
 
+from music_organizer import recycle
 from music_organizer.config import Config
 from music_organizer.db.models import AudioFile, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.importers.files import link_in, names_in
 from music_organizer.importers.youtube_playlist import ImportReport, fetch_playlist, found_only, update_known
 from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
-from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags
+from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs
 from music_organizer.metadata.title_parser import parse_title
 from music_organizer.services.library import create_playlist, preferred_source, sync_track_file
+from music_organizer.sources import youtube_account
 from music_organizer.sources.ytdlp import entry_is_dead
 
 log = logging.getLogger("libsync")
@@ -180,6 +182,37 @@ def compare(session: Session, pl: Playlist, entries: list[dict]) -> list[str]:
     pl.checked_at, pl.video_count = utcnow(), len(found)
     session.add(pl)
     return changes.newly_dead
+
+
+# ---------- "Delete" on the Import page ----------
+
+def delete_file(session: Session, cfg: Config, row: Untracked) -> None:
+    """An untracked file into the Recycle Bin. Only exactly the file that was listed, and never a song's."""
+    root, path = cfg.library_path.resolve(), (cfg.library_path / row.key).resolve()
+    if path.exists():
+        if root not in path.parents or session.exec(
+                select(AudioFile.id).where(func.lower(AudioFile.path) == row.key.lower())).first():
+            raise ValueError("it belongs to a song of the library now")
+        st = path.stat()
+        if row.stamp != f"{st.st_size}:{st.st_mtime_ns}":
+            raise ValueError("the file was changed since the last check: check again first")
+        recycle.recycle(path)
+        remove_empty_dirs(path.parent, stop=root)
+    session.delete(row)
+
+
+def delete_video(session: Session, cfg: Config, item: Item, read: dict[int, dict[str, list[str]]]) -> None:
+    """An untracked video out of the YouTube playlists it is listed for. read: the playlists asked about so far.
+    Raises youtube_account.AccountError."""
+    for pl in item.playlists:
+        if pl.id not in read:
+            read[pl.id] = youtube_account.playlist_items(cfg, pl.origin_url)
+        youtube_account.remove_video(cfg, read[pl.id].pop(item.row.key, []))
+        item.row.playlist_ids = [p for p in item.row.playlist_ids if p != pl.id]
+        session.add(item.row)
+        session.commit()  # done on YouTube: kept whatever happens to the next playlist
+    if not item.row.playlist_ids:
+        session.delete(item.row)
 
 
 # ---------- the list on the Import page ----------

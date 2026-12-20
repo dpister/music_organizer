@@ -292,7 +292,7 @@ As if the song had just been imported and never searched:
 
 The downloaded file, the playlists and the History stay. The file is renamed and retagged.
 
-### 🗑 Delete Song (Actions box)
+### 🗑 Delete Song (Actions box, song page)
 The song leaves the database (`library.delete_song`): its names, hints, history, uploads, wrong marks and cover, and its
 place in the playlists. A song a job still works on is deleted when that job is done. **The file stays** in the library
 folder: it is listed as an untracked file, and the video as untracked while it is in a YouTube playlist

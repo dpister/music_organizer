@@ -36,7 +36,11 @@ _access: tuple[str, float] = ("", 0.0)       # (access token, valid until)
 
 
 class AccountError(RuntimeError):
-    """What went wrong, in words for the Settings page."""
+    """What went wrong, in words for you. reason: YouTube's own name for it."""
+
+    def __init__(self, message: str, reason: str = ""):
+        super().__init__(message)
+        self.reason = reason
 
 
 def _file():
@@ -127,7 +131,8 @@ def _token(cfg: Config, form: dict[str, str]) -> dict:
         code = _error(e)[0]
         raise AccountError({
             "invalid_client": "Google doesn't know this client ID and secret: check them in the settings.",
-            "invalid_grant": "The sign-in is no longer valid: sign in again.",
+            "invalid_grant": "The sign-in is no longer valid: sign in again. (Google ends it after 7 days while your "
+                             "Google app is in \"Testing\".)",
         }.get(code, f"Google refused the sign-in ({code or e.code})")) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("Google can't be reached right now.") from e
@@ -149,16 +154,17 @@ def _error(e: urllib.error.HTTPError) -> tuple[str, str]:
 
 # ---------- the YouTube Data API ----------
 
-def call(cfg: Config, what: str, params: dict[str, str]) -> dict:
-    """Read from the API: `what` = "channels", "playlists", "playlistItems"... Raises AccountError."""
+def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET") -> dict:
+    """Ask the API: `what` = "channels", "playlists", "playlistItems"... Raises AccountError."""
     who = account(cfg)
     if who is None:
         raise AccountError("Not signed in to YouTube.")
     token = _access[0] if _access[1] > time.time() else \
         _token(cfg, {"grant_type": "refresh_token", "refresh_token": who["refresh_token"]})["access_token"]
     try:
-        return json.loads(http.get_bytes(f"{API}{what}?{urlencode(params)}", "youtube_api", breaker=False,
-                                         accept="application/json", headers={"Authorization": f"Bearer {token}"}))
+        answer = http.get_bytes(f"{API}{what}?{urlencode(params)}", "youtube_api", breaker=False, method=method,
+                                accept="application/json", headers={"Authorization": f"Bearer {token}"})
+        return json.loads(answer) if answer else {}  # (nothing after a DELETE)
     except urllib.error.HTTPError as e:
         reason, message = _error(e)
         if reason == "accessNotConfigured" or "it is disabled" in message:
@@ -166,7 +172,7 @@ def call(cfg: Config, what: str, params: dict[str, str]) -> dict:
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
             raise AccountError("Today's YouTube quota of your Google project is used up.") from e
-        raise AccountError(f"YouTube answered: {message or e.code}") from e
+        raise AccountError(f"YouTube answered: {message or e.code}", reason) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("YouTube can't be reached right now.") from e
 
@@ -174,6 +180,30 @@ def call(cfg: Config, what: str, params: dict[str, str]) -> dict:
 def playlist_id(url: str) -> str:
     """'https://www.youtube.com/playlist?list=PL…' -> 'PL…'"""
     return (parse_qs(urlsplit(url).query).get("list") or [""])[0]
+
+
+def playlist_items(cfg: Config, url: str) -> dict[str, list[str]]:
+    """Every video of a playlist with its places in it (the ids `remove_video` needs; a video can be in it twice)."""
+    places: dict[str, list[str]] = {}
+    page = ""
+    while True:
+        answer = call(cfg, "playlistItems", {"part": "contentDetails", "playlistId": playlist_id(url), "maxResults": "50"}
+                      | ({"pageToken": page} if page else {}))
+        for item in answer.get("items") or []:
+            places.setdefault(item["contentDetails"]["videoId"], []).append(item["id"])
+        page = answer.get("nextPageToken") or ""
+        if not page:
+            return places
+
+
+def remove_video(cfg: Config, places: list[str]) -> None:
+    """Take a video out of a playlist on YouTube (50 units of the 10 000 a day for each place)."""
+    for item_id in places:
+        try:
+            call(cfg, "playlistItems", {"id": item_id}, method="DELETE")
+        except AccountError as e:
+            if e.reason != "playlistItemNotFound":  # gone already: that is what was wanted
+                raise
 
 
 def refresh_account(cfg: Config, playlists: list[tuple[str, str]]) -> dict:

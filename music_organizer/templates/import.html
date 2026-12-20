@@ -49,6 +49,56 @@
     fit(); say();
     new ResizeObserver(fit).observe(box);
   }));
+  // "Import selected" / "Delete selected" work once something is ticked
+  const tickedRows = list => [...list.querySelectorAll('[name=ids]:checked')].map(b => b.closest('tr'));
+  const selected = () => {
+    const list = document.getElementById('untracked'), rows = tickedRows(list), busy = list.hasAttribute('data-busy');
+    const can = {import: rows.some(r => r.hasAttribute('data-import')), delete: rows.length > 0};
+    list.querySelectorAll('[data-selected]').forEach(b => { b.disabled = busy || !can[b.dataset.selected]; });
+    const count = list.querySelector('[data-count]');
+    if (count) count.textContent = rows.length ? `${rows.length} selected` : 'Tick songs to use these buttons';
+  };
+  htmx.onLoad(selected);
+  document.addEventListener('change', e => { if (e.target.closest('#untracked')) selected(); });
+  // Delete: what it does to the ticked videos and files, in the confirmation window
+  function askDelete(e, form, list, rows) {
+    const videos = rows.filter(r => r.dataset.kind === 'video'), files = rows.filter(r => r.dataset.kind === 'file');
+    if (videos.length && !list.hasAttribute('data-signedin')) {
+      e.preventDefault(); e.stopImmediatePropagation();
+      appAlert('Only you can remove videos from your YouTube playlists: sign in first (Settings → This computer → YouTube playlists).'
+        + (files.length ? ' The ticked files can be deleted without it: untick the videos.' : ''));
+      return;
+    }
+    const one = (r, many) => r.length === 1 ? `“${r[0].dataset.name}”` : `${r.length} ${many}`, are = r => r.length === 1 ? 'is' : 'are';
+    const names = [...new Set(videos.map(r => r.dataset.playlists))], dead = videos.filter(r => r.hasAttribute('data-dead'));
+    const text = [], note = [];
+    if (videos.length) {
+      text.push(`${one(videos, 'videos')} ${are(videos)} removed from ${names.length === 1 ? `“${names[0]}”` : 'your playlists'} on YouTube.`);
+      note.push('There is no undo on YouTube: you would have to add ' + (videos.length === 1 ? 'the video' : 'the videos') + ' to the playlist again there.');
+      if (dead.length) note.push((videos.length === 1 ? 'This video is gone from YouTube, so it' : `${dead.length} of them ${are(dead)} gone from YouTube and`) + ' can never be added again.');
+    }
+    if (files.length) {
+      text.push(`${one(files, 'files')} ${are(files)} deleted from the library folder and moved to the Recycle Bin.`);
+      note.push('A drive without a Recycle Bin (a network folder, a USB stick) deletes files for good.');
+    }
+    if (rows.some(r => r.hasAttribute('data-insong'))) note.push('Songs that are in your library stay there.');
+    Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this file?') : `Delete ${rows.length} songs?`,
+      confirmText: text.join(' '), confirmNote: note.join(' '), confirmOk: 'Delete'});
+  }
+  // Files imported into no playlist: ask first. (A video goes into its YouTube playlist, a missing file to its song.)
+  // On window: before the confirmation window's own listener, which reads data-confirm.
+  addEventListener('submit', e => {
+    const form = e.target, untracked = form.closest('#untracked');
+    if (form.id !== 'fileimport' && !untracked) return;
+    const rows = !untracked ? [] : e.submitter && e.submitter.name === 'only' ? [e.submitter.closest('tr')] : tickedRows(untracked);
+    if (e.submitter && (e.submitter.getAttribute('formaction') || '').endsWith('/delete')) { askDelete(e, form, untracked, rows); return; }
+    const n = untracked ? rows.filter(r => r.hasAttribute('data-newfile')).length : form.dataset.files;
+    const chosen = form.elements.new_playlist.value.trim() || form.querySelector('[name=playlist_ids]:checked');
+    if (chosen || !+n) { delete form.dataset.confirm; return; }
+    Object.assign(form.dataset, {confirm: 'Import without a playlist?', confirmOk: 'Import',
+      confirmText: `${n === 1 || n === '1' ? 'The song is' : n + ' songs are'} added to the library, but to no playlist.`,
+      confirmNote: 'You can add songs to playlists later in the Library.'});
+  }, true);
   // The list is replaced when a check is done: what you ticked or typed in it meanwhile stays.
   (() => {
     let kept = null;
@@ -65,6 +115,7 @@
       now.querySelectorAll('[type=checkbox][name]').forEach(b => { b.checked = !b.disabled && kept.ticks.includes(b.name + b.value); });
       now.querySelector('.plpicks')?.dispatchEvent(new Event('change'));  // what the dropdown says is chosen
       if (name) name.value = kept.name;
+      selected();
       kept = null;
     });
   })();
@@ -86,6 +137,7 @@
       note.textContent = songs(files.length) + (top ? ` in ${top}` : files.length <= 3 ? ': ' + files.map(f => f.name).join(', ') : '')
         + (others ? ` (${others} other files left out)` : '');
       if (name.value === suggested) name.value = suggested = top;  // a folder becomes a playlist, unless you typed a name
+      form.dataset.files = files.length;
       button.disabled = !files.length;
     });
     pick(document.getElementById('pickfiles'), false);
