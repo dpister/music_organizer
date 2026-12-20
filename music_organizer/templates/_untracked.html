@@ -1,0 +1,52 @@
+{# Songs a check found that the library doesn't have (services/untracked.py) #}
+{% macro song_table(items, kind) %}
+<table class="tracks untracked">
+  <thead><tr><th><input type="checkbox" aria-label="Select all"
+    onclick="this.closest('table').querySelectorAll('[name=ids]:not(:disabled)').forEach(b => b.checked = this.checked)"></th>
+    <th>Title</th><th>{{ 'Channel' if kind == 'video' else 'Artist' }}</th><th>Length</th>
+    <th>{{ 'Playlist' if kind == 'video' else 'File' }}</th><th></th></tr></thead>
+  <tbody>
+  {% for item in items %}{% set r = item.row %}
+  <tr>
+    <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select" {% if not item.can_import %}disabled{% endif %}></td>
+    <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what == 'removed') or 'Unknown video ' ~ r.key }}</a>
+      {% else %}{{ r.title }}{% endif %}
+      {% if r.dead %}<span class="pill bad">Video gone</span>{% endif %}
+      {% if item.song %}<div class="small muted">
+        {{- {'double': 'Not imported: this song already has a file:', 'fileless': 'The missing file of', 'upload': 'Found before as another upload of',
+             'removed': 'In your library, but not in ' ~ ('this playlist:' if item.playlists|length == 1 else 'these playlists:'),
+             'maybe': 'Maybe you already have it:'}[item.what] }} <a href="/tracks/{{ item.song.id }}">{{ item.song.artist }} - {{ item.song.title }}</a></div>{% endif %}</td>
+    <td>{{ r.artist }}</td>
+    <td class="muted">{% if r.duration %}{{ '%d:%02d'|format(r.duration // 60, r.duration % 60) }}{% endif %}</td>
+    <td class="small muted">{{ item.playlists|map(attribute='name')|join(', ') if kind == 'video' else r.key }}</td>
+    <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if importing %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endmacro %}
+<section id="untracked"{% if importing or checking %} hx-get="/import/untracked" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+  <div class="pagehead">
+    <h3>Untracked songs</h3>
+    <button type="button" hx-post="/import/check" hx-target="#untracked" hx-swap="outerHTML" {% if checking %}disabled{% endif %}
+      title="Compare the library folder and all your YouTube playlists with the library. Nothing is imported.">{{ L.check_untracked }}</button>
+    {% if importing or checking %}<span class="spinner small"></span><span class="muted small">{{ 'Importing… (progress in the jobs panel)' if importing else 'Checking…' }}</span>{% endif %}
+  </div>
+  <form hx-post="/import/untracked" hx-target="#untracked" hx-swap="outerHTML" class="stack">
+    {% if videos or files %}{% include "_playlist_picks.html" %}{% endif %}
+    <div class="stack tight">
+      <h4>Videos <span class="muted small">in your YouTube playlists{% if videos_checked %} · checked {{ videos_checked|ago }}{% endif %}</span></h4>
+      {% if videos %}{{ song_table(videos, 'video') }}
+      {% elif not from_youtube %}<p class="muted small">You haven't imported a YouTube playlist yet.</p>
+      {% elif videos_checked %}<p class="small">{{ icon('check', 'ok') }} Every video is in the library and in its playlist.</p>
+      {% else %}<p class="muted small">Not checked yet.</p>{% endif %}
+    </div>
+    <div class="stack tight">
+      <h4>Files <span class="muted small">in the library folder{% if files_checked %} · checked {{ files_checked|ago }}{% endif %}</span></h4>
+      {% if files %}{{ song_table(files, 'file') }}
+      {% elif files_checked %}<p class="small">{{ icon('check', 'ok') }} Every file belongs to a song.</p>
+      {% else %}<p class="muted small">Not checked yet.</p>{% endif %}
+    </div>
+    {% if videos or files %}<div class="row"><button class="primary" {% if importing %}disabled{% endif %}>{{ L.import_selected }}</button></div>{% endif %}
+  </form>
+</section>

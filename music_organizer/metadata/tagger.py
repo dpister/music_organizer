@@ -3,10 +3,11 @@ from __future__ import annotations
 
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT1, TIT2, TPE1, TXXX, ID3NoHeaderError
+from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 
@@ -119,6 +120,77 @@ def remove_empty_dirs(folder: Path, stop: Path) -> None:
         except OSError:
             return
         folder = folder.parent
+
+
+AUDIO_EXTENSIONS = (".mp3", ".m4a", ".opus")  # the files LibSync keeps in a library
+
+
+@dataclass
+class FileTags:
+    """What an audio file says about itself."""
+    title: str = ""
+    artist: str = ""
+    album: str = ""
+    genre: str = ""
+    year: str = ""
+    variant: str = ""      # LibSync's own tag
+    source_id: str = ""    # LibSync's own tag: "youtube:<id>"
+    texts: list[str] = field(default_factory=list)  # comment, web addresses: other programs put the link there
+    duration: float | None = None
+
+
+def read_tags(path: Path) -> FileTags:
+    """Raises an exception when the file is no audio file of its type."""
+    ext = path.suffix.lower()
+    if ext == ".mp3":
+        audio = MP3(path)
+        tags = audio.tags or {}
+
+        def get(key: str) -> str:
+            return str(tags[key].text[0]) if key in tags and tags[key].text else ""
+        texts = [str(f.text[0] if getattr(f, "text", None) else getattr(f, "url", "")) for key, f in tags.items()
+                 if key.startswith(("COMM", "WXXX", "WOAS", "WOAF", "TXXX:")) and key != "TXXX:SOURCE_ID"]
+        out = FileTags(get("TIT2"), get("TPE1"), get("TALB"), get("TCON"), get("TDRC"), get("TXXX:VARIANT"),
+                       get("TXXX:SOURCE_ID"), texts)
+    elif ext == ".m4a":
+        audio = MP4(path)
+        tags = audio.tags or {}
+
+        def get(key: str) -> str:
+            value = (tags.get(key) or [""])[0]
+            return value.decode("utf-8", "replace") if isinstance(value, bytes) else str(value)
+        own = "----:com.musicorganizer:"
+        out = FileTags(get("\xa9nam"), get("\xa9ART"), get("\xa9alb"), get("\xa9gen"), get("\xa9day"),
+                       get(f"{own}VARIANT"), get(f"{own}SOURCE_ID"), [get("\xa9cmt"), get("purl")])
+    elif ext == ".opus":
+        audio = OggOpus(path)
+
+        def get(key: str) -> str:
+            return (audio.get(key) or [""])[0]
+        out = FileTags(get("title"), get("artist"), get("album"), get("genre"), get("date"), get("variant"),
+                       get("source_id"), [get("comment"), get("purl"), get("description")])
+    else:
+        raise ValueError(f"Unsupported audio type: {ext}")
+    out.year = out.year[:4]
+    out.duration = audio.info.length or None
+    return out
+
+
+def read_cover(path: Path) -> bytes | None:
+    """The picture inside an audio file."""
+    import base64  # noqa: PLC0415
+
+    from mutagen.flac import Picture  # noqa: PLC0415
+    ext = path.suffix.lower()
+    if ext == ".mp3":
+        tags = MP3(path).tags
+        pictures = tags.getall("APIC") if tags else []
+        return pictures[0].data if pictures else None
+    if ext == ".m4a":
+        covers = (MP4(path).tags or {}).get("covr")
+        return bytes(covers[0]) if covers else None
+    blocks = OggOpus(path).get("metadata_block_picture")
+    return Picture(base64.b64decode(blocks[0])).data if blocks else None
 
 
 @dataclass

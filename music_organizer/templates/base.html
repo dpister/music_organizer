@@ -13,13 +13,11 @@
     document.documentElement.classList.toggle('jobs-off', jobsHidden());
   </script>
   <script>
-    // One confirmation window for everything that deletes or resets. On the form, or on one of its buttons:
+    // One confirmation window for everything that deletes, removes or resets:
     //   data-confirm="Title?" data-confirm-text="…" data-confirm-note="…" data-confirm-ok="Delete playlist"
-    document.addEventListener("submit", e => {
-      const form = e.target, by = e.submitter;
-      const asks = by && by.hasAttribute("data-confirm") ? by : form.hasAttribute("data-confirm") ? form : null;
-      if (!asks || form.dataset.confirmed) { delete form.dataset.confirmed; return; }
-      e.preventDefault();
+    // on a form or one of its buttons, on a type="button" (htmx or onclick), or on a tick box (asked when it is
+    // unticked). Both listeners run before htmx and before any other script of the page (capture).
+    function confirmFirst(asks, go) {
       const dialog = document.getElementById("confirm-dialog");
       for (const [part, text] of [["title", asks.dataset.confirm], ["text", asks.dataset.confirmText],
                                   ["note", asks.dataset.confirmNote], ["ok", asks.dataset.confirmOk || "Delete"]]) {
@@ -27,10 +25,27 @@
         el.textContent = text || ""; el.hidden = !text;
       }
       dialog.querySelector("[data-part=ok]").onclick = () => {
-        dialog.close(); form.dataset.confirmed = "1"; form.requestSubmit(by || undefined);
+        dialog.close(); go();
       };
       dialog.showModal();
-    });
+    }
+    document.addEventListener("submit", e => {
+      const form = e.target, by = e.submitter;
+      const asks = by && by.hasAttribute("data-confirm") ? by : form.hasAttribute("data-confirm") ? form : null;
+      if (!asks || form.dataset.confirmed) { delete form.dataset.confirmed; return; }
+      e.preventDefault(); e.stopImmediatePropagation();
+      confirmFirst(asks, () => {
+        form.dataset.confirmed = "1";
+        if (by) by.click(); else form.requestSubmit();  // a click: htmx then sends the button's name and value too
+      });
+    }, true);
+    document.addEventListener("click", e => {
+      const el = e.target.closest("button[type=button][data-confirm], input[type=checkbox][data-confirm]");
+      if (!el || (el.type === "checkbox" && el.checked)) return;  // (checked is the new state already)
+      if (el.dataset.confirmed) { delete el.dataset.confirmed; return; }
+      e.preventDefault(); e.stopImmediatePropagation();  // (the box stays ticked)
+      confirmFirst(el, () => { el.dataset.confirmed = "1"; el.click(); });
+    }, true);
     // One window for "type or paste something" (never the browser's prompt()): askText({title, text,
     // placeholder, ok}) answers the text, or null for Cancel. On an htmx button: data-ask="Title" (+ data-ask-text,
     // -placeholder, -ok); the answer goes with the request as its HX-Prompt header.
@@ -126,7 +141,7 @@
     <nav>
       {% for href, label in [("/", "Library"), ("/playlists", "Playlists"), ("/names", "Names"), ("/import", "Import"),
                              ("/services", "Services"), ("/settings", "Settings")] %}
-      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}</a>
+      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}{% if href == "/import" %}{% include "_untracked_badge.html" %}{% endif %}</a>
       {% endfor %}
     </nav>
     {# Restart / Quit: icons, the name shows on hover. They ask first only while a job runs (the jobs panel says

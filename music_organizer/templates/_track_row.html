@@ -2,7 +2,7 @@
 <tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}"
     {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done #}
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"
-             data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"></td>
+             data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
   {% macro mark(field) %}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}{% endmacro %}
   {# the value of Info, Category, Variant as the cells and the More info column show it #}
@@ -39,7 +39,9 @@
       <div class="menu-list">
         {% for p in playlists %}
         <label class="menu-check"><input type="checkbox" name="member" value="true" {% if p.name in r.playlists %}checked{% endif %}
-          hx-post="/tracks/{{ t.id }}/playlist/{{ p.id }}" hx-trigger="change" hx-swap="none"> {{ p.name }}</label>
+          hx-post="/tracks/{{ t.id }}/playlist/{{ p.id }}" hx-trigger="change" hx-swap="none"
+          {{ confirm("Remove from playlist?", "“" ~ t.title ~ "” is taken out of “" ~ p.name ~ "”.",
+          "The song stays in your library." ~ (" It is listed on the Import page while it is in the YouTube playlist." if p.origin_url else ""), "Remove") }}> {{ p.name }}</label>
         {% endfor %}
       </div>
     </details>

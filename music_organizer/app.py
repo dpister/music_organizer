@@ -5,7 +5,10 @@ import html
 import json
 import logging
 import os
+import re
+import shutil
 import sys
+import time
 from contextlib import asynccontextmanager
 from dataclasses import asdict, fields
 from datetime import datetime
@@ -27,20 +30,21 @@ from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
-from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, ChangeLog, Job, Playlist, PlaylistEntry, Source, Track
+from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, ChangeLog, Job, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
-from music_organizer.importers.youtube_playlist import import_playlist, snapshot_source
+from music_organizer.importers.files import AlreadyThere, import_file
+from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
 from music_organizer.metadata.covers import normalize_cover, save_cover
 from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
-from music_organizer.metadata.tagger import render_relative_path
+from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import jobs, library_dir, search, tools, videos
+from music_organizer.services import jobs, library_dir, search, tools, untracked, videos
 from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
 from music_organizer.services.library import (
-    PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, file_exists,
+    PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
     names_source, playlist_names_for, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
@@ -54,6 +58,7 @@ from music_organizer.services.naming import (
     NAME_FIELDS, apply_playlist_category, last_log_id, log_net_changes, redetect_track, reset_field, restore,
     start_from_video, tidy_series_aliases,
 )
+from music_organizer.sources import youtube_account
 from music_organizer.sources.download import DownloadError, download_track, usable_preview
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
@@ -88,6 +93,7 @@ async def lifespan(_app: FastAPI):
         todo = artist_cleanup_needed(s)
     if todo:
         jobs.submit_tracks("cleanup", f"Clean up artist names of {len(todo)} songs", job_artist_cleanup, todo)
+    auto_check()
     yield
     http.save_usage()  # API call counts survive restarts
 
@@ -144,6 +150,7 @@ ACTIONS = {
     "source_forget": ("undo-2", "Forget"),
     "sources_forget": ("undo-2", "Forget wrong sources"),
     "reset_song": ("rotate-ccw", "Reset Song"),
+    "song_delete": ("trash-2", "Delete Song"),
     "job_stop": ("square-filled", "Stop"),
     "job_dismiss": ("x", "Dismiss"),
     "jobs_clear": ("x", "Clear finished jobs"),
@@ -161,8 +168,32 @@ ACTIONS = {
     "db_use_other": ("rotate-ccw", "Use the other one"),
     "db_keep_this": ("check", "Keep this one"),
     "library_new": ("plus", "Create a new, empty library"),
+    "import_one": ("plus", "Import"),
+    "import_back": ("undo-2", "Add back"),
+    "import_selected": ("plus", "Import selected"),
+    "check_untracked": ("refresh-cw", "Check now"),
+    "files_choose": ("upload", "Choose files"),
+    "folder_choose": ("folder-open", "Choose a folder"),
+    "youtube_sign_in": ("external-link", "Sign in with Google"),
+    "youtube_sign_out": ("x", "Sign out"),
+    "youtube_test": ("refresh-cw", "Test again"),
     "tool_update": ("refresh-cw", "Download the latest version"),
 }
+# What the confirmation window (templates/base.html) says before an action deletes something:
+# title, text, note, the name of its button. C.<key> renders the attributes: <button … {{ C.cover_none }}>; a text of
+# its own: {{ confirm("Title?", "Text", "Note", "OK") }}.
+CONFIRMS = {
+    "cover_none": ("Remove the cover?", "The song gets no cover at all, and a database search never adds one.",
+                   "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover"),
+    "cover_own": ("Replace your own cover?", "The cover you uploaded is deleted.", "", "Replace cover"),
+}
+
+
+def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete") -> Markup:
+    """The attributes that make a form or button ask first (the confirmation window in templates/base.html)."""
+    return Markup('data-confirm="{}" data-confirm-text="{}" data-confirm-note="{}" data-confirm-ok="{}"').format(title, text, note, ok)
+
+
 ICONS = HERE / "static" / "icons.svg"
 ICONS_VERSION = int(ICONS.stat().st_mtime)  # browsers never use a stale cached copy
 
@@ -180,7 +211,8 @@ OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer trac
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure\" until you use it.")
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
-                             L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
+                             L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon,
+                             C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
@@ -188,6 +220,28 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
 
 def cfg() -> Config:
     return load_config()
+
+
+def untracked_count() -> int:
+    """The number at "Import" in the navigation bar: found by a check, not imported yet."""
+    if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
+        return 0
+    with Session(get_engine()) as s:
+        return untracked.count(s, cfg())
+
+
+def ago(when: datetime) -> str:
+    """'just now', '12 minutes ago', '3 days ago' (the database keeps UTC)."""
+    minutes = int((utcnow() - when.replace(tzinfo=utcnow().tzinfo)).total_seconds() // 60)
+    for size, unit in ((1440, "day"), (60, "hour"), (1, "minute")):
+        if minutes >= size:
+            n = minutes // size
+            return f"{n} {unit}{'' if n == 1 else 's'} ago"
+    return "just now"
+
+
+templates.env.globals.update(untracked_count=untracked_count)
+templates.env.filters["ago"] = ago
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -243,6 +297,12 @@ def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
         msg += f" Newly unavailable since last import: {', '.join(r.newly_dead[:10])}"
     if r.notes:
         msg += " Note: " + "; ".join(sorted(r.notes))
+    return msg + after_import(r)
+
+
+def after_import(r: ImportReport) -> str:
+    """What follows every import: the new songs are looked up, the playlist files written. Returns a sentence."""
+    msg = ""
     if r.dead_track_ids:  # gone before LibSync saw them: what they were (Wayback Machine), then the databases
         jobs.submit_tracks("videos", f"Check {len(r.dead_track_ids)} videos that are gone", job_check_videos,
                            r.dead_track_ids)
@@ -250,8 +310,124 @@ def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
     if new_alive and cfg().music_db_lookup:
         jobs.submit_tracks("check", f"Check {len(new_alive)} new songs against databases", job_check_db, new_alive)
         msg += " Checking the new songs against music databases next."
+    if r.new_video_ids:
+        jobs.submit_tracks("check", f"Look up {len(r.new_video_ids)} songs with their new video", job_after_pick,
+                           r.new_video_ids)
     request_export()
     return msg
+
+
+def auto_check() -> None:
+    """At app start and when the Import page opens: the library folder, and the playlists not read for 6 hours.
+    Quiet: not in the jobs panel; the number in the navigation bar and the list show what it found."""
+    with _session() as s:
+        waiting = s.exec(select(Job.id).where(Job.kind == "untracked", Job.status.in_(("queued", "running")))).first()
+    if not waiting:
+        jobs.submit("untracked", "Check files and YouTube playlists", job_check_untracked, True, quiet=True)
+
+
+def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
+    """"Check now": the library folder, then the YouTube playlists, against the database. Imports nothing.
+    only_due: only the playlists that weren't read lately (auto_check)."""
+    c = cfg()
+    with _session() as s:
+        files, fixed = untracked.check_files(s, c, ctx.progress)
+        r = untracked.check_playlists(s, c, ctx.progress, only_due)
+        waiting = untracked.count(s, c)
+    if fixed:
+        request_export()
+    msg = f"{waiting} untracked songs to import." if waiting else "Everything is in the library."
+    if files:
+        msg += f" {files} files in the library folder belong to no song."
+    if fixed:
+        msg += f" The video link in {fixed} files was corrected."
+    if r.newly_dead:
+        msg += f" Newly unavailable: {', '.join(r.newly_dead[:10])}."
+    if r.unread:
+        msg += " Couldn't read: " + " | ".join(r.unread[:5])
+    return msg
+
+
+def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[int]) -> str:
+    """Import [(name, its own playlists, do)] one by one; do(session, config, report, default category) makes the
+    song. Each goes into its own playlists and the chosen ones; so does a song the library already has."""
+    c, report, there, twins, failed, done = cfg(), ImportReport(), [], [], [], 0
+    for i, (name, own_playlists, do) in enumerate(things, start=1):
+        ctx.progress(i - 1, len(things), name)
+        with _session() as s:
+            into = [p for pid in dict.fromkeys([*own_playlists, *playlist_ids]) if (p := s.get(Playlist, pid))]
+            try:
+                try:
+                    track = do(s, c, report, next((p.default_category for p in into if p.default_category), ""))
+                    done += 1
+                    twin = untracked.same_names(s, track) if track.id in report.new_track_ids else None
+                    if twin is not None:
+                        twins.append(f"{twin.artist} - {twin.title}".strip(" -"))
+                except AlreadyThere as e:
+                    track = e.track
+                    there.append(str(e))
+                for p in into:
+                    add_to_playlist(s, p.id, track.id)
+                s.commit()
+            except Exception as e:  # noqa: BLE001 - the others go on
+                s.rollback()
+                logging.getLogger("libsync").warning("Import of %s failed", name, exc_info=True)
+                failed.append(f"{name}: {str(e)[:120]}")
+    ctx.progress(len(things), len(things), "")
+    with _session() as s:  # (a song whose import failed half-way was rolled back)
+        known = set(s.exec(select(Track.id)))
+    report.new_track_ids = [t for t in report.new_track_ids if t in known]
+    msg = f"Imported {done} of {len(things)}."
+    if there:
+        msg += f" {len(there)} already in the library with a file (not imported again): {', '.join(there[:8])}."
+    if twins:
+        msg += f" {len(twins)} may be in the library twice now (the same names): {', '.join(twins[:8])}."
+    if failed:
+        msg += " Failed: " + " | ".join(failed[:8])
+    return msg + after_import(report)
+
+
+def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids: list[int]) -> str:
+    """"Import" on untracked songs: videos of your playlists and files in the library folder."""
+    things = []
+    with _session() as s:
+        removed = {i.row.id: i.song.id for i in untracked.listed(s, cfg(), names=False) if i.what == "removed"}
+        for row in s.exec(select(Untracked).where(Untracked.id.in_(row_ids)).order_by(Untracked.id)):
+            if row.id in removed:  # only back into its playlists
+                def do(s, c, report, category, track_id=removed[row.id]):
+                    return s.get(Track, track_id)
+            elif row.kind == "video":
+                def do(s, c, report, category, entry=dict(row.entry)):
+                    return import_entry(s, c, entry, report, category)
+            else:
+                def do(s, c, report, category, rel=row.key):
+                    if not (c.library_path / rel).exists():
+                        raise FileNotFoundError("the file is gone")
+                    return import_file(s, c, c.library_path / rel, report, category, rel=rel)
+            things.append((row.title or row.key, list(row.playlist_ids), do))
+    msg = _import_all(ctx, things, playlist_ids)
+    with _session() as s:  # an imported file leaves the list (it has its new name and place)
+        c = cfg()
+        waiting = {item.row.id for item in untracked.listed(s, c, names=False)}
+        for row in s.exec(select(Untracked).where(Untracked.id.in_(row_ids), Untracked.kind == "file")):
+            if row.id not in waiting or not (c.library_path / row.key).exists():
+                s.delete(row)
+        s.commit()
+    return msg
+
+
+def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) -> str:
+    """"Import" on files you picked: their copies (upload_file) are moved into the library."""
+    folder = _batch_dir(batch)
+    try:
+        things = []
+        for path in sorted(p for p in folder.glob("*/*") if p.is_file()):
+            def do(s, c, report, category, path=path):
+                return import_file(s, c, path, report, category)
+            things.append((path.name, [], do))
+        return _import_all(ctx, things, playlist_ids)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
 
 
 def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musicdb.DbCandidate | None = None,
@@ -765,6 +941,21 @@ def job_reset(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             "Search the databases to find their names again.")
 
 
+def job_delete(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """"Delete Song" for songs other jobs still work on: it waits for its turn behind them."""
+    for i, tid in enumerate(track_ids, start=1):
+        with _session() as s, jobs.track_scope("delete", tid, ctx):
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            ctx.progress(i - 1, len(track_ids), track.title)
+            delete_song(s, track)
+            s.commit()
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    return f"Deleted {len(track_ids)} song{'' if len(track_ids) == 1 else 's'} from the library."
+
+
 def submit_own_entry(track: Track, link: str) -> str:
     """Queue the check of an entry you gave by its link. Returns an error message, '' if queued."""
     entry_id, country = musicdb.entry_from_link(link)
@@ -1080,6 +1271,16 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         return RedirectResponse(back_url, status_code=303)
     if action == "reset-song":
         jobs.submit_tracks("redetect", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
+        return RedirectResponse(back_url, status_code=303)
+    if action == "delete-song":  # at once, but a song a job still works on when that is done
+        busy = [t.id for t in tracks if jobs.pending_for(t.id)]
+        for t in tracks:
+            if t.id not in busy:
+                delete_song(session, t)
+        session.commit()
+        if busy:
+            jobs.submit_tracks("delete", f"Delete {len(busy)} song{'' if len(busy) == 1 else 's'}", job_delete, busy)
+        request_export()
         return RedirectResponse(back_url, status_code=303)
     if action == "fill-data":
         jobs.submit_tracks("check", f"Fill in the data of {len(tracks)} songs", job_fill_data,
@@ -1612,16 +1813,109 @@ def playlist_download(playlist_id: int, session: SessionDep, back: Annotated[str
 
 # ---------------- import / export / jobs ----------------
 
+def _pending(session: Session, *kinds: str) -> bool:
+    return session.exec(select(Job.id).where(Job.kind.in_(kinds), Job.status.in_(("queued", "running")))
+                        ).first() is not None
+
+
+def untracked_view(session: Session) -> dict:
+    """What templates/_untracked.html shows."""
+    # before the list: a job that ends in between is asked about once more
+    importing, checking = _pending(session, "import"), _pending(session, "untracked")
+    last = session.exec(select(Job.finished_at).where(Job.kind == "untracked", Job.status == "done")
+                        .order_by(Job.id.desc())).first()
+    playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
+    read = [p.checked_at for p in playlists if p.origin_url]
+    items = untracked.listed(session, cfg())
+    return {"videos": [i for i in items if i.row.kind == "video"], "files": [i for i in items if i.row.kind == "file"],
+            "importing": importing, "checking": checking, "files_checked": last, "playlists": playlists,
+            "from_youtube": bool(read), "videos_checked": min(read) if read and all(read) else None}
+
+
 @app.get("/import", response_class=HTMLResponse)
-def import_page(request: Request):
-    return render(request, "import.html")
+def import_page(request: Request, session: SessionDep):
+    auto_check()
+    return render(request, "import.html", AUDIO_EXTENSIONS=AUDIO_EXTENSIONS, **untracked_view(session))
+
+
+@app.get("/import/untracked", response_class=HTMLResponse)
+def import_untracked_list(request: Request, session: SessionDep):
+    """Asked every two seconds while a check or an import runs: the new list once it is done."""
+    if _pending(session, "import", "untracked"):
+        return Response(status_code=204)
+    return render(request, "_untracked.html", **untracked_view(session))
+
+
+@app.post("/import/check", response_class=HTMLResponse)
+def import_check(request: Request, session: SessionDep):
+    if not session.exec(select(Job.id).where(Job.kind == "untracked", Job.status.in_(("queued", "running")),
+                                             Job.dismissed == False)).first():  # noqa: E712 - an automatic one reads less
+        jobs.submit("untracked", "Check files and YouTube playlists", job_check_untracked)
+    return render(request, "_untracked.html", **untracked_view(session))
+
+
+def _chosen_playlists(session: Session, playlist_ids: list[int], new_playlist: str) -> list[int]:
+    """The ticked playlists and the one typed in (made if there is none with that name)."""
+    ids = list(playlist_ids)
+    if new_playlist.strip():
+        ids.append(untracked.playlist_named(session, new_playlist).id)
+        session.commit()
+    return ids
+
+
+@app.post("/import/untracked", response_class=HTMLResponse)
+def import_untracked(request: Request, session: SessionDep, ids: Annotated[list[int], Form()] = [],
+                     only: Annotated[int | None, Form()] = None, playlist_ids: Annotated[list[int], Form()] = [],
+                     new_playlist: Annotated[str, Form()] = ""):
+    """Import one untracked song (its button: `only`) or the ticked ones."""
+    chosen = [only] if only else ids
+    if chosen:
+        jobs.submit("import", f"Import {len(chosen)} untracked song{'' if len(chosen) == 1 else 's'}",
+                    job_import_untracked, chosen, _chosen_playlists(session, playlist_ids, new_playlist))
+    return render(request, "_untracked.html", **untracked_view(session))
+
+
+def _batch_dir(batch: str) -> Path:
+    if not re.fullmatch(r"[0-9a-f]{16}", batch):
+        raise HTTPException(400, "Not an import")
+    return local_dir() / "staging" / "import" / batch
+
+
+@app.post("/import/upload")
+async def upload_file(request: Request, batch: str, n: int, name: str):
+    """One file you picked (the request's body), kept on this computer until the import runs. The page sends them
+    one by one, so a folder of any size works."""
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
+    if not name.lower().endswith(AUDIO_EXTENSIONS):
+        raise HTTPException(400, "Not an mp3, m4a or opus file")
+    folder = _batch_dir(batch)
+    if not folder.exists():  # leftovers of an import that was never finished
+        for old in folder.parent.glob("*"):
+            if time.time() - old.stat().st_mtime > 86400:
+                shutil.rmtree(old, ignore_errors=True)
+    target = folder / f"{n:06d}" / name
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with target.open("wb") as out:
+        async for chunk in request.stream():
+            out.write(chunk)
+    return JSONResponse({"ok": True})
+
+
+@app.post("/import/files")
+def import_files(session: SessionDep, batch: Annotated[str, Form()], playlist_ids: Annotated[list[int], Form()] = [],
+                 new_playlist: Annotated[str, Form()] = ""):
+    """The picked files are all here: import them."""
+    count = sum(1 for p in _batch_dir(batch).glob("*/*") if p.is_file())
+    if count:
+        jobs.submit("import", f"Import {count} file{'' if count == 1 else 's'}", job_import_files, batch,
+                    _chosen_playlists(session, playlist_ids, new_playlist))
+    return RedirectResponse("/import", status_code=303)
 
 
 @app.post("/import")
-def start_import(url: Annotated[str, Form()], name: Annotated[str, Form()] = "", back: Annotated[str, Form()] = ""):
+def start_import(url: Annotated[str, Form()], name: Annotated[str, Form()] = ""):
     jobs.submit("import", f"Import {name or url}", job_import, url.strip(), name.strip())
-    # "Re-sync from YouTube" buttons come back to their page (only local paths)
-    return RedirectResponse(back if back.startswith("/playlists") else "/import", status_code=303)
+    return RedirectResponse("/import", status_code=303)
 
 
 @app.post("/export")
@@ -2057,13 +2351,69 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 
 # ---------------- settings ----------------
 
+# ---------------- your YouTube account (Settings → This computer) ----------------
+
+def _imported_playlists(session: Session) -> list[tuple[str, str]]:
+    return [(p.name, p.origin_url) for p in session.exec(select(Playlist).where(Playlist.origin_url != ""))]
+
+
+@app.get("/app/youtube/connect")
+def youtube_connect():
+    """Opens in your browser (Google refuses its sign-in page inside an app window) and leads to Google."""
+    try:
+        return RedirectResponse(youtube_account.auth_url(cfg()), status_code=303)
+    except youtube_account.AccountError as e:
+        return _browser_note("Not yet", str(e))
+
+
+@app.get("/app/youtube/callback", response_class=HTMLResponse)
+def youtube_callback(code: str = "", state: str = "", error: str = ""):
+    """Google sends your browser back here."""
+    try:
+        who = youtube_account.finish(cfg(), code, state, error)
+        with _session() as s:
+            who = youtube_account.refresh_account(cfg(), _imported_playlists(s))
+    except youtube_account.AccountError as e:
+        return _browser_note("The sign-in didn't work", str(e))
+    if who["problem"]:
+        return _browser_note("Signed in, but something is missing", who["problem"])
+    return _browser_note("Signed in", f"LibSync can now change the playlists of {who['channel']}.")
+
+
+def _browser_note(title: str, text: str) -> HTMLResponse:
+    return HTMLResponse(templates.get_template("youtube_note.html").render(title=title, text=text))
+
+
+@app.get("/app/youtube/status", response_class=HTMLResponse)
+def youtube_status(request: Request):
+    return render(request, "_youtube_account.html", account=youtube_account.account(cfg()))
+
+
+@app.post("/app/youtube/test", response_class=HTMLResponse)
+def youtube_test(request: Request):
+    """"Test again": ask YouTube who is signed in and which imported playlists are theirs."""
+    try:
+        with _session() as s:
+            youtube_account.refresh_account(cfg(), _imported_playlists(s))
+    except youtube_account.AccountError:
+        pass  # signed out meanwhile: the status says so
+    return youtube_status(request)
+
+
+@app.post("/app/youtube/disconnect")
+def youtube_disconnect():
+    youtube_account.disconnect(cfg())
+    return RedirectResponse("/settings?tab=computer", status_code=303)
+
+
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = "",
                   ask_new: str = ""):
     """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
-                  tool_job=tool_job_running(), problem=problem,
+                  tool_job=tool_job_running(), problem=problem, account=youtube_account.account(c),
+                  ENABLE_API=youtube_account.ENABLE_API,
                   data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
                   shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
                   new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)

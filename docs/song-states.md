@@ -23,6 +23,10 @@ The song page also says what the found entry and each wrong entry is, in words (
 database once, when the page opens (`/tracks/{id}/entry-preview`, one counted call per entry); nothing is shown if
 the database can't be asked. Entries of the anime song databases have no preview.
 
+These ask first (a confirmation window, texts: `CONFIRMS` in `app.py` and the templates): Delete Song, Reset Song,
+taking a song out of a playlist, No cover, and Automatic Cover / Use YouTube thumbnail if you uploaded the cover.
+Database actions, 🗑 of a field, Wrong song and Forget don't: they can be taken back.
+
 ## The parts and their states
 
 ### Video
@@ -34,7 +38,7 @@ the database can't be asked. Entries of the anime song databases have no preview
 | Blocked here | `blocked` | Not available in this country (also: blocked on copyright grounds here). |
 | Members only | `members` | Only for the channel's members or YouTube Premium. |
 | 18+ | `age` | Age-restricted: the video is there, but YouTube only plays it to a signed-in, age-verified account. Orange: it can't be downloaded yet; green: the YouTube cookies and Deno are set (Settings), so it downloads. Not dead: not in the Video gone tab. |
-| No video | | No upload is linked. |
+| No video | | No upload is linked (a song imported from a file without a link: [sync.md](sync.md)). |
 | Checking… | | A video check or a search for another upload of the song is running. |
 
 Video gone, Blocked here and Members only are "dead" (`Source.alive` false): the song is in the **Video gone** tab
@@ -288,6 +292,12 @@ As if the song had just been imported and never searched:
 
 The downloaded file, the playlists and the History stay. The file is renamed and retagged.
 
+### 🗑 Delete Song (Actions box)
+The song leaves the database (`library.delete_song`): its names, hints, history, uploads, wrong marks and cover, and its
+place in the playlists. A song a job still works on is deleted when that job is done. **The file stays** in the library
+folder: it is listed as an untracked file, and the video as untracked while it is in a YouTube playlist
+([sync.md](sync.md)). There is no Undo; importing it again makes a new song.
+
 ### Editing a name (💡 / 🔒 / 🗑)
 - Title, artist, series or variant changed: the Database state becomes Check DB (the entry stays attached until
   the next search).
@@ -361,7 +371,7 @@ is not frozen. A hint is searched with and may be corrected by a match; a locked
   ([what always holds](#what-always-holds)).
 
 ## What happens at app start
-No song is searched, and no name, entry, cover or state of a checked song changes. The app only:
+No song is searched, and no name, entry or cover of a checked song changes. The app only:
 - marks jobs that were interrupted by the last shutdown as failed;
 - tidies the alternative names (the Names page): clean series names, artist names that are a credit of
   several artists are forgotten, and two groups for one name are joined under the name your songs use
@@ -371,6 +381,8 @@ No song is searched, and no name, entry, cover or state of a checked song change
 - judges the Data of songs that have a search result but were never judged (libraries from before the Data state);
 - queues a format cleanup for songs whose artist or title isn't in the clean format yet (comma list, "feat." moved
   to the artists). It changes the spelling only; it never makes a song "Check DB".
+- compares the library folder and your YouTube playlists with the library ([sync.md](sync.md)): a known video can
+  become "Video gone" (or be back), and a wrong video link in a song's file is corrected. Nothing is imported.
 
 ## When a green part can turn orange
 Only through something you do, or through something going offline:

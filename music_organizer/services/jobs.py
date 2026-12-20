@@ -51,10 +51,11 @@ class JobContext:
         check_stop()
 
 
-def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any) -> int:
+def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: bool = False) -> int:
+    """quiet: not in the jobs panel (a check that LibSync starts on its own)."""
     global _unfinished, _worker
     with Session(get_engine()) as s:
-        job = Job(kind=kind, label=label)
+        job = Job(kind=kind, label=label, dismissed=quiet)
         s.add(job)
         s.commit()
         job_id = job.id

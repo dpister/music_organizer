@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select
 
 from music_organizer.config import Config, get_data_dir
-from music_organizer.db.models import AudioFile, Playlist, PlaylistEntry, Source, Track
+from music_organizer.db.models import AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.metadata.tagger import (
     PLAYLIST_SEP, TagData, move_file, render_relative_path, unique_relative_path, write_tags,
 )
@@ -85,6 +85,7 @@ def sync_track_file(session: Session, track: Track, cfg: Config) -> AudioFile | 
     ext = PurePosixPath(f.path).suffix
     taken = {p.lower() for p in session.exec(select(AudioFile.path).where(AudioFile.track_id != track.id))}
     new_rel = unique_relative_path(render_relative_path(track, cfg, ext), taken, track.id).as_posix()
+    new_rel = _not_over_another_file(lib, f.path, new_rel, track.id)
     move_file(lib, f.path, new_rel)
     f.path = new_rel
     data = tag_data_for(session, track)
@@ -93,6 +94,16 @@ def sync_track_file(session: Session, track: Track, cfg: Config) -> AudioFile | 
     f.size = (lib / new_rel).stat().st_size
     session.add(f)
     return f
+
+
+def _not_over_another_file(lib: Path, old_rel: str, new_rel: str, track_id: int) -> str:
+    """A file LibSync doesn't know (yet) may already have that name: it is never overwritten."""
+    target, n = lib / new_rel, 1
+    while target.exists() and not target.samefile(lib / old_rel):
+        stem = Path(new_rel).stem.removesuffix(f" [{track_id}]")
+        target = (lib / new_rel).with_name(f"{stem} [{track_id}{'' if n == 1 else f'-{n}'}]{target.suffix}")
+        n += 1
+    return target.relative_to(lib).as_posix()
 
 
 def file_exists(cfg: Config, f: AudioFile | None) -> bool:
@@ -148,6 +159,18 @@ def remove_from_playlist(session: Session, playlist_id: int, track_id: int) -> N
         session.delete(entry)
 
 
+def delete_song(session: Session, track: Track) -> None:
+    """The song and everything kept about it leave the database, and its cover. Its file stays where it is: like its
+    video in a YouTube playlist, it is an untracked song then (services/untracked.py)."""
+    track.preferred_source_id = None
+    for model in (PlaylistEntry, ChangeLog, AudioFile, Source):  # (a file names its source: files first)
+        for row in session.exec(select(model).where(model.track_id == track.id)):
+            session.delete(row)
+        session.flush()
+    (get_data_dir() / f"covers/{track.id}.jpg").unlink(missing_ok=True)  # the next song may get the same id
+    session.delete(track)
+
+
 def reorder_playlist(session: Session, playlist_id: int, track_ids: list[int]) -> None:
     """The playlist's songs in the given order. Songs not named (added meanwhile) keep their order, at the end;
     ids that aren't in the playlist are ignored."""
@@ -162,5 +185,9 @@ def reorder_playlist(session: Session, playlist_id: int, track_ids: list[int]) -
 def delete_playlist(session: Session, playlist: Playlist) -> None:
     for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.playlist_id == playlist.id)):
         session.delete(e)
+    for row in session.exec(select(Untracked).where(Untracked.kind == "video")):  # (the id is used again)
+        if playlist.id in row.playlist_ids:
+            row.playlist_ids = [p for p in row.playlist_ids if p != playlist.id]
+            session.add(row) if row.playlist_ids else session.delete(row)
     session.flush()  # entries must be gone before the playlist (FK); no ORM relationship orders this for us
     session.delete(playlist)

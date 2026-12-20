@@ -14,6 +14,11 @@ How the app *finds* those names is in [matching-rules.md](matching-rules.md).
   ([matching-rules.md](matching-rules.md#who-decides-a-field)).
 - *Reset names to the video* (bulk) does 🗑 on every name field of the selected songs (locks stay).
 
+## A song without a video
+A song imported from a file that names no video starts from the file's tags (`Track.file_tags`,
+`naming.detect_tags`): the title tag (else the file name) is read like a video title; the artist tag counts when the
+title names no artist, the album tag is the series when the title names none. See [sync.md](sync.md).
+
 ## Title
 - The song's own name, without junk: no "Official Video", "Lyrics", "FULL", "TV size", "[ENG/ROM LYRICS + COLOR
   CODED]", track numbers, producer credits ("(Produced by HYDE)"), version notes ("-TV version-") or uploader

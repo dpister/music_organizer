@@ -21,11 +21,6 @@
     <span class="saved"></span>
     <span class="spacer"></span>
     <form method="post" action="/playlists/{{ pl.id }}/download"><button class="primary">{{ icon('download') }} Download missing</button></form>
-    {% if pl.origin_url %}
-    <form method="post" action="/import"><input type="hidden" name="url" value="{{ pl.origin_url }}">
-      <input type="hidden" name="name" value="{{ pl.name }}"><input type="hidden" name="back" value="/playlists/{{ pl.id }}">
-      <button title="Fetch new songs from the YouTube playlist and detect deleted videos">{{ icon('refresh-cw') }} Re-sync from YouTube</button></form>
-    {% endif %}
     <form method="post" action="/playlists/{{ pl.id }}/delete">
       <button class="danger" data-confirm="Delete playlist?" data-confirm-text="Are you sure you want to delete “{{ pl.name }}”?"
               data-confirm-note="The songs stay in your library; only the playlist is removed." data-confirm-ok="Delete playlist">Delete playlist</button></form>
@@ -46,7 +41,9 @@
     <td><span class="tagpill{% if t.variant == 'original' %} plain{% endif %}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span></td>
     <td class="pipeline">{% include "_state_flags.html" %}</td>
     <td class="rowbtns">
-      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist">{{ icon('x') }}</button></form>
+      <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist"
+        {{ confirm("Remove from playlist?", "“" ~ t.title ~ "” is taken out of “" ~ pl.name ~ "”.",
+          "The song stays in your library." ~ (" It is listed on the Import page while it is in the YouTube playlist." if pl.origin_url else ""), "Remove") }}>{{ icon('x') }}</button></form>
     </td>
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}

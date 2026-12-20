@@ -378,7 +378,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     fits the video) and the audio fingerprint of the file doesn't point elsewhere; else it is a doubt. It is never
     discarded."""
     src = names_source(session, track)  # "the video" of the rules: the song's own, also after a replacement
-    yt_duration = src.duration if src else None
+    # (a song imported from a file: the file's own length)
+    yt_duration = src.duration if src and src.duration else (track.file_tags or {}).get("duration")
     title_names, artist_names, queries = _search_queries(session, track)
     rejected = set(track.db_rejected or [])
     result: musicdb.MatchResult | None = None

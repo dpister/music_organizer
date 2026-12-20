@@ -1,9 +1,108 @@
 {% extends "base.html" %}
+{% block main_class %} class="wide"{% endblock %}
 {% block content %}
-<div class="pagehead"><h2>Import a YouTube playlist</h2></div>
-<form method="post" action="/import" class="stack narrow">
-  <label>Playlist URL <input name="url" required placeholder="https://www.youtube.com/playlist?list=…"></label>
-  <label>Name <input name="name" placeholder="the playlist's title on YouTube"></label>
-  <button class="primary">Import</button>
-</form>
+<div class="pagehead"><h2>Import</h2></div>
+<div class="boxes importboxes">
+  <form method="post" action="/import" class="box">
+    <h3>YouTube playlist</h3>
+    <label>Playlist URL <input name="url" required placeholder="https://www.youtube.com/playlist?list=…"></label>
+    <label>Name <input name="name" placeholder="the playlist's title on YouTube"></label>
+    <div class="row"><button class="primary">Import</button></div>
+  </form>
+  <form id="fileimport" method="post" action="/import/files" class="box">
+    <h3>Files</h3>
+    <p class="muted small">mp3, m4a or opus. LibSync creates a copy in the library folder.</p>
+    <div class="row">
+      <label class="btnlike">{{ L.files_choose }}<input type="file" id="pickfiles" multiple accept="{{ AUDIO_EXTENSIONS|join(',') }}" hidden></label>
+      <label class="btnlike">{{ L.folder_choose }}<input type="file" id="pickdir" webkitdirectory hidden></label>
+    </div>
+    <span id="picked" class="small muted" role="status">Nothing chosen yet</span>
+    <input type="hidden" name="batch">
+    {% include "_playlist_picks.html" %}
+    <div class="row"><button class="primary" disabled>Import</button></div>
+  </form>
+</div>
+{% include "_untracked.html" %}
+{% include "_menus.html" %}
+<script>
+  // Playlists to add to: chips in one row, or the same tick boxes in a dropdown when they don't fit
+  htmx.onLoad(el => el.querySelectorAll('.plpicks').forEach(box => {
+    const chips = box.querySelector('.chips'), menu = box.querySelector('details'), list = menu.querySelector('.menu-list');
+    const labels = [...chips.children], picked = box.querySelector('.picked');
+    if (!labels.length) { chips.hidden = true; return; }
+    const put = (into, cls) => labels.forEach(l => { l.className = cls; into.append(l); });
+    let width = 0;
+    const fit = () => {
+      if (width === box.clientWidth) return;
+      width = box.clientWidth;
+      chips.hidden = false; menu.hidden = true; menu.open = false;
+      put(chips, 'chip pick');
+      if (chips.scrollWidth <= chips.clientWidth) return;
+      chips.hidden = true; menu.hidden = false;
+      put(list, 'menu-check');
+    };
+    const say = () => {
+      const on = labels.filter(l => l.querySelector('input').checked).map(l => l.textContent.trim());
+      picked.textContent = !on.length ? 'Choose playlists' : on.length < 3 ? on.join(', ') : `${on.length} playlists`;
+    };
+    box.addEventListener('change', say);
+    fit(); say();
+    new ResizeObserver(fit).observe(box);
+  }));
+  // The list is replaced when a check is done: what you ticked or typed in it meanwhile stays.
+  (() => {
+    let kept = null;
+    const list = e => e.target.id === 'untracked';
+    document.body.addEventListener('htmx:beforeSwap', e => {
+      if (!list(e) || e.detail.requestConfig.verb !== 'get' || !e.detail.shouldSwap) return;
+      if (e.target.querySelector('details.menu[open]')) { e.detail.shouldSwap = false; return; }  // you are choosing playlists: next time
+      kept = {ticks: [...e.target.querySelectorAll('[name]:checked')].map(b => b.name + b.value),
+              name: e.target.querySelector('[name=new_playlist]')?.value || ''};
+    });
+    document.body.addEventListener('htmx:afterSettle', () => {
+      if (!kept) return;
+      const now = document.getElementById('untracked'), name = now.querySelector('[name=new_playlist]');
+      now.querySelectorAll('[type=checkbox][name]').forEach(b => { b.checked = !b.disabled && kept.ticks.includes(b.name + b.value); });
+      now.querySelector('.plpicks')?.dispatchEvent(new Event('change'));  // what the dropdown says is chosen
+      if (name) name.value = kept.name;
+      kept = null;
+    });
+  })();
+  // The chosen files are sent one by one to LibSync (on this computer), then the form starts the import.
+  (() => {
+    const form = document.getElementById('fileimport'), note = document.getElementById('picked');
+    const button = form.querySelector('button.primary'), name = form.elements.new_playlist;
+    const types = {{ AUDIO_EXTENSIONS|list|tojson }};
+    let files = [], suggested = '';
+    const songs = n => `${n} song${n === 1 ? '' : 's'}`;
+    const pick = (input, folder) => input.addEventListener('change', () => {
+      const all = [...input.files];
+      input.value = '';
+      if (!all.length) return;
+      files = all.filter(f => types.some(t => f.name.toLowerCase().endsWith(t)))
+        .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, {numeric: true}));
+      const top = folder ? all[0].webkitRelativePath.split('/')[0] : '';
+      const others = all.length - files.length;
+      note.textContent = songs(files.length) + (top ? ` in ${top}` : files.length <= 3 ? ': ' + files.map(f => f.name).join(', ') : '')
+        + (others ? ` (${others} other files left out)` : '');
+      if (name.value === suggested) name.value = suggested = top;  // a folder becomes a playlist, unless you typed a name
+      button.disabled = !files.length;
+    });
+    pick(document.getElementById('pickfiles'), false);
+    pick(document.getElementById('pickdir'), true);
+    form.addEventListener('submit', async e => {
+      if (form.elements.batch.value) return;  // everything is sent: the form goes
+      e.preventDefault();
+      button.disabled = true;
+      const batch = [...crypto.getRandomValues(new Uint8Array(8))].map(b => b.toString(16).padStart(2, '0')).join('');
+      for (const [n, file] of files.entries()) {
+        note.textContent = `Copying ${n + 1} of ${files.length}: ${file.name}`;
+        const r = await fetch('/import/upload?' + new URLSearchParams({batch, n, name: file.name}), {method: 'POST', body: file}).catch(() => null);
+        if (!r || !r.ok) { note.textContent = `${file.name} couldn't be copied. Nothing was imported.`; button.disabled = false; return; }
+      }
+      form.elements.batch.value = batch;
+      form.submit();
+    });
+  })();
+</script>
 {% endblock %}

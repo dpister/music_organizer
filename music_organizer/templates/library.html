@@ -123,7 +123,7 @@
         <button name="action" value="cover-auto" title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
         <button name="action" value="cover-thumbnail" title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
-        <button name="action" value="cover-none" title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
+        <button name="action" value="cover-none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers") }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">File</span>
@@ -134,17 +134,22 @@
         <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
                 data-confirm="Reset the selected songs?" data-confirm-text="Back to the imported video. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten."
                 data-confirm-note="Names and covers go back to what the videos say. The downloaded files stay." data-confirm-ok="Reset songs">{{ L.reset_song }}</button>
+        <button name="action" value="delete-song" class="danger" title="Take the selected songs out of the library (the database). Their files stay in the library folder."
+                {{ confirm("Delete the selected songs?", "They leave the library and its playlists. Their names, hints, history and covers are lost.",
+                           "Their files stay in the library folder. The files, and videos still in your YouTube playlists, are then listed under Untracked songs on the Import page.", "Delete songs") }}>{{ L.song_delete }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
           <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">{{ icon('list-plus') }} Add to playlist {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             {% for p in playlists %}
-            <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"> {{ p.name }}</label>
+            <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"
+              {{ confirm("Remove from playlist?", "The selected songs are taken out of “" ~ p.name ~ "”.", "The songs stay in your library.", "Remove") }}> {{ p.name }}</label>
             {% endfor %}
           </div>
         </details>
         {% endif %}
-        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}">{{ icon('list-minus') }} Remove from this playlist</button>{% endif %}
+        {% if playlist %}<button name="action" value="remove-playlist:{{ playlist }}"
+          {{ confirm("Remove from playlist?", "The selected songs are taken out of this playlist.", "The songs stay in your library.", "Remove") }}>{{ icon('list-minus') }} Remove from this playlist</button>{% endif %}
       </div>
     </fieldset>
     <fieldset class="box" disabled>
@@ -200,6 +205,7 @@
   const sels = () => [...document.querySelectorAll('.sel')];
   function updateBar() {
     const n = sels().filter(c => c.checked).length;
+    bar.querySelector('[value=delete-song]').dataset.confirm = n === 1 ? 'Delete the selected song?' : `Delete ${n} songs?`;
     document.getElementById('selinfo').textContent = n
       ? `${n} song${n === 1 ? '' : 's'} selected`
       : 'Select songs to use these buttons';
@@ -300,6 +306,13 @@
       btn.form.requestSubmit(btn);
     });
   });
+  // Automatic Cover / Use YouTube thumbnail ask first when a selected song has a cover you uploaded
+  for (const btn of bar.querySelectorAll('[value=cover-auto], [value=cover-thumbnail]')) btn.addEventListener('click', () => {
+    const n = sels().filter(c => c.checked && c.hasAttribute('data-owncover')).length;
+    if (n) Object.assign(btn.dataset, {confirm: 'Replace your own covers?', confirmOk: 'Replace covers',
+      confirmText: `${n} of the selected songs ${n === 1 ? 'has a cover' : 'have covers'} you uploaded. ${n === 1 ? 'It is' : 'They are'} deleted.`});
+    else delete btn.dataset.confirm;
+  });
   // "Upload my own Cover": one image for every selected song
   document.getElementById('bulkcover').addEventListener('change', async e => {
     const body = new FormData();
@@ -313,8 +326,8 @@
   const cancelEdits = (except) => document.querySelectorAll('#track-rows td.editing').forEach(td => {
     if (td !== except) td.querySelector('button[title="Cancel"]').click();
   });
-  document.addEventListener('mousedown', e => cancelEdits(e.target.closest('td.editing')));
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') cancelEdits(); });
+  document.addEventListener('mousedown', e => { if (!e.target.closest('dialog')) cancelEdits(e.target.closest('td.editing')); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !document.querySelector('dialog[open]')) cancelEdits(); });
   // "+N more" under a song's playlist names: opens its tick list
   document.addEventListener('click', e => {
     const more = e.target.closest('.plmore');

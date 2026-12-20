@@ -18,3 +18,5 @@
   {% if j.message %}<div class="small jobmsg">{{ j.message }}</div>{% endif %}
 </div>
 {% endfor %}
+{# the number at "Import" in the navigation bar, kept up to date with the panel #}
+{% with oob=true %}{% include "_untracked_badge.html" %}{% endwith %}

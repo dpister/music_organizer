@@ -208,10 +208,35 @@ def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
     return changed
 
 
+def detect_tags(tags: dict, cfg: Config, session: Session | None = None, default_category: str = "") -> Detection:
+    """The names of a song imported from a file without a known video (Track.file_tags). The title is read like a
+    video title (a file name is one); the artist tag counts when the title names no artist, the album and the
+    category (genre) tag when the title names none."""
+    d = detect(tags.get("title") or "", "", cfg, session, default_category)
+    d.source = "file tags" if d.source == "YouTube title" else d.source
+    values = d.values
+    if not values["artist"] and tags.get("artist"):
+        names = split_artists(tags["artist"])
+        if session is not None:
+            names = aliases.canonical_artists(session, names)
+        values["artist"], values["title"] = finalize(join_artists(names), values["title"], values["variant"])
+    genre = next((c for c in cfg.categories if c.lower() == (tags.get("genre") or "").strip().lower()), "")
+    if genre and genre != "Music":
+        values["category"], d.category_source = genre, "detected"
+    album = (tags.get("album") or "").strip()
+    if not values["series"] and album and album.casefold() != (tags.get("title") or "").casefold():
+        values["series"] = album
+    if tags.get("variant"):  # written by LibSync
+        values["variant"] = tags["variant"]
+    return d
+
+
 def video_detection(session: Session, track: Track, cfg: Config) -> Detection | None:
-    """What an import of this song's video would give today (None without a video title)."""
+    """What an import of this song's video would give today (None without a video title and file tags)."""
     src = names_source(session, track)  # the song's own video
     if src is None or not src.title:
+        if track.file_tags:
+            return detect_tags(track.file_tags, cfg, session, playlist_default_category(session, track.id))
         return None
     return detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id),
                   src.description or "")

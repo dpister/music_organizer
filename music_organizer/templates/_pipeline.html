@@ -4,8 +4,8 @@
 {% set t = r.t %}
 {% set detail = detail if detail is defined else false %}
 {% set swap_row = 'hx-swap="none"' if detail else 'hx-target="closest tr" hx-swap="outerHTML"' %}
-  {% macro act(tid, action, label, tip='', swap='outerHTML') -%}
-    <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if tip %}title="{{ tip }}"{% endif %}>{{ label }}</button>
+  {% macro act(tid, action, label, tip='', swap='outerHTML', ask='') -%}
+    <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if tip %}title="{{ tip }}"{% endif %} {{ ask }}>{{ label }}</button>
   {%- endmacro %}
   <div class="steps">
   {# 1. Video #}
@@ -93,13 +93,14 @@
     {% else %}<summary class="step todo" title="No cover">No cover {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if t.cover_path %}<a class="menu-link" href="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" target="_blank" rel="noopener">{{ icon('external-link') }} View cover</a>{% endif %}
-      {{ act(t.id, 'cover-auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.') }}
-      {{ act(t.id, 'cover-thumbnail', L.cover_thumbnail, 'The video\'s thumbnail, as your choice: a database match doesn\'t replace it') }}
+      {% set own_cover = C.cover_own if t.cover_path and t.cover_source == 'manual' else '' %}
+      {{ act(t.id, 'cover-auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.', ask=own_cover) }}
+      {{ act(t.id, 'cover-thumbnail', L.cover_thumbnail, 'The video\'s thumbnail, as your choice: a database match doesn\'t replace it', ask=own_cover) }}
       <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
         {% if not detail %}<input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">{% endif %}{# no "back": return to the details page #}
         <label class="menu-link" title="Your cover is never replaced by a database search">{{ L.cover_upload }}<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>
       </form>
-      {{ act(t.id, 'cover-none', L.cover_none, 'No cover at all; a database search never adds one') }}
+      {{ act(t.id, 'cover-none', L.cover_none, 'No cover at all; a database search never adds one', ask=C.cover_none if t.cover_path else '') }}
     </div>
   </details>
   {% endif %}

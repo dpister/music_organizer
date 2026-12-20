@@ -80,7 +80,7 @@
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
-        'youtube': 'YouTube thumbnail', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
+        'youtube': 'YouTube thumbnail', 'file': 'from the imported file', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
       {% set entry = has_entry(t) %}
       <div class="row">
         {% if t.db_status == 'doubt' and t.db_id %}<form method="post" action="/tracks/{{ t.id }}/do/accept"><button title="The entry is right: fill the song from it">{{ L.db_accept }}</button></form>{% endif %}
@@ -130,7 +130,8 @@
       <form method="post" action="/tracks/{{ t.id }}/playlists">
         <input type="hidden" name="playlist_id" value="{{ p.id }}">
         <input type="hidden" name="member" value="{{ 'false' if p.id in member_ids else 'true' }}">
-        <button class="chip {% if p.id in member_ids %}on{% endif %}">{{ p.name }}</button>
+        <button class="chip {% if p.id in member_ids %}on{% endif %}"{% if p.id in member_ids %} {{ confirm("Remove from playlist?", "“" ~ t.title ~ "” is taken out of “" ~ p.name ~ "”.",
+          "The song stays in your library." ~ (" It is listed on the Import page while it is in the YouTube playlist." if p.origin_url else ""), "Remove") }}{% endif %}>{{ p.name }}</button>
       </form>
       {% else %}<span class="muted">No playlists yet.</span>{% endfor %}
     </div>

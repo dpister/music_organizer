@@ -1,0 +1,18 @@
+{# Who is signed in to YouTube. Asked again when you come back from Google's page (the window gets the focus). #}
+<div id="ytaccount-state" class="stack tight" hx-get="/app/youtube/status" hx-trigger="focus from:window" hx-swap="outerHTML">
+  {% if account %}
+    {% if account.problem %}<span class="small err">{{ icon('triangle-alert') }} {{ account.problem }}</span>
+    {% else %}<span class="small">{{ icon('check', 'ok') }} Signed in as <strong>{{ account.channel }}</strong></span>{% endif %}
+    {% if account.editable %}<span class="muted small">Can change: {{ account.editable|join(', ') }}</span>{% endif %}
+    {% if account.foreign %}<span class="small err">Not a playlist of this channel: {{ account.foreign|join(', ') }}. Sign in with the channel that owns it.</span>{% endif %}
+    <div class="row">
+      <button type="button" hx-post="/app/youtube/test" hx-target="#ytaccount-state" hx-swap="outerHTML">{{ L.youtube_test }}</button>
+      <a class="btnlike" href="/app/youtube/connect" target="_blank" rel="noopener">{{ icon('external-link') }} Sign in again</a>
+      <button form="ytaccount" data-confirm="Sign out of YouTube?" data-confirm-ok="Sign out"
+        data-confirm-text="LibSync can no longer change your YouTube playlists until you sign in again. Your library and playlists stay as they are.">{{ L.youtube_sign_out }}</button>
+    </div>
+  {% else %}
+    <div class="row"><a class="btnlike" href="/app/youtube/connect" target="_blank" rel="noopener">{{ L.youtube_sign_in }}</a>
+      <span class="muted small">Not signed in. Opens in your browser.</span></div>
+  {% endif %}
+</div>

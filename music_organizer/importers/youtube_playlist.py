@@ -30,6 +30,7 @@ class ImportReport:
     notes: set[str] = field(default_factory=set)
     new_track_ids: list[int] = field(default_factory=list)
     dead_track_ids: list[int] = field(default_factory=list)  # new songs whose video was already gone
+    new_video_ids: list[int] = field(default_factory=list)  # known songs that got another video (a suggestion)
 
 
 def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
@@ -75,73 +76,111 @@ def snapshot_source(source: Source, entry: dict[str, Any]) -> None:
             setattr(source, key, value)
 
 
+def found_only(source: Source) -> bool:
+    """Known only because a search found it (or you pasted its link) and not used: a suggestion, or one you said is
+    another song ("Find something else"). Such a video is no song of the library yet."""
+    return source.suggested or (source.rejected and bool(source.origin))
+
+
+def update_known(session: Session, source: Source, entry: dict[str, Any], report: ImportReport | None = None) -> None:
+    """A playlist lists a video the library knows: keep its snapshot, notice that it is gone, or back."""
+    dead, reason = entry_is_dead(entry)
+    if dead and source.alive:
+        track = session.get(Track, source.track_id)
+        source.alive = False
+        source.unavailable_reason = reason
+        source.video_state = entry_state(entry)
+        if track.preferred_source_id in (None, source.id):
+            track.needs_review = True
+            session.add(track)
+            if report is not None:
+                report.newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
+    elif not dead:
+        snapshot_source(source, entry)
+        if not source.alive and source.video_state in ("gone", "members", ""):
+            # listed with its details again: it is back (a listing never shows blocks or age limits)
+            source.alive, source.video_state, source.unavailable_reason = True, "", ""
+    source.last_checked = utcnow()
+    session.add(source)
+
+
+def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: ImportReport,
+                 default_category: str = "", fetch_covers: bool = True) -> Track:
+    """The song of one video (a playlist entry, or a video's details): the one the library has, else a new one."""
+    vid = entry["id"]
+    dead, reason = entry_is_dead(entry)
+    source = session.exec(select(Source).where(Source.platform == "youtube", Source.external_id == vid)).first()
+    if source is not None and source.suggested and not source.rejected:
+        # LibSync had found it as another upload of a song, now it is in a playlist of yours: it is that song's video
+        from music_organizer.services.videos import use_upload  # noqa: PLC0415 - (videos imports this module)
+        track = session.get(Track, source.track_id)
+        update_known(session, source, entry)
+        if use_upload(session, track, source, origin="import"):
+            report.new_video_ids.append(track.id)
+        report.existing_tracks += 1
+        return track
+    if source is not None and not found_only(source):
+        report.existing_tracks += 1
+        update_known(session, source, entry, report)
+        return session.get(Track, source.track_id)
+
+    if dead:
+        track = Track(title=f"Unavailable video ({vid})", needs_review=True, name_source="")
+    else:
+        d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
+                   session, default_category, entry.get("description") or "")
+        # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
+        track = Track(**d.values, name_source=d.source, category_source=d.category_source,
+                      needs_review=True)  # only a database match (or you) approves a name
+        report.notes.update(d.notes)
+    session.add(track)
+    session.flush()
+    if source is None:
+        source = Source(track_id=track.id, platform="youtube", external_id=vid, url=watch_url(vid))
+    else:  # you said it isn't the song it was found for: it is its own song
+        claim_source(source, track)
+    source.alive, source.unavailable_reason, source.video_state = not dead, reason, entry_state(entry)
+    source.last_checked = utcnow()
+    snapshot_source(source, entry)
+    session.add(source)
+    session.flush()
+    track.preferred_source_id = source.id
+    if fetch_covers and not dead:
+        img = fetch_image([*youtube_thumbnail_urls(vid), source.thumbnail_url])
+        if img:
+            try:
+                track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+                track.cover_source = "youtube"
+            except Exception:
+                pass
+    session.add(track)
+    report.new_tracks += 1
+    report.new_track_ids.append(track.id)
+    if dead:
+        report.unavailable.append(vid)
+        report.dead_track_ids.append(track.id)
+    return track
+
+
+def claim_source(source: Source, track: Track) -> None:
+    """An upload that was only found for another song is this song's own video."""
+    source.track_id, source.suggested, source.rejected, source.origin = track.id, False, False, ""
+    source.replacement, source.sound_match = False, None
+
+
 def import_entries(session: Session, cfg: Config, entries: list[dict[str, Any]], playlist: Playlist,
                    progress: ProgressFn | None = None, fetch_covers: bool = True) -> ImportReport:
     report = ImportReport(playlist_id=playlist.id, playlist_name=playlist.name)
     total = len(entries)
     for i, entry in enumerate(entries, start=1):
-        vid = entry.get("id")
-        if not vid:
+        if not entry.get("id"):
             continue
-        dead, reason = entry_is_dead(entry)
-        source = session.exec(select(Source).where(Source.platform == "youtube", Source.external_id == vid)).first()
-
-        if source is None:
-            if dead:
-                track = Track(title=f"Unavailable video ({vid})", needs_review=True, name_source="")
-            else:
-                d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
-                           session, playlist.default_category, entry.get("description") or "")
-                # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
-                track = Track(**d.values, name_source=d.source, category_source=d.category_source,
-                              needs_review=True)  # only a database match (or you) approves a name
-                report.notes.update(d.notes)
-            session.add(track)
-            session.flush()
-            source = Source(track_id=track.id, platform="youtube", external_id=vid, url=watch_url(vid),
-                            alive=not dead, unavailable_reason=reason, video_state=entry_state(entry),
-                            last_checked=utcnow())
-            snapshot_source(source, entry)
-            session.add(source)
-            session.flush()
-            track.preferred_source_id = source.id
-            if fetch_covers and not dead:
-                img = fetch_image([*youtube_thumbnail_urls(vid), source.thumbnail_url])
-                if img:
-                    try:
-                        track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
-                        track.cover_source = "youtube"
-                    except Exception:
-                        pass
-            session.add(track)
-            report.new_tracks += 1
-            report.new_track_ids.append(track.id)
-            if dead:
-                report.unavailable.append(vid)
-                report.dead_track_ids.append(track.id)
-        else:
-            track = session.get(Track, source.track_id)
-            report.existing_tracks += 1
-            if dead and source.alive:
-                source.alive = False
-                source.unavailable_reason = reason
-                source.video_state = entry_state(entry)
-                track.needs_review = True
-                session.add(track)
-                report.newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
-            elif not dead:
-                snapshot_source(source, entry)
-                if not source.alive and source.video_state in ("gone", "members", ""):
-                    # listed with its details again: it is back (a listing never shows blocks or age limits)
-                    source.alive, source.video_state, source.unavailable_reason = True, "", ""
-            source.last_checked = utcnow()
-            session.add(source)
-
+        track = import_entry(session, cfg, entry, report, playlist.default_category, fetch_covers)
         if add_to_playlist(session, playlist.id, track.id):
             report.added_to_playlist += 1
         session.commit()
         if progress:
-            progress(i, total, entry.get("title") or vid)
+            progress(i, total, entry.get("title") or entry["id"])
     return report
 
 
@@ -157,4 +196,8 @@ def import_playlist(session: Session, cfg: Config, url: str, name: str = "",
             candidate, n = f"{base} ({n})", n + 1
         playlist = create_playlist(session, candidate, origin_url=url)
         session.commit()
-    return import_entries(session, cfg, entries, playlist, progress)
+    report = import_entries(session, cfg, entries, playlist, progress)
+    from music_organizer.services.untracked import compare  # noqa: PLC0415 - (untracked imports this module)
+    compare(session, playlist, [e for e in entries if e.get("id")])  # what it has now (a song you remove is listed)
+    session.commit()
+    return report

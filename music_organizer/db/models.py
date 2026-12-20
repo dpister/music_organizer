@@ -74,6 +74,9 @@ class Track(SQLModel, table=True):
     data_note: str = ""
     data_approved: bool = False  # you said the data is right despite the conflict
     cover_source: str = ""  # database | youtube | manual | none (user chose no cover)
+    # A song imported from a file without a known video: what the file's tags said (title, artist, album, genre,
+    # year, variant, duration). Stands in for the video: names go back to it (naming.detect_tags).
+    file_tags: dict = Field(default_factory=dict, sa_column=Column(JSON))
     created_at: datetime = Field(default_factory=utcnow)
     updated_at: datetime = Field(default_factory=utcnow)
 
@@ -149,6 +152,8 @@ class Playlist(SQLModel, table=True):
     origin_url: str = ""  # YouTube playlist it was imported from, if any
     # Category for songs whose own category is only a guess (most playlists are one kind of music).
     default_category: str = ""
+    checked_at: datetime | None = None  # last compared with the YouTube playlist (services/untracked.py)
+    video_count: int | None = None  # how many videos it had then (None: its videos weren't kept yet)
     created_at: datetime = Field(default_factory=utcnow)
 
 
@@ -159,6 +164,25 @@ class PlaylistEntry(SQLModel, table=True):
     playlist_id: int = Field(foreign_key="playlist.id", index=True)
     track_id: int = Field(foreign_key="track.id", index=True)
     position: int = 0
+
+
+class Untracked(SQLModel, table=True):
+    """What the last check found: every video of the YouTube playlists, and the audio files in the library folder
+    that no song has. The Import page shows what the library doesn't have (services/untracked.listed)."""
+    __table_args__ = (UniqueConstraint("kind", "key"),)
+
+    id: int | None = Field(default=None, primary_key=True)
+    kind: str  # video | file
+    key: str = Field(index=True)  # the YouTube video id | the path relative to the library root
+    title: str = ""
+    artist: str = ""  # the channel | the file's artist tag
+    duration: float | None = None
+    playlist_ids: list[int] = Field(default_factory=list, sa_column=Column(JSON))  # video: the playlists it is in
+    entry: dict = Field(default_factory=dict, sa_column=Column(JSON))  # video: the playlist entry, for the import
+    dead: bool = False  # video: deleted or private
+    link: str = ""  # file: the video its tags name ("youtube:<id>")
+    stamp: str = ""  # file: size and time when its tags were read
+    found_at: datetime = Field(default_factory=utcnow)
 
 
 class ChangeLog(SQLModel, table=True):

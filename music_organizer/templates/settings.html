@@ -13,6 +13,7 @@
 <form id="libchange" method="post"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
 <form id="tools" method="post" action="/app/download-tool"></form>
+<form id="ytaccount" method="post" action="/app/youtube/disconnect"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
   <fieldset class="box">
@@ -123,6 +124,31 @@
     <label>Cookies from browser
       <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
       <span class="muted small">Alternatively, type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>YouTube playlists</legend>
+    <p class="muted small">Optional: lets LibSync change your own YouTube playlists. Importing and checking playlists works without it.</p>
+    <details class="howto">
+      <summary>{{ icon('info') }} How to set it up (about 5 minutes, free)</summary>
+      <ol class="small">
+        <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google's "Personal mode" page</a>
+          with the Google account that owns your playlists. Choose the application type <strong>Desktop app</strong> and create it.</li>
+        <li>Copy the <strong>Client ID</strong> and the <strong>Client secret</strong> into the fields below. Google shows the secret only once.</li>
+        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page, check that the same project
+          is chosen at the top, and click <strong>Enable</strong>.</li>
+        <li>Click <strong>Sign in with Google</strong> below and allow LibSync to manage your YouTube account. If Google asks for a
+          channel, take the one that owns the playlists.</li>
+      </ol>
+      <p class="muted small">You need both: the client ID and secret say which app is asking (Google only lets registered apps change
+        playlists, so LibSync becomes your own private app), and the sign-in allows that app to use your account. You do each once. Google has no smaller permission than "manage your YouTube account". LibSync never sees your password.
+        The sign-in stays on this computer; on another computer, paste the same ID and secret and sign in there.</p>
+    </details>
+    <label>Client ID
+      <input name="google_client_id" value="{{ c.google_client_id }}" autocomplete="off" placeholder="….apps.googleusercontent.com"></label>
+    <label>Client secret
+      <input name="google_client_secret" type="password" value="{{ c.google_client_secret }}" autocomplete="off"></label>
+    {% include "_youtube_account.html" %}
   </fieldset>
 
   <fieldset class="box">

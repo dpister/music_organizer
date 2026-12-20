@@ -1,0 +1,13 @@
+{# The playlists an import goes into: tick any number, or type a new one (Import page). One row of chips; when they
+   don't fit in it, a dropdown with the same tick boxes (script in import.html). #}
+<div class="stack tight plpicks">
+  <strong class="small">Add to playlists</strong>
+  <div class="pickrow">
+    <div class="chips">{% for p in playlists %}<label class="chip pick"><input type="checkbox" name="playlist_ids" value="{{ p.id }}">{{ p.name }}</label>{% endfor %}</div>
+    <details class="menu" hidden>
+      <summary class="btnlike"><span class="picked">Choose playlists</span> {{ icon('chevron-down', 'caret') }}</summary>
+      <div class="menu-list"></div>
+    </details>
+    <input name="new_playlist" placeholder="New playlist" autocomplete="off" size="18">
+  </div>
+</div>

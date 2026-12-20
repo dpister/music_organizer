@@ -425,7 +425,7 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
                       "</svg> Remove Data approval", "</svg> Fill in Data automatically", "</svg> Remove DB approval"):
             assert label in html
         box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Edit data</legend>")]
-        order = [box.index(x) for x in ("Use found DB Entry", "Search Databases", "Add own DB Entry",
+        order = [box.index(f"</svg> {x}") for x in ("Use found DB Entry", "Search Databases", "Add own DB Entry",
                                         "Approve without DB Entry", "Remove DB approval", "Remove DB Entry",
                                         "Mark wrong DB Entry", "Forget wrong DB Entries",
                                         "Fill in Data automatically", "Approve Data", "Remove Data approval",

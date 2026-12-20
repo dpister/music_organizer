@@ -52,6 +52,13 @@ def session(env):
 
 
 @pytest.fixture(autouse=True)
+def _no_auto_check(monkeypatch):
+    """The automatic check of files and playlists (app start, Import page) runs only in the test about it."""
+    from music_organizer import app
+    monkeypatch.setattr(app, "auto_check", lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_artist_lookups(monkeypatch):
     """Channel-as-artist confirmation asks Deezer: never in tests (a test can patch it back)."""
     from music_organizer.metadata import musicdb, vocadb

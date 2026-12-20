@@ -200,6 +200,10 @@ today). docs/song-states.md and docs/naming-rules.md say so.
 yt-dlp only reads. Writing needs the **YouTube Data API v3** with an OAuth sign-in.
 
 ### 3a. Signing in
+**Built** (Settings → This computer → YouTube playlists; [../sync.md](../sync.md)), simpler than planned below:
+Google's new "Personal mode" needs no publishing, shows no warning page and never ends the sign-in after 7 days.
+The ID and secret are pasted instead of a JSON file. 3b and 3c (changing the playlist) are open.
+
 - Settings → YouTube → "Connect YouTube account": you pick the client JSON from your Google Cloud project
   (copied to `%LOCALAPPDATA%\LibSync\youtube_client.json`), the browser opens Google's sign-in page, Google sends
   LibSync back a token (loopback redirect to `127.0.0.1`), which is saved in

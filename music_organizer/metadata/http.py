@@ -50,6 +50,7 @@ LIMITS: dict[str, Limit] = {
     "ann": Limit(1.0, 50, 2000, "Anime News Network: ours (1 / second)"),
     "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
+    "youtube_api": Limit(0.2, 60, 1000, "YouTube Data API: 10 000 units / day; ours (reading costs 1 unit)"),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
     "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
     "archive": Limit(1.0, 15, 500, "Wayback Machine: ours (no published limit; it slows down busy clients)"),
@@ -101,6 +102,9 @@ SERVICES: dict[str, Service] = {
                        b'{"query": "{Media(id:1){id}}"}'),
     "youtube": Service("YouTube", "Playlist import, video details, downloads (yt-dlp)",
                        "https://www.youtube.com/generate_204"),
+    # without a sign-in it answers "API key missing" (403): it is there
+    "youtube_api": Service("YouTube Data API", "Your YouTube account: the sign-in, which playlists you may change",
+                           "https://www.googleapis.com/youtube/v3/videos?part=id&id=x"),
     "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
     # rate_limit is not counted against GitHub's limit
     "github": Service("GitHub", "Downloads of ffmpeg and fpcalc (Settings)", "https://api.github.com/rate_limit"),
@@ -303,11 +307,13 @@ def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | N
 
 
 def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None,
-              accept: str = "*/*", breaker: bool = True, content_type: str = "application/json") -> bytes:
+              accept: str = "*/*", breaker: bool = True, content_type: str = "application/json",
+              headers: dict[str, str] | None = None) -> bytes:
+    """headers: more request headers (the YouTube Data API's Authorization)."""
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
     try:
-        body = _fetch(url, provider, min_interval, data, accept, content_type)
+        body = _fetch(url, provider, min_interval, data, accept, content_type, headers)
     except LimitReached:
         raise
     except urllib.error.HTTPError as e:
@@ -329,8 +335,8 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
 
 
 def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, accept: str,
-           content_type: str = "application/json") -> bytes:
-    headers = {"User-Agent": UA, "Accept": accept}
+           content_type: str = "application/json", more: dict[str, str] | None = None) -> bytes:
+    headers = {"User-Agent": UA, "Accept": accept, **(more or {})}
     if data is not None:
         headers["Content-Type"] = content_type
     for attempt in range(4):

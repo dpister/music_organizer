@@ -32,7 +32,8 @@ EXIT_DATA_MOVE_FAILED = 76  # the server's exit code when moving the old data/ f
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
-                             "ffmpeg_location", "open_in", "fpcalc_banner_hidden"})
+                             "ffmpeg_location", "open_in", "fpcalc_banner_hidden",
+                             "google_client_id", "google_client_secret"})
 
 
 def local_dir() -> Path:
@@ -125,6 +126,10 @@ class Config:
     cookies_file: str = ""
     # Alternative: "firefox" or "chrome" to read cookies straight from the browser.
     cookies_from_browser: str = ""
+    # Your own Google app (OAuth client, "Desktop app"), to change your YouTube playlists (sources/youtube_account.py).
+    # The sign-in itself is in local_dir()/youtube-account.json.
+    google_client_id: str = ""
+    google_client_secret: str = ""
     # Folder containing ffmpeg.exe if it is not on PATH.
     ffmpeg_location: str = ""
     # "window" (its own app window; needs Microsoft's WebView2, part of Windows) or "tab" (a tab in your browser).

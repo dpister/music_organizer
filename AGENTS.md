@@ -64,6 +64,12 @@ Plan and what was built: [docs/plans/app-lifecycle.md](docs/plans/app-lifecycle.
   only gives the audio: the names come from the song's own video (`library.names_source`). Choosing an upload is
   `videos.use_upload` (History "video", Undo) + `app.refresh_after_pick` (as on import). One song: the upload
   window (`_picker.html`, `app.picker_*`), one upload at a time with a preview; skipped ones are wrong sources. Plan: [docs/plans/dead-videos.md](docs/plans/dead-videos.md).
+- Untracked songs (`services/untracked.py`, Import page): what a check (at app start, when the Import page opens, "Check now") finds in the YouTube playlists and the
+  library folder that no song has, and songs you took out of the playlist their video is in (`Untracked` rows); the database is right (a wrong link in a file is corrected).
+  Files are imported by `importers/files.py`; a song without a video has its names in `Track.file_tags`.
+  Rules: [docs/sync.md](docs/sync.md).
+- The user's YouTube account (`sources/youtube_account.py`, optional, own Google app in Settings): `call()` is the
+  only door to the YouTube Data API; the sign-in stays in `config.local_dir()`. Nothing changes a playlist yet.
 - YouTube cookies only where needed (`ytdlp.base_opts(cookies=True)`: 18+ videos, private playlists; yt-dlp gets a
   copy, `ytdlp.cookies_copy`: it rewrites the file it is given); signed in,
   yt-dlp needs Deno (`tools.deno_path`, downloaded like ffmpeg) and yt-dlp-ejs (`yt-dlp[default]`).
@@ -94,6 +100,9 @@ The rules live in `docs/` (read them before changing any naming or matching code
 
 - [docs/song-states.md](docs/song-states.md): the states of a song (Video, Database, Data, Cover, File), every
   action and what it changes implicitly. Update it with any change to an action.
+
+- [docs/sync.md](docs/sync.md): files, library and YouTube playlists: what belongs together, what a check compares,
+  how files are imported. Update it with any change to a check or an import.
 
 - [docs/apis.md](docs/apis.md): every online service: what it is used for, its limits, what is sent. Update it
   with any change to `metadata/http.py` or a provider.
@@ -126,7 +135,8 @@ naming, matching, anime_info, aliases, jobs, search: the search boxes, which als
 - No emoji or symbol characters as icons in the UI: `icon('name')` (a Lucide icon from `static/icons.svg`, in the
   text colour). A new icon: add its Lucide SVG to the sprite as a `<symbol id="name">`.
 - A link to another site gets `target="_blank"`: in the app window it then opens in your browser, not in the window.
-- Anything that deletes or resets asks in the app's own window, never `confirm()`: put `data-confirm="Title?"`
-  (plus `-text`, `-note`, `-ok`) on the form or its button (script and `<dialog>` in `templates/base.html`).
+- Deleting (songs, playlists, shortcuts, covers), taking songs out of a playlist and Reset Song ask in the app's own window, never the browser's `confirm()`:
+  `{{ C.<key> }}` (texts in `app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on the form, its button, a
+  `type="button"` (htmx or onclick) or a tick box (asks when it is unticked). Script and `<dialog>`: `templates/base.html`.
 - A form that reloads the page keeps the scroll position (script in `templates/base.html`); redirect back to the
   page the form was on, with its query (`app._back_to_names`), never to a bare URL.

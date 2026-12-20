@@ -178,6 +178,9 @@ h3 { margin-top: 24px; }
 .dbbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
 .selhead .recheck { margin-left: auto; }
 /* the Library's buttons bar folds up to its first line (script in library.html) */
+/* taller than the window (a small screen): the bar scrolls inside, so its last buttons can be reached */
+.selbar:not(.folded) { max-height: calc(100vh - var(--nav-h) - 20px); overflow-y: auto; }
+.selbar > * { flex: none; }
 .selbar.folded .boxes { display: none; }
 .selbar.folded .when-open, .selbar:not(.folded) .when-folded { display: none !important; }
 #seltoggle { padding: 5px 7px; }
@@ -189,7 +192,9 @@ details.menu > summary { list-style: none; cursor: pointer; }
 details.menu > summary::-webkit-details-marker { display: none; }
 details.menu[open] > summary { box-shadow: 0 0 0 1px currentColor; }
 .menu-list { position: fixed; z-index: 50; display: flex; flex-direction: column; gap: 3px; padding: 6px; min-width: 190px;
-  white-space: normal; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+  white-space: normal; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 4px 14px rgba(0,0,0,.18);
+  max-height: 60vh; overflow-y: auto; }
+.menu-list > * { flex: none; }
 .menu-list button, .menu-link { text-align: left; font-size: 12px; padding: 4px 8px; border-radius: 5px; border: 1px solid transparent;
   background: transparent; color: var(--text); cursor: pointer; display: block; }
 .menu-list button:hover, .menu-link:hover { border-color: var(--accent); text-decoration: none; }
@@ -374,7 +379,7 @@ input:not([type=checkbox]):not([type=file]):focus, select:focus, textarea:focus 
   border-color: var(--accent-hi); box-shadow: 0 0 0 3px var(--accent-glow); }
 input[type=checkbox] { accent-color: var(--accent); }
 progress { accent-color: var(--accent-hi); }
-button, summary.btnlike, label.btnlike { background: var(--g800); border-color: var(--g700); border-radius: 8px;
+button, summary.btnlike, label.btnlike, a.btnlike { background: var(--g800); border-color: var(--g700); border-radius: 8px;
   color: var(--g100); font-weight: 500; transition: background-color .12s, border-color .12s; }
 button:hover, summary.btnlike:hover, label.btnlike:hover { background: var(--g700); border-color: var(--g600); }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
@@ -522,6 +527,7 @@ table.library .pipeline { white-space: normal; }
 table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); max-width: calc(3 * 124px + 2 * 4px); }
 /* Selection bar: the recheck button sits on the same middle line as the text left of it */
 .selhead { min-height: 32px; }
+@media (max-width: 560px) { .selhead { flex-wrap: wrap; } .selhead #selinfo { white-space: nowrap; } }  /* the fold button stays on the screen */
 .selhead .recheck { display: flex; align-items: center; }
 .selhead .recheck button, .selhead #selclear { margin: 0; }
 .selhead #selinfo { line-height: 1; }
@@ -717,3 +723,30 @@ table.sources tr.suggested td:first-child { color: var(--accent-hi); }
 @keyframes spin { to { transform: rotate(360deg); } }
 .picker .row.end { margin-top: 4px; }
 .picker input.grow { flex: 1; min-width: 0; }
+
+/* Import: two boxes (a playlist, files), then the untracked songs. The number at "Import" in the navigation bar. */
+.importboxes { margin: 16px 0 28px; }
+.importboxes .box { gap: 12px; padding: 14px 16px 16px; min-width: 0; }  /* many playlists: a dropdown, not a wider box */
+.importboxes .box h3, #untracked h3 { margin: 0; }
+.importboxes .box p { margin: 0; }
+.importboxes .box > label { display: flex; flex-direction: column; gap: 4px; font-weight: 600; }
+.importboxes .box > .row:last-child { margin-top: auto; }
+#untracked .pagehead { align-items: center; justify-content: flex-start; gap: 14px; }
+table.untracked td { vertical-align: middle; }
+.stack .chip.pick { display: inline-flex; flex-direction: row; align-items: center; gap: 6px; padding: 3px 10px; border: 1px solid var(--g700); cursor: pointer; font-weight: 500; }
+.stack .chip.pick:has(:checked) { border-color: var(--accent); }
+.navcount { position: absolute; left: calc(100% - 3px); top: -7px; min-width: 15px; padding: 0 4px; border-radius: 8px; font-size: 10px;
+  font-weight: 700; line-height: 15px; text-align: center; color: #fff; background: var(--accent); }  /* at the text's top right corner */
+#untracked h4 { margin: 14px 0 0; font-size: 15px; }
+#untracked h4 .small { font-weight: 400; margin-left: 4px; }
+#untracked .stack > p { margin: 0; }
+.howto summary { cursor: pointer; display: inline-flex; gap: .4em; color: var(--link); }
+.howto ol { margin: 10px 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; line-height: 1.5; }
+a.btnlike { display: inline-flex; align-items: center; gap: .4em; padding: 5px 10px; border: 1px solid var(--g700); color: var(--text); }
+a.btnlike:hover { text-decoration: none; border-color: var(--g500); }
+.plpicks { min-width: 0; }
+.pickrow { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.pickrow .chips { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+.pickrow .chips .chip { flex: none; white-space: nowrap; }
+.pickrow [name=new_playlist] { flex: none; }
+.stack .menu-check { flex-direction: row; font-weight: 400; }

@@ -1,4 +1,4 @@
-{# The script of the state menus (_pipeline.html), shared by the library and the details page. #}
+{# The script of the state menus (_pipeline.html), shared by the library, the details page and the Import page. #}
 <script>
   document.body.addEventListener('app-alert', e => appAlert(e.detail.value));
   // State menus float on top of the page (fixed position, so the scrollable table can't clip them).
@@ -14,6 +14,6 @@
     m.style.left = Math.max(8, Math.min(s.left, innerWidth - w - 8)) + 'px';
     m.style.top = (s.bottom + 4 + h > innerHeight ? Math.max(8, s.top - h - 4) : s.bottom + 4) + 'px';
   }, true);
-  addEventListener('scroll', () => closeMenus(), true);
+  addEventListener('scroll', e => { if (!(e.target.closest && e.target.closest('.menu-list'))) closeMenus(); }, true);
   addEventListener('resize', () => closeMenus());
 </script>

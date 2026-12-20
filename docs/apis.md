@@ -26,6 +26,7 @@ How the answers are used is in [matching-rules.md](matching-rules.md).
 | Jikan (MyAnimeList) | `jikan` | Anime themes of a series | `api.jikan.moe/v4/anime` | none |
 | AniList | `anilist` | Official anime names, AniList id, season number (prequel chain), "is this an anime at all?" | `graphql.anilist.co` (POST, GraphQL) | none |
 | YouTube (yt-dlp) | `youtube` | Playlist import, video details, audio download; *Check Video* (one call per upload); *Find another Upload* (a search, at most three, and the audio of up to three uploads to compare) | yt-dlp | optional cookies (Settings) |
+| YouTube Data API | `youtube_api` | Optional, your own Google app (Settings): signing in, the name of your channel, which imported playlists it owns (`sources/youtube_account.py`). Playlists are still read with yt-dlp | `accounts.google.com` (your browser), `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists` | client ID and secret of your Google app, sign-in |
 | Wayback Machine (Internet Archive) | `archive` | What a video was that was gone before LibSync saw it (*Check Video*): the saved copies of its watch page, then a binary search over them for the newest copy that still shows the video (about log2(copies) reads, at most 10) (`metadata/archive.py`) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` | none |
 | VocaDB | `vocadb` | The producer of a song credited only to a voice synth (Vocaloid, UTAU, SynthV): one song search by title at the database check (`metadata/vocadb.py`) | `vocadb.net/api/songs` | none |
 | Cover images | `images` | Cover downloads: YouTube thumbnails (`i.ytimg.com`), Cover Art Archive, Deezer and Apple image servers | image URLs | none |
@@ -67,6 +68,7 @@ publishes nothing, the limit is a conservative one of ours.
 | Anime News Network | 1 s | 50 | 2 000 | ours (none published) |
 | AnisongDB | 1 s | 40 | 3 000 | ours (none published) |
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (polite, avoids blocks) |
+| YouTube Data API | 0.2 s | 60 | 1 000 | YouTube: 10 000 units / day per Google project; reading costs 1 unit |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | GitHub: 60 API requests / hour without an account; ours (2 calls per download) |
 | Wayback Machine | 1 s | 15 | 500 | ours (none published; it slows down busy clients) |
@@ -126,4 +128,6 @@ publishes nothing, the limit is a conservative one of ours.
   it writes the cookies back when it is done and drops the ones YouTube expired, which would empty your file.
   Signed in, YouTube's JavaScript challenges must be answered: yt-dlp-ejs (comes with `yt-dlp[default]`)
   with Deno (Settings → Programs).
+- To the YouTube Data API: your sign-in and the ids of the imported playlists, only when you sign in or click
+  *Test again*.
 - Nothing else: no library contents, file paths or account data.
