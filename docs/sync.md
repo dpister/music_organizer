@@ -24,6 +24,8 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
   file whose link or `LIBSYNC` tag differs from the database is rewritten (`refresh_tags`): the database wins.
 - **Playlists** (`check_playlists`, one listing each): the videos found are kept as `Untracked` rows (also of known
   songs). A known video's state follows the listing (gone, or back). No connection or no clear answer: nothing changes.
+- **Every video, signed in** (`videos.check_with_account`): once a day in the automatic check, always on *Check now*
+  ([uploads.md](uploads.md#how-a-video-is-checked)).
 - **Private or deleted playlist** (YouTube says "does not exist" for both; `Playlist.gone`): counts as empty; its songs
   stay and say *Not in playlist*, its untracked videos leave the list; library, Playlists page and the playlist say so.
 - **Changing a playlist's link** (its page, `untracked.change_link`): what the old one had is forgotten, the new one is

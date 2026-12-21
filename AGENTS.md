@@ -62,7 +62,7 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 
 ## Layout
 `music_organizer/`: `launcher.py` + `desktop.py` (window, tray) · `server.py` · `install.py` (shortcuts, uninstall) ·
-`procs.py` · `logs.py` · `recycle.py` · `config.py` · `app.py` (routes, `ACTIONS`, `CONFIRMS`, jobs) · `db/` (models,
+`procs.py` · `logs.py` · `recycle.py` · `config.py` · `countries.py` (ISO 3166 names) · `app.py` (routes, `ACTIONS`, `CONFIRMS`, jobs) · `db/` (models,
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, library, library_dir, naming, matching, anime_info, aliases, videos, untracked, duplicates,

@@ -455,13 +455,17 @@ def test_delete_untracked_videos(env, session, monkeypatch):
 # ---------- "Replace song on Youtube" / "Replace song locally" ----------
 
 class FakeYouTube:
-    """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}."""
+    """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}. The daily check of every
+    video (videos.list) is refused, so it changes nothing in these tests."""
 
     def __init__(self, **playlists):
         self.playlists, self.calls, self.refuse = playlists, [], {}
 
     def get_bytes(self, url, provider, *a, method=None, data=None, **kw):
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        if "/youtube/v3/videos?" in url:
+            raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
+                {"error": {"message": "not in this test", "errors": [{"reason": "forbidden"}]}}).encode()))
         snippet = json.loads(data)["snippet"] if data else {}
         self.calls.append(method)
         reason = self.refuse.get("SORTED" if method == "POST" and "position" in snippet and "SORTED" in self.refuse else method)
@@ -1154,3 +1158,148 @@ def test_the_sign_in_belongs_to_one_google_app(env):
     assert youtube_account.account(load_config())
     env.google_client_id = "two"
     assert youtube_account.account(env) is None
+
+
+# ---------- every video, through the YouTube account ----------
+
+D, E, F = "dddddddddd4", "eeeeeeeeee5", "ffffffffff6"
+
+
+def video_api(monkeypatch, answers, asked=None):
+    """The YouTube Data API's videos.list: answers = {id: item fields}; an id not in it isn't returned (deleted)."""
+    def get_bytes(url, provider, **kw):
+        q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
+        assert "/youtube/v3/videos?" in url and q["part"] == "status,contentDetails"
+        if asked is not None:
+            asked.append(q["id"].split(","))
+        return json.dumps({"items": [{"id": vid} | answers[vid] for vid in q["id"].split(",") if vid in answers]}).encode()
+    monkeypatch.setattr(youtube_account.http, "get_bytes", get_bytes)
+
+
+class _NoPanel:
+    def progress(self, *_):
+        pass
+
+
+NO_PANEL = _NoPanel()  # a job context outside the job worker
+FINE = {"status": {"uploadStatus": "processed", "privacyStatus": "public"}, "contentDetails": {}}
+
+
+def test_check_with_account_sees_every_video(env, session, monkeypatch):
+    from music_organizer.services import videos
+    signed_in(env, monkeypatch)
+    songs = {vid: song(session, env, vid, f"Artist {vid[0]} - Title {vid[0]}", with_file=False) for vid in (A, B, C, D, E)}
+    src = {s.external_id: s for s in session.exec(select(Source))}
+    src[C].alive, src[C].video_state = False, "members"   # the API can't see this: it stays
+    src[E].alive, src[E].video_state = False, "gone"      # back again
+    session.add(Source(track_id=songs[A].id, external_id=F, url="u", suggested=True, origin="search"))  # not asked
+    session.commit()
+    asked = []
+    video_api(monkeypatch, {A: FINE, C: FINE, E: FINE,
+                            D: {"status": FINE["status"], "contentDetails": {"contentRating": {"ytRating": "ytAgeRestricted"}}}},
+              asked)
+    assert videos.account_check_due()
+    newly_dead = videos.check_with_account(session, env)
+    session.commit()
+    assert newly_dead == ["Artist b - Title b"] and asked == [[A, B, C, D, E]]
+    session.expire_all()
+    state = {s.external_id: (s.alive, s.video_state) for s in session.exec(select(Source)) if not s.suggested}
+    assert state == {A: (True, ""), B: (False, "gone"), C: (False, "members"), D: (True, "age"), E: (True, "")}
+    assert session.get(Track, songs[B].id).needs_review and not videos.account_check_due()
+
+
+def test_check_with_account_private_and_rejected(env, session, monkeypatch):
+    from music_organizer.services import videos
+    signed_in(env, monkeypatch)
+    for vid in (A, B):
+        song(session, env, vid, f"Artist {vid[0]} - Title {vid[0]}", with_file=False)
+    video_api(monkeypatch, {A: {"status": {"uploadStatus": "processed", "privacyStatus": "private"}},
+                            B: {"status": {"uploadStatus": "rejected", "rejectionReason": "copyright"}}})
+    videos.check_with_account(session, env)
+    session.commit()
+    reasons = {s.external_id: (s.video_state, s.unavailable_reason) for s in session.exec(select(Source))}
+    assert reasons == {A: ("gone", "YouTube: private video"), B: ("gone", "YouTube: rejected (copyright)")}
+
+
+def test_untracked_check_asks_the_account_once_a_day(env, session, monkeypatch):
+    t = song(session, env, A, with_file=False)
+    monkeypatch.setattr(untracked, "fetch_playlist", lambda url, cfg: {"entries": [entry(A, "LiSA - Gurenge")]})
+    asked = []
+    video_api(monkeypatch, {}, asked)  # A is deleted, though the (stale) playlist listing still shows it
+    app_module.job_check_untracked(NO_PANEL, True)
+    assert asked == []  # not signed in: only the playlist
+    signed_in(env, monkeypatch)
+    msg = app_module.job_check_untracked(NO_PANEL, True)
+    assert asked == [[A]] and "Newly unavailable: LiSA - Gurenge" in msg
+    app_module.job_check_untracked(NO_PANEL, True)
+    assert len(asked) == 1  # once a day
+    app_module.job_check_untracked(NO_PANEL, False)  # "Check now": always
+    assert len(asked) == 2
+    session.expire_all()
+    assert session.get(Track, t.id).needs_review
+
+
+def test_untracked_check_account_refused_changes_nothing(env, session, monkeypatch):
+    from music_organizer.services import videos
+    song(session, env, A, with_file=False)
+    signed_in(env, monkeypatch)
+    monkeypatch.setattr(untracked, "fetch_playlist", lambda url, cfg: {"entries": [entry(A, "LiSA - Gurenge")]})
+
+    def refuse(url, provider, **kw):
+        raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
+            {"error": {"message": "quota", "errors": [{"reason": "quotaExceeded"}]}}).encode()))
+    monkeypatch.setattr(youtube_account.http, "get_bytes", refuse)
+    msg = app_module.job_check_untracked(NO_PANEL, True)
+    assert "couldn't be checked through your YouTube account: Today's YouTube quota" in msg
+    assert session.exec(select(Source)).one().alive and videos.account_check_due()
+
+
+def test_check_with_account_country_blocks(env, session, monkeypatch):
+    """Blocked: judged for the country setting, else this computer's; with neither known, a block found before stays."""
+    from music_organizer import config
+    from music_organizer.services import videos
+    signed_in(env, monkeypatch)
+    for vid in (A, B, C, D):
+        song(session, env, vid, f"Artist {vid[0]} - Title {vid[0]}", with_file=False)
+    src = {s.external_id: s for s in session.exec(select(Source))}
+    src[D].alive, src[D].video_state = False, "blocked"  # yt-dlp found it blocked
+    session.commit()
+    answers = {A: {"status": FINE["status"], "contentDetails": {"regionRestriction": {"allowed": ["US", "CA"]}}},
+               B: {"status": FINE["status"], "contentDetails": {"regionRestriction": {"blocked": ["DE"]}}},
+               C: {"status": FINE["status"], "contentDetails": {"regionRestriction": {"blocked": ["FR"]}}},
+               D: FINE}
+    video_api(monkeypatch, answers)
+    monkeypatch.setattr(config, "windows_country", lambda: "")
+    env.country = ""
+    videos.check_with_account(session, env)  # no country known: no block is judged, D stays blocked
+    state = lambda: {s.external_id: s.video_state for s in session.exec(select(Source))}  # noqa: E731
+    assert state() == {A: "", B: "", C: "", D: "blocked"}
+    monkeypatch.setattr(config, "windows_country", lambda: "DE")  # this computer's country
+    assert videos.check_with_account(session, env) == ["Artist a - Title a", "Artist b - Title b"]
+    assert state() == {A: "blocked", B: "blocked", C: "", D: ""}
+    assert "your country (DE)" in src[A].unavailable_reason and src[D].alive
+    env.country = "us"  # the setting wins
+    src[A].alive = src[B].alive = True
+    src[A].video_state = src[B].video_state = ""
+    videos.check_with_account(session, env)
+    assert state() == {A: "", B: "", C: "", D: ""}
+
+
+def test_country_setting(env, monkeypatch):
+    """Picked from the list by name, typed as a name or a code; stored as the code. Only real countries."""
+    from music_organizer.services import videos
+    with TestClient(app) as client:
+        assert client.post("/settings", data={"country": "Germany"}).json()["country"] == "Germany (DE)"
+        assert load_config().country == "DE"
+        for wrong in ("Germanyy", "XX", "Fr (XX)"):
+            r = client.post("/settings", data={"country": wrong})
+            assert r.status_code == 400 and "no such country" in r.json()["error"]
+        assert load_config().country == "DE"  # nothing saved
+        (local_dir() / videos.ACCOUNT_CHECK_STAMP).write_text("2099-01-01", encoding="utf-8")
+        assert client.post("/settings", data={"country": "France (FR)"}).json()["country"] == "France (FR)"
+        assert load_config().country == "FR" and videos.account_check_due()  # another country: checked again
+        assert client.post("/settings", data={"country": "us"}).json()["country"] == "United States (US)"
+        page = client.get("/settings?tab=computer").text
+        assert 'value="United States (US)"' in page and '<option value="Åland Islands (AX)">' in page
+        assert client.post("/settings", data={"country": ""}).json()["country"] == ""  # this computer's again
+        assert load_config().country == ""

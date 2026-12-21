@@ -27,8 +27,10 @@ from markupsafe import Markup
 from sqlmodel import Session, func, select
 
 from music_organizer import install, procs, recycle, server
+from music_organizer import countries
 from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
+    windows_country,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, ChangeLog, Job, Playlist, PlaylistEntry, Source, Track, Untracked
@@ -350,7 +352,7 @@ def ago(when: datetime) -> str:
     return "just now"
 
 
-templates.env.globals.update(untracked_count=untracked_count)
+templates.env.globals.update(untracked_count=untracked_count, country_label=countries.label)
 templates.env.filters["ago"] = ago
 
 
@@ -458,12 +460,22 @@ def job_duplicates(ctx: jobs.JobContext) -> str:
 
 
 def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
-    """"Check now": the library folder, then the YouTube playlists, against the database. Imports nothing.
+    """"Check now": the library folder, then the YouTube playlists, against the database. Imports nothing. Signed in
+    to YouTube: then every video through the API (`videos.check_with_account`; auto_check: once a day).
     only_due: only the playlists that weren't read lately (auto_check)."""
     c = cfg()
     with _session() as s:
         files, fixed = untracked.check_files(s, c, ctx.progress)
         r = untracked.check_playlists(s, c, ctx.progress, only_due)
+        account_note = ""
+        if youtube_account.account(c) and (not only_due or videos.account_check_due()):
+            ctx.progress(0, 1, "Every video, through your YouTube account")
+            try:
+                r.newly_dead += [n for n in videos.check_with_account(s, c) if n not in r.newly_dead]
+                s.commit()
+            except youtube_account.AccountError as e:
+                s.rollback()
+                account_note = f" The videos couldn't be checked through your YouTube account: {e}"
         waiting = untracked.count(s, c)
     if fixed:
         request_export()
@@ -478,7 +490,7 @@ def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
         msg += f" Private or deleted, so it counts as empty: {', '.join(r.gone[:5])}."
     if r.unread:
         msg += " Couldn't read: " + " | ".join(r.unread[:5])
-    return msg
+    return msg + account_note
 
 
 def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[int]) -> str:
@@ -3017,7 +3029,8 @@ def settings_page(request: Request, problem: str = "", tab: str = "library", sho
     c = cfg()
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
                   tool_job=tool_job_running(), problem=problem, account=youtube_account.account(c),
-                  ENABLE_API=youtube_account.ENABLE_API,
+                  ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
+                  countries=countries.labels(),
                   data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
                   shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
                   new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)
@@ -3034,6 +3047,12 @@ async def save_settings(request: Request):
             val = str(form[f.name]).strip()
             if f.name == "categories":
                 current[f.name] = [x.strip() for x in val.split(",") if x.strip()]
+            elif f.name == "country":  # "Germany (DE)", "germany" or "de" -> "DE"
+                code = countries.code_of(val)
+                if code is None:
+                    return JSONResponse({"error": f"no such country: {val} (pick one from the list, or leave it empty "
+                                                  "for this computer's)"}, status_code=400)
+                current[f.name] = code
             else:
                 current[f.name] = val
     current["filename_templates"] = {
@@ -3052,11 +3071,13 @@ async def save_settings(request: Request):
                             .where(Track.db_status == "not_found")):
                 might_be_found_now(s, t)
             s.commit()
+    if new.region() != old.region():  # other videos may be blocked here: the next automatic check asks again
+        (local_dir() / videos.ACCOUNT_CHECK_STAMP).unlink(missing_ok=True)
     renaming = (old.folder_template, old.filename_template, old.filename_templates) != \
         (new.folder_template, new.filename_template, new.filename_templates)
     if renaming:
         jobs.submit("rename", "Rename files to the new naming", job_rename_all)
-    return JSONResponse({"ok": True, "renaming": renaming})
+    return JSONResponse({"ok": True, "renaming": renaming, "country": countries.label(new.country)})
 
 
 # ---------------- online services ----------------

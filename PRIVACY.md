@@ -7,7 +7,8 @@ Signing in is optional. You do it with a Google app that you registered yourself
 - **What LibSync asks Google for:** permission to manage your YouTube account (`https://www.googleapis.com/auth/youtube`).
   Google has no smaller permission that can change playlists.
 - **What it does with it:** it reads the name of your channel and which playlists belong to it, reads the entries of your
-  imported playlists, removes a video from a playlist when you click Delete and confirm it, puts another video in the
+  imported playlists, reads whether the videos of your songs are still available (deleted, private, age-restricted or
+  blocked in your country; once a day), removes a video from a playlist when you click Delete and confirm it, puts another video in the
   place of a song's old one when you click "Replace song on Youtube", and adds or removes a song's video when you add, remove
   or delete the song and choose in the confirmation window that YouTube changes too. Nothing else is changed.
 - **What is stored:** the sign-in (a refresh token), the name and id of your channel and the names of those playlists, in

@@ -15,6 +15,7 @@ import shutil
 import threading
 import time
 from dataclasses import dataclass
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -78,6 +79,50 @@ def video_label(src: Source | None) -> str:
     if src.video_state in VIDEO_STATES:
         return VIDEO_STATES[src.video_state]
     return "Video" if src.alive else "Video gone"
+
+
+ACCOUNT_CHECK_STAMP = "videos-checked.txt"  # in local_dir(): the day of the last check with the YouTube account
+
+
+def account_check_due() -> bool:
+    """Not checked with the YouTube account today yet (once a day, at app start or when the Import page opens)."""
+    try:
+        return (local_dir() / ACCOUNT_CHECK_STAMP).read_text(encoding="utf-8").strip() != date.today().isoformat()
+    except OSError:
+        return True
+
+
+def check_with_account(session: Session, cfg: Config) -> list[str]:
+    """Every upload the library uses or keeps (not suggestions, not wrong ones), asked through the YouTube Data API: 50
+    videos per unit, so the whole library costs a few units. Sees deleted, private, 18+ and (for `cfg.region()`, the
+    country setting or this computer's) blocked videos, also those in no playlist; not members-only videos, so that
+    state stays as it was (and "blocked" too while no country is known). Returns the songs whose video is newly
+    gone. Raises youtube_account.AccountError (nothing changed). Commits nothing."""
+    from music_organizer.sources import youtube_account  # noqa: PLC0415
+    sources = list(session.exec(select(Source).where(Source.platform == "youtube", Source.suggested == False,  # noqa: E712
+                                                     Source.rejected == False, Source.track_id != None)))  # noqa: E711, E712
+    country = cfg.region()
+    states = youtube_account.video_states(cfg, list(dict.fromkeys(s.external_id for s in sources)), country)
+    unseen = ("members",) if country else ("members", "blocked")  # what the API can't tell: it may still be so
+    newly_dead: list[str] = []
+    for src in sources:
+        state, reason = states.get(src.external_id, ("", ""))
+        if state in DEAD_STATES and not src.alive:
+            continue  # dead already: what it was found to be stays, with its reason
+        if state not in DEAD_STATES and src.video_state in unseen:
+            continue
+        was_alive = src.alive
+        set_video_state(src, state, reason)
+        session.add(src)
+        if was_alive and not src.alive:
+            track = session.get(Track, src.track_id)
+            if track is not None and track.preferred_source_id in (None, src.id):
+                track.needs_review = True
+                session.add(track)
+                newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
+    local_dir().mkdir(parents=True, exist_ok=True)
+    (local_dir() / ACCOUNT_CHECK_STAMP).write_text(date.today().isoformat(), encoding="utf-8")
+    return newly_dead
 
 
 # ---------- a video LibSync never saw ----------

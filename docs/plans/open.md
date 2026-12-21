@@ -5,8 +5,9 @@ The finished plans (app lifecycle, dead videos) are described as built in [app-l
 (`docs/plans/app-lifecycle.md`, `docs/plans/dead-videos.md`).
 
 ## Videos
-- **Scheduled video check:** each day a small batch of the videos checked longest ago (e.g. 30, so each about once a
-  week), as a stoppable job; setting on/off and batch size. Uses `Source.last_checked`.
+- **Scheduled yt-dlp video check without a sign-in:** a daily batch of the videos checked longest ago (e.g. 30), for
+  country blocks and 18+ of songs outside playlists. Decided 2026-12-21: not needed; signed in, the daily account
+  check covers deleted, private and 18+ videos, and the rest shows at a download.
 - **Test cookies** button (reads one known 18+ video: works / not age-verified / expired) and a banner for expired
   cookies instead of a per-download message.
 - **No file, no sound check:** a candidate upload of a song with a MusicBrainz recording could be checked through

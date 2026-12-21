@@ -21,6 +21,23 @@ drops cookies YouTube expired. Signed-in requests need YouTube's JavaScript chal
 they may have expired or the account isn't age-verified. Firefox cookies can be read directly; Chrome/Edge need a
 `cookies.txt` export (ideally from a private window, which then is closed).
 
+## How a video is checked
+| Way | When | Sees | Videos |
+|---|---|---|---|
+| Playlist listing (`untracked.compare` → `update_known`) | Import, *Check now*, automatic check (app start, Import page; playlists not read for 6 h) | gone (deleted, private, terminated), members only, back again | those in an imported playlist |
+| YouTube account (`videos.check_with_account`, `youtube_account.video_states`) | Signed in only: in the same check job, once a day (`local_dir()\videos-checked.txt`), and on every *Check now* | gone (missing, private, upload deleted/rejected), blocked in your country, 18+, back again | every upload the songs use or keep (not suggestions or wrong ones) |
+| yt-dlp per video (*Check Video*, a download) | On request | everything, also country blocks | the chosen songs |
+
+The account check costs 1 unit per 50 videos. Country blocks (`contentDetails.regionRestriction`, `youtube_account.blocked_in`)
+are judged for `Config.region()`: the setting *Your country* (Settings → This computer → App; a dropdown of country names
+you can type into, stored as the ISO code, `countries.py`), else this computer's
+Windows region (`config.windows_country`); with neither known it leaves "blocked" alone. It can't see members-only
+videos and leaves that state alone; a video already dead keeps its state and reason. Changing the country makes the
+next automatic check run again. A refused or failed call changes nothing (the job
+message says why) and the check is tried again at the next start. Newly dead videos mark their song for review, as
+the playlist listing does. Not signed in, country blocks and 18+ show up only at a download or *Check Video* (yt-dlp judges blocks by where the
+computer actually is).
+
 ## Check Video (`videos.check_video`)
 One call per upload of the song; stores the state. Gone / blocked / members → dead, song marked for review; back →
 Video. Names don't change, except:

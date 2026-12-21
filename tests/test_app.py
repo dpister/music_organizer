@@ -730,7 +730,7 @@ def test_settings_page_keeps_what_it_does_not_show_and_edits_noise_words(env, se
                                            "filename_template": c.filename_template,
                                            "filename_template__Game": c.filename_templates["Game"],
                                            "anime_name_language": "english"})
-        assert r.json() == {"ok": True, "renaming": False} and "Save</button>" not in page
+        assert r.json() == {"ok": True, "renaming": False, "country": ""} and "Save</button>" not in page
         bad = client.post("/settings", data={"library_root": c.library_root, "cookies_file": "Z:/nope/cookies.txt"})
         assert bad.status_code == 400 and "cookies_file not found" in bad.json()["error"]
         new = load_config()

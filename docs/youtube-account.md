@@ -1,6 +1,7 @@
 # The YouTube account (optional)
 
-Needed only to **change** YouTube playlists; reading them uses yt-dlp (no sign-in for public and unlisted, cookies for
+Needed to **change** YouTube playlists, and used for the daily check of every video ([uploads.md](uploads.md#how-a-video-is-checked)).
+Playlists are read with yt-dlp (no sign-in for public and unlisted, cookies for
 your private ones). `sources/youtube_account.py`: `call()` is the only door to the YouTube Data API. What it reads,
 stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with any change.
 
@@ -36,4 +37,5 @@ your own Google app (steps in Settings); quota (10 000 units/day) and limits are
   `http://127.0.0.1:8765/app/youtube/callback`. Scope `https://www.googleapis.com/auth/youtube` (no narrower one can edit playlists).
 - Client ID and secret: this computer's `settings.json`; refresh token: `local_dir()\youtube-account.json`; never in the
   library. *Sign out* deletes and revokes it.
-- Cost: reading 1 unit per 50 entries, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).
+- Cost: reading 1 unit per 50 entries or videos, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).
+  The daily video check of a library of 1000 songs costs about 20 units.

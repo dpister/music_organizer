@@ -33,7 +33,7 @@ EXIT_DATA_MOVE_FAILED = 76  # the server's exit code when moving the old data/ f
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
                              "ffmpeg_location", "open_in", "fpcalc_banner_hidden",
-                             "google_client_id", "google_client_secret"})
+                             "google_client_id", "google_client_secret", "country"})
 
 
 def local_dir() -> Path:
@@ -46,6 +46,29 @@ def local_dir() -> Path:
         return Path(os.environ["MUSIC_ORGANIZER_DATA"]) / "local"
     base = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
     return Path(base) / "LibSync"
+
+
+def windows_country() -> str:
+    """This computer's country as Windows has it (Settings → Time & language → Region), ISO 3166 two letters, e.g.
+    "DE"; "" if it can't be read."""
+    if sys.platform != "win32":
+        return ""
+    import ctypes  # noqa: PLC0415
+    try:
+        buf = ctypes.create_unicode_buffer(16)
+        if ctypes.windll.kernel32.GetUserDefaultGeoName(buf, len(buf)) > 0 and len(buf.value) == 2 and buf.value.isalpha():
+            return buf.value.upper()
+    except (AttributeError, OSError):  # Windows before 10 (1709): the older two calls
+        pass
+    try:
+        k = ctypes.windll.kernel32
+        geo = k.GetUserGeoID(16)  # GEOCLASS_NATION
+        buf = ctypes.create_unicode_buffer(16)
+        if k.GetGeoInfoW(geo, 4, buf, len(buf), 0) > 0 and len(buf.value) == 2:  # GEO_ISO2
+            return buf.value.upper()
+    except (AttributeError, OSError):
+        pass
+    return ""
 
 
 def local_settings_path() -> Path:
@@ -134,6 +157,13 @@ class Config:
     ffmpeg_location: str = ""
     # "window" (its own app window; needs Microsoft's WebView2, part of Windows) or "tab" (a tab in your browser).
     open_in: str = "window"
+    # Where you are, ISO 3166 two letters ("DE", countries.py): which videos are blocked here (the YouTube account's video check).
+    # Empty = this computer's country (windows_country()).
+    country: str = ""
+
+    def region(self) -> str:
+        """The country videos are judged for: the setting, else this computer's ("" if neither is known)."""
+        return (self.country.strip() or windows_country()).upper()
 
     @property
     def library_path(self) -> Path:
@@ -147,6 +177,9 @@ class Config:
             errors.append("library_root is required")
         if self.open_in not in OPEN_IN:
             errors.append(f"open_in must be one of {OPEN_IN}")
+        from music_organizer.countries import COUNTRIES  # noqa: PLC0415
+        if self.country.strip() and self.country.strip().upper() not in COUNTRIES:
+            errors.append(f"no such country: {self.country} (pick one from the list, or leave it empty for this computer's)")
         if self.cookies_file.strip() and not Path(self.cookies_file.strip()).is_file():
             errors.append(f"cookies_file not found: {self.cookies_file}")
         return errors

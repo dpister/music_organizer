@@ -204,6 +204,47 @@ def playlist_places(cfg: Config, url: str) -> dict[str, list[tuple[str, int]]]:
             return places
 
 
+GONE_UPLOADS = ("deleted", "failed", "rejected")  # status.uploadStatus of a video YouTube doesn't play
+
+
+def blocked_in(details: dict, country: str) -> bool:
+    """contentDetails.regionRestriction: a list of the countries that may watch it, or of those that may not."""
+    rule = details.get("regionRestriction") or {}
+    if not country:
+        return False
+    if "allowed" in rule:
+        return country not in rule["allowed"]
+    return country in (rule.get("blocked") or [])
+
+
+def video_states(cfg: Config, ids: list[str], country: str = "") -> dict[str, tuple[str, str]]:
+    """What YouTube says about these videos, 50 per request (1 unit each): {id: (state, reason)} with state "" (fine),
+    "age" (18+), "blocked" (not in `country`; only judged when it is known) or "gone". A video YouTube doesn't return
+    is deleted or someone else's private one: "gone". The API doesn't show members-only videos. Raises AccountError
+    (nothing is answered then)."""
+    states: dict[str, tuple[str, str]] = {}
+    for i in range(0, len(ids), 50):
+        part = ids[i:i + 50]
+        answer = call(cfg, "videos", {"part": "status,contentDetails", "id": ",".join(part), "maxResults": "50"})
+        for item in answer.get("items") or []:
+            status, details = item.get("status") or {}, item.get("contentDetails") or {}
+            upload = status.get("uploadStatus", "")
+            if upload in GONE_UPLOADS:
+                why = status.get("rejectionReason") or status.get("failureReason") or upload
+                states[item["id"]] = ("gone", f"YouTube: {upload} ({why})" if why != upload else f"YouTube: {upload}")
+            elif status.get("privacyStatus") == "private":
+                states[item["id"]] = ("gone", "YouTube: private video")
+            elif blocked_in(details, country):
+                states[item["id"]] = ("blocked", f"YouTube: not available in your country ({country})")
+            elif (details.get("contentRating") or {}).get("ytRating") == "ytAgeRestricted":
+                states[item["id"]] = ("age", "YouTube: age-restricted")
+            else:
+                states[item["id"]] = ("", "")
+        for vid in part:
+            states.setdefault(vid, ("gone", "YouTube: not found (deleted, or a private video)"))
+    return states
+
+
 def insert_video(cfg: Config, url: str, video_id: str, position: int | None = None) -> None:
     """Put a video into a playlist on YouTube at that position (None: at the end; 50 units). A playlist YouTube sorts itself (by date,
     by views) takes no position: YouTube puts it where it belongs."""

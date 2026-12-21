@@ -5,7 +5,7 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | Place | `config.` | What |
 |---|---|---|
 | `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, AcoustID key), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in"), `api_usage.json`, `logs\`, `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`. |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`. |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
   `name_rules_version` runs one-off setting migrations.

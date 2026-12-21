@@ -23,7 +23,7 @@ What each service is used for, its limits and what is sent. How the answers are 
 | AniList | `anilist` | Official names, id, season (prequel chain), "is this an anime?" | `graphql.anilist.co` (POST) |
 | VocaDB | `vocadb` | Producer of a voices-only song: one title search per check | `vocadb.net/api/songs` |
 | YouTube (yt-dlp) | `youtube` | Playlist import/check, video details, downloads (IPv4 first), *Check Video* (one call per upload), *Find another Upload* (≤ 3 searches + preview audio) | yt-dlp; optional cookies |
-| YouTube Data API | `youtube_api` | Optional own Google app: sign-in, channel name, owned playlists, removing / inserting playlist items ([youtube-account.md](youtube-account.md)). Playlists are still read with yt-dlp | `accounts.google.com`, `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` |
+| YouTube Data API | `youtube_api` | Optional own Google app: sign-in, channel name, owned playlists, the state of every video (`videos.list`, 50 per call, once a day; country blocks judged locally), removing / inserting playlist items ([youtube-account.md](youtube-account.md)). Playlists are still read with yt-dlp | `accounts.google.com`, `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` |
 | Wayback Machine | `archive` | What a video was that died before LibSync saw it: copy list, then binary search (≤ ~10 reads) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` |
 | Cover images | `images` | YouTube thumbnails, Cover Art Archive, Deezer and Apple images | image URLs |
 | GitHub | `github` | Only on "Download it" / "Download the latest version": latest release of ffmpeg (`yt-dlp/FFmpeg-Builds`), fpcalc (`acoustid/chromaprint`) or Deno, then its zip | `api.github.com/repos/<repo>/releases/latest`, asset URL |
@@ -79,5 +79,6 @@ AniList and iTunes set the pace of a full check (a few seconds per song).
 - Search terms (titles, artists, anime names, video ids/URLs). AcoustID: fingerprint, length and your key. VocaDB: the
   title. Wayback Machine: the video's watch URL. GitHub: the release URLs.
 - Cookies: only to YouTube via yt-dlp, only where needed ([uploads.md](uploads.md#18-and-cookies)).
-- YouTube Data API: your sign-in and playlist ids, plus video ids and positions when changing a playlist.
+- YouTube Data API: your sign-in and playlist ids; the ids of the library's videos (daily check); video ids and
+  positions when changing a playlist.
 - Sound comparison of uploads and duplicate detection run locally. Nothing else: no library contents, paths or account data.

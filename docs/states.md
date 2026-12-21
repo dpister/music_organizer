@@ -92,14 +92,14 @@ Only through something you do, or something going offline.
 
 | Part | Turns orange when |
 |---|---|
-| Video | A playlist import, download or *Check Video* finds it gone, blocked, members only or 18+. |
+| Video | A playlist import or check, the daily account check, a download or *Check Video* finds it gone, blocked, members only or 18+. |
 | Database | You edit title, artist, series or variant; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
 | Data | A search judges differently; you remove the Data approval or the entry. |
 | Cover | You choose No cover, or an automatic cover has no thumbnail to fall back on. |
 | File | The file is no longer where the app put it. |
 
-Health checks: Video is not checked on a schedule (*Check Video*, a playlist listing: only deleted/private/members,
-a failed download). File: on every row render. Database entry: never; a deleted entry shows only when an action reads
+Health checks: Video: the playlist listing (deleted/private/members), signed in a daily check of every video through
+the YouTube account (also 18+), *Check Video*, a failed download ([uploads.md](uploads.md#how-a-video-is-checked)). File: on every row render. Database entry: never; a deleted entry shows only when an action reads
 it again ("no longer has the entry", nothing changes).
 
 ## What always holds

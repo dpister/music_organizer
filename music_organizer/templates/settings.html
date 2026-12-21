@@ -198,6 +198,13 @@
       <span class="muted small">Takes effect the next time LibSync starts.<br>
         If run in a browser tab, LibSync cannot tell it was closed.
         LibSync then runs until you quit it using the button on the top right, and an icon in the taskbar tray stays visible.</span></label>
+    <label>Your country
+      <input name="country" value="{{ country_label(c.country) }}" data-saved="{{ country_label(c.country) }}"
+             list="countries" class="combo" autocomplete="off"
+             placeholder="{{ computer_country or '' }}">
+      <datalist id="countries">{% for name in countries %}<option value="{{ name }}">{% endfor %}</datalist>
+      <span class="muted small">Pick from the list or type to filter. Empty: this computer's country{% if computer_country %} ({{ computer_country }}){% else %} (Windows doesn't say which){% endif %}.
+        Signed in to YouTube, the daily check of every video marks the ones that are blocked here as "Blocked here".</span></label>
   </fieldset>
 
   <fieldset class="box">
@@ -244,11 +251,36 @@
       const r = await fetch('/settings', {method: 'POST', body: new URLSearchParams(new FormData(form))}).catch(() => null);
       const answer = r ? await r.json().catch(() => null) : null;
       if (!r || !answer) return show('Not saved: the app did not answer', 'err');
-      if (!r.ok) return show('Not saved: ' + answer.error, 'err');
+      const country = form.elements.country;
+      if (!r.ok) {
+        if (country && answer.error.startsWith('no such country')) country.value = country.dataset.saved;  // back to what is stored
+        return show('Not saved: ' + answer.error, 'err');
+      }
+      if (country) country.dataset.saved = answer.country || '';
       const at = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
+      if (form.elements.country && document.activeElement !== form.elements.country) form.elements.country.value = answer.country || '';
       show(`Saved ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found', true);
     }
     const queue = () => { running = running.then(save); };  // one after the other, in the order you changed things
+    // Your country: only a country of the list. What you typed is matched by name, code or the whole entry ("germany",
+    // "de", "Germany (DE)"; case and accents ignored) and shown as the entry; anything else puts back the stored one.
+    const country = form.elements.country;
+    if (country) country.addEventListener('change', e => {
+      const fold = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+      const typed = fold(country.value);
+      const entries = [...document.getElementById('countries').options].map(o => o.value);
+      const hit = !typed ? '' : entries.find(v => {
+        const [, name, code] = v.match(/^(.*) \((\w\w)\)$/);
+        return [fold(v), fold(name), code.toLowerCase()].includes(typed);
+      });
+      if (hit === undefined) {
+        e.stopImmediatePropagation();  // nothing to save
+        country.value = country.dataset.saved;
+        show('Not saved: no such country. Pick one from the list, or leave it empty for this computer\'s.', 'err');
+        return;
+      }
+      country.value = hit;
+    }, true);
     form.addEventListener('change', e => { if (e.target.form === form) queue(); });  // not the library folder field
     form.addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
   })();
