@@ -1,7 +1,7 @@
 # LibSync docs
 
 The docs describe what the code does. Update the matching file with every change; diagnosed failures of check runs go
-in [failures/](failures/) (one file per run), ideas not built in [plans/open.md](plans/open.md).
+in [failures/](failures/) (one file per run), ideas not built in [plans/open.md](plans/open.md), code reviews in [review/](review/).
 
 | File | About |
 |---|---|
