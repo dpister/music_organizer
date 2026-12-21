@@ -1,0 +1,45 @@
+# Audio files, tags and playlists
+
+Each song is stored once (`AudioFile.path`, relative to the library root). Playlists are published as `.m3u` files and
+a tag. Code: `metadata/tagger.py`, `services/library.py` (`sync_track_file`), `services/file_info.py`,
+`sources/download.py`, `export/playlists.py`.
+
+## Audio files
+- Formats (`Config.audio_format`, library setting): **mp3** = V0 transcode (most compatible, default); **m4a** / **opus**
+  keep YouTube's stream (`-codec:a copy`). The library keeps `.mp3`, `.m4a`, `.opus` (`tagger.AUDIO_EXTENSIONS`).
+- Downloads go through `local_dir()\staging` and are then moved into the library; a running download stops at once on ✕ Stop.
+- ffmpeg is required for downloads ([data-locations.md](data-locations.md#programs)).
+
+## File names and folders
+Templates in the library's `settings.json` (`Config`), rendered by `tagger.render_relative_path`:
+- `folder_template` (default `{category}/{group}`; "" = all in the library root; not on the Settings page).
+- `filename_template` (default `{main_artist} - {title}{variant_suffix}`) and per category `filename_templates`
+  (default Game: `{series|main_artist} - {title}{variant_suffix}`).
+- Placeholders: `title`, `artist`, `main_artist` (artist without a remixer the title names), `theme` (Info), `series`,
+  `group` (series, else artist), `category`, `variant`, `variant_suffix`, `year`. `{a|b}` = first non-empty. Empty
+  brackets, dangling dashes and double spaces are tidied away.
+- Each component is made safe for Windows and Android (illegal characters → `_`, reserved names, ≤ 100 characters).
+  Two songs with one name: the second gets " [<track id>]". A file LibSync doesn't know is never overwritten.
+- `sync_track_file` renames and retags after every change of a field, the cover or a playlist; empty folders left
+  behind are removed. Many songs at once: `app.job_sync_files`.
+
+## What is written into a file
+- Ordinary tags: title, artist, series (album), category (genre), year, variant, playlists (`PLAYLISTS` / Grouping,
+  joined by "; "), cover.
+- The link: `SOURCE_ID` (`youtube:<id>`) and the address in the comment: the song's video.
+- `LIBSYNC` (JSON, `services/file_info.py`): the upload the sound came from (if not the song's video); the song's
+  uploads with title, channel, length, state (original, replacements, merged; not suggestions or wrong ones); Info,
+  hints, locks, approvals, database entry, rejected entries, whose cover it is. A new `Track` column you set or the app
+  concludes belongs in `file_info.KEPT`.
+- Written with every tag change; what changes without one (a lock) at the next library folder check, and before
+  *Delete Song* with *Keep the file*.
+- Re-imported, such a file is the song it was, without a new search. If the library has the song, the database wins
+  (only unknown uploads are added). A file with only a link is taken as right: the sound came from that video.
+
+## Playlists (`export/playlists.py`)
+- One `.m3u` per playlist (UTF-8, `#EXTM3U`, paths relative to the playlist folder `Config.playlist_dir`, default the
+  library root), with `#EXTINF` length and "Artist - Title". Songs without a file are left out.
+- The second line is `playlists.M3U_MARKER`: only files with it are ever deleted (renamed or removed playlists, `.m3u8`
+  of older versions).
+- The playlist tag is rewritten only in files whose playlists changed.
+- Recommended players: Musicolet, Poweramp (Android), MusicBee, foobar2000 (PC).

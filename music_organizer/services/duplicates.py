@@ -1,6 +1,6 @@
 """Possible duplicates: two songs of the library that are probably the same one (two uploads of it, usually).
 
-Three signs, each enough on its own (docs/matching-rules.md, "Possible duplicates"):
+Three signs, each enough on its own (docs/duplicates.md):
   - sound: the two files sound the same (their stored fingerprints, compared on this computer)
   - entry: both are matched to the same database entry, with the same variant
   - names: the same title and variant, and an artist in common

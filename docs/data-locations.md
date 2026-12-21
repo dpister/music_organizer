@@ -1,0 +1,46 @@
+# Where data lives
+
+Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/session.py`.
+
+| Place | `config.` | What |
+|---|---|---|
+| `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, AcoustID key), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in"), `api_usage.json`, `logs\`, `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`. |
+
+- `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
+  `name_rules_version` runs one-off setting migrations.
+- New model fields are added as columns on startup (`db/session.py`), plus one-off data migrations there.
+- **Overrides:** `LIBSYNC_LOCAL` (tests) replaces `local_dir()`; `MUSIC_ORGANIZER_DATA` (trial run on a database copy)
+  replaces `get_data_dir()` and puts computer settings in its `local` folder, never the real library.
+
+## Choosing a library
+- Not set up (`config.is_set_up()`): every page leads to the welcome page; the database isn't opened.
+- A folder without `.libsync\library.db` becomes a library only after "Create a new, empty library?" (welcome page,
+  Open another library). On a new computer, wait until Syncthing has brought the database over.
+- **Open another library** saves the pointer and restarts (the database is opened once per run). The folder picker is
+  pywebview's dialog in the window; typed in a browser tab.
+- **Move library here** (an empty folder): always copies, checks the database copy, switches, restarts; the restarted
+  server deletes old files that have a same-size copy (others stay) and empty folders, Syncthing's `.stfolder` first (so
+  Syncthing stops instead of syncing deletions). `desktop.ini` / `Thumbs.db` and the old folder stay. A stopped or
+  failed copy removes what it copied.
+- The repo's old `data/` is moved once at server start (`library_dir.migrate_legacy`, renamed `data.moved`); on failure
+  nothing changes and the server exits with 76.
+
+## Several computers
+- **In use** (`in-use.json`: computer, pid, since, last_seen; heartbeat every 60 s, stale after 180 s): another computer
+  with a fresh marker → a warning page, "Open it here anyway" takes it over. The database isn't touched until settled.
+- **Sync conflicts:** a Syncthing `library.sync-conflict-*.db` in `.libsync` → a banner on every page with each song
+  count (`library_dir.db_conflicts`). *Use the other one* swaps at the next start (`finish_swap`); *Keep this one* moves
+  it to `backups`. Nothing deleted.
+- **Backups:** daily `backups\library-YYYY-MM-DD.db` via the SQLite backup API, last 7 kept (`BACKUPS_KEPT`).
+- Phone sync: exclude `.libsync` (players don't need it; `.nomedia` hides it from Android's media scan).
+
+## Programs
+ffmpeg (downloads), fpcalc (fingerprints) and Deno (signed-in yt-dlp): the folder set in Settings (not Deno), else
+PATH, else a copy downloaded on request (Settings, ffmpeg banner) into `local_dir()\tools\<program>`
+(`services/tools.py`: GitHub release for this computer, SHA-256 required and checked, only the program files extracted,
+an older copy replaced only once the new one starts). `tools.ffmpeg_dir`, `fpcalc_path`, `deno_path`.
+
+## Deleting user files
+Never delete files LibSync didn't create (m3u: `playlists.M3U_MARKER`). Exceptions you ask for go to the Recycle Bin
+(`recycle.py`): *Delete* on an untracked file, Delete Song without *Keep the file*, an overwritten or unused merged file.

@@ -40,8 +40,8 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
   library folder).
 - **On this computer**, in `%LOCALAPPDATA%\LibSync`: the folder of the library, the program paths (ffmpeg, fpcalc,
   cookies), the window size, usage counts of the online services, logs and unfinished downloads.
-- Settings has both parts ("This library" / "This computer"). **📂 Open another library** switches to another
-  folder; **🚚 Move library here** moves the songs and `.libsync` to an empty folder.
+- Settings has both parts ("This library" / "This computer"). **Open another library** switches to another
+  folder; **Move library here** moves the songs and `.libsync` to an empty folder.
 - Syncing to your phone: leave `.libsync` out (Syncthing: add `.libsync` to the folder's ignore patterns). Your
   player doesn't need it, and it has a `.nomedia` file so Android's media scan skips it anyway.
 - Only one computer should have a library open at a time: LibSync warns when another computer has it open.
@@ -76,27 +76,31 @@ Identifies downloaded songs by their sound (AcoustID → MusicBrainz). It needs 
    - Check: **Settings** shows that fpcalc is found.
 2. **AcoustID API key** (free)
    - Log in at https://acoustid.org/new-application and register an application (any name).
-   - Paste the key into **Settings → AcoustID API key**.
+   - Paste the key into **Settings → This library → AcoustID API key**.
 
 The key is stored with the library (`.libsync\settings.json`), so every computer that opens it has it.
 
-### Private playlists (optional)
-Export your YouTube cookies to a `cookies.txt` file and enter its path in **Settings → Cookies file**.
+### Private playlists and 18+ videos (optional)
+Export your YouTube cookies to a `cookies.txt` file (from a private browser window, then close it) and enter its path in
+**Settings → This computer → Cookies file**. They are only used where YouTube needs a sign-in. 18+ videos also need
+Deno (**Download it** in Settings) and an age-verified account.
+
+### Changing your YouTube playlists (optional)
+Deleting, replacing or adding videos in your YouTube playlists needs a sign-in with a Google app you register yourself
+(steps in **Settings → This computer → YouTube playlists**). What LibSync does with it: [PRIVACY.md](PRIVACY.md).
 
 ## How it works
 - **Track** = the song. **Source** = an upload of it (it can die and be replaced). **AudioFile** = the file on disk.
 - Importing a playlist snapshots every video (title, channel, length, thumbnail), so a deleted video never loses the song.
-- **Names are only trusted when a database confirms them** (Deezer, iTunes, MusicBrainz, AcoustID, anime databases)
-  or when you approve them. Title, artist, variant and length must all agree.
-- **Variants** (nightcore, slowed, sped up, remix…) are kept separate: a nightcore upload never matches the original.
-- **Editing:** click a cell. ✓ saves a guess (the database may still correct it), 🔒 saves and locks it
-  (never changed automatically). Every change has history and undo.
-- **Alternative names** (romaji / English / Japanese, old artist names) are collected on the **Names** page.
-- **Playlists without duplicates:** files live once in `/Library`. Each playlist is published as
-  1. an `.m3u` file (relative paths) in the library,
-  2. the `Grouping` / `PLAYLISTS` tag inside each file.
-- All online services are rate limited and counted (**Settings → Online services**). Which services, their
-  limits and what is sent: [docs/apis.md](docs/apis.md).
+- **Names are only trusted when a database confirms them** (title, artist, variant and length must agree) or when you
+  approve them. Variants (nightcore, slowed, remix…) are kept apart from the original.
+- **Editing:** click a cell. The lightbulb saves a hint (searched with; a database may still correct it), the lock
+  saves and locks it (never changed automatically). Every change has history and undo.
+- **Alternative names** (romaji / English / Japanese, old artist names) are on the **Names** page.
+- **Playlists without duplicates:** each song is stored once; playlists are `.m3u` files (relative paths) plus a
+  `Grouping` / `PLAYLISTS` tag in each file.
+- All online services are rate limited and counted (**Services** page): [docs/apis.md](docs/apis.md).
+- How everything works in detail: [docs/README.md](docs/README.md).
 
 Recommended players: **Musicolet** or **Poweramp** (Android), **MusicBee** or **foobar2000** (PC). Sync the library folder to your phone with **Syncthing**.
 

@@ -122,7 +122,7 @@ async def library_gate(request: Request, call_next):
     return RedirectResponse(gate, status_code=303)
 templates = Jinja2Templates(directory=HERE / "templates")
 # One name (and emoji) per action, used by the state menus of a row, the Actions box and the song page alike.
-# What each action does to the other states of a song: docs/song-states.md.
+# What each action does to the other states of a song: docs/actions.md.
 # One name and one icon per action, everywhere (buttons, menus, help texts): L.<action> is the button content
 # (icon + name), N.<action> the plain name for titles and confirmations, I.<action> the icon alone (its name on hover). Icons: static/icons.svg (Lucide).
 ACTIONS = {

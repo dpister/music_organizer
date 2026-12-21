@@ -328,7 +328,7 @@ def test_check_starts_from_the_video_and_keeps_hints(env, session, monkeypatch):
         ("artist", "Amk", "Konran-P"), ("title", "Music mode", "GAME OVER")]  # one entry per field
 
 
-# ---------- song states: what each action does to the other states (docs/song-states.md) ----------
+# ---------- song states: what each action does to the other states (docs/actions.md) ----------
 
 class _Ctx:
     job_id = 0

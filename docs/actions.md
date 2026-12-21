@@ -1,0 +1,107 @@
+# Actions and their side effects
+
+What each action changes in the five parts of a [song state](states.md). Video and upload actions:
+[uploads.md](uploads.md). Merge: [duplicates.md](duplicates.md). Stop / Quit: [jobs.md](jobs.md). Names and icons:
+`app.ACTIONS`; where the buttons are and which ask first: [ui.md](ui.md).
+
+Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill_data`, `reset_song`, `row_action`,
+`bulk_edit`), `services/matching.py` (`check_track`, `approve`, `unapprove`, `mark_not_found`, `remove_entry`,
+`forget_wrong_entries`, `judge_data`, `redetect_cover`). Tests: `tests/test_app.py`, "song states".
+
+"Names back to the video" below always means: automatic fields only; hints and locks stay.
+
+## Database
+### Search Databases (`app.run_check`, the only search of one song)
+DB approved: skipped. Otherwise:
+1. Names back to the video (`naming.start_from_video`).
+2. Search ([order](matching.md#order-of-a-check)), wrong entries left out → Database, Unsure or Not in DB.
+3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure + names fit the video → entry's
+   names as best guess (`_apply_entry`), Data?. Unsure + video contradicts, or Not in DB → video's names (anime info
+   still filled in), Data?.
+4. Cover: automatic cover = entry's for Database, else thumbnail.
+5. File renamed and retagged, embedded cover replaced.
+6. Databases unreachable: nothing changes.
+
+History keeps one entry per changed field per check (`log_net_changes`), not the reset and refill separately.
+
+**Recheck changed songs** runs this for every song edited by hand since its last search (`db_edited`). No selection.
+Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
+
+### Use found DB Entry (Unsure)
+Re-runs the check with `accept=<db_id>`: the entry is read by id (not searched) and counts as a match, even where the
+video says otherwise. Data approved. Nothing else searched.
+
+### Add own DB Entry
+A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_from_link` / `fetch_entry`,
+`check_track(own=...)`). Only that entry is judged; it is **never discarded**.
+- Same checks as a found entry: title, artist, version, length, [fits the video](matching.md#fits-the-video).
+- Downloaded song: if AcoustID is sure the file is another artist's recording or another song of the same artists,
+  the entry is doubted. MusicBrainz entries compare by recording id; Deezer/Apple by artist and title, with the
+  fingerprint-vs-video rules (alternative names count; across scripts the artist decides).
+- Pass → Database. Fail → Unsure with the reason; names stay the video's unless only length/version is in doubt (best guess).
+- Ends a DB approval; removes a wrong mark of that entry. An unreadable link changes nothing.
+
+### Approve without DB Entry
+"No entry needed." An existing entry is removed first as by *Remove DB Entry* (not marked wrong) → names back to the
+video, automatic cover → thumbnail. DB approved, Data counts as approved. Searches skip the song until *Add own DB
+Entry* or *Remove DB approval*.
+
+### Remove DB approval
+Back to Check DB / Not in DB. Names and cover unchanged. Data orange unless approved separately.
+
+### Remove DB Entry / Mark wrong DB Entry (songs with an entry)
+- Database: Check DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
+- Names back to the video (may ask the anime databases); a year the entry gave is removed.
+- Data? (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
+- `app.reject_entry` (mark) / `drop_entry` (remove). Several songs: `app.job_bulk_entries`.
+
+### Forget wrong DB Entries
+List emptied (or one entry, from the song page) → Check DB (the last search left them out). Nothing else.
+
+## Data
+### Fill in Data automatically (`app.fill_data`)
+- With an entry: re-read by id, names filled in as after a search that found it; nothing searched. Matched stays
+  matched; Unsure is judged again (best guess or video's names).
+- Without: what an import of the video gives today.
+- Hints are overwritten and become automatic (the value isn't yours); locks stay.
+- A Check DB that existed only because of your hint → Not in DB again; other reasons (download, forgotten entries) stay.
+- Data judged again with an entry; without one, a Data approval is dropped if a name changed.
+- Entry unreadable (offline, deleted): nothing changes; the job says so.
+
+### Approve Data / Remove Data approval
+Data counts as fine / orange again. Nothing else. The approval is also dropped when a later search judges differently
+and by every action that removes the entry.
+
+## Cover
+Only the cover (and the one in the file) changes.
+- **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched.
+- **Use YouTube thumbnail:** My thumbnail. **Upload my own Cover:** My cover (Actions box: one image for all selected).
+- **No cover.** Asks first; Automatic Cover / thumbnail also ask when they would replace an uploaded cover.
+
+## File
+**Download:** File changes. Not in DB → Check DB if an AcoustID key is set (the next search listens). Nothing is
+searched; songs with an entry keep their state. Formats: [files.md](files.md#audio-files).
+
+## Song
+### Reset Song (`app.reset_song`)
+As if just imported and never searched: no entry, no wrong entries, no hints/locks/approvals, names from the video,
+no year, cover = thumbnail (also instead of your own). The imported video is the song's video again (History), and
+uploads found or added since are forgotten (`videos.reset_uploads`, by `Source.origin`); imported uploads lose their
+wrong marks. Kept: an upload that was the song's video and is in a YouTube playlist (else it would show as a new
+song), and the one the file came from. File (renamed, retagged), playlists and History stay.
+
+### Delete Song (Actions box, song page)
+`library.delete_song`: names, hints, history, uploads, wrong marks, cover, playlist places go. A song a job works on is
+deleted when the job ends (`app.job_delete`). No Undo; a new import makes a new song. The confirmation asks
+(`ask_delete_song`, both ticked, only what the song has):
+- **Keep the file:** stays as an untracked file, tags (incl. `LIBSYNC`) written first so a re-import is the same song.
+  Unticked: Recycle Bin; a file that can't be deleted stays (jobs panel says why).
+- **Keep the video in your YouTube playlist:** listed as untracked. Unticked (needs sign-in): removed from your
+  playlists (`app.job_change_youtube`).
+
+### Adding to / removing from a playlist (`app.change_playlist`)
+From the row's playlist menu, Actions box, song page, playlist page. LibSync changes at once. For a playlist from
+YouTube the confirmation has an unticked box (`ask_playlist`): **also remove from / add to the YouTube playlist** (every
+video of the song in it / its video at the end), in the background (Video shows "Checking…"). Unticked or refused →
+*Still in playlist* / *Not in playlist*. Greyed out with the reason: not signed in, no video, video gone. No question
+when the video is in the YouTube playlist anyway, or for a LibSync-only playlist. Details: [youtube-account.md](youtube-account.md).

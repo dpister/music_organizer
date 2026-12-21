@@ -1,0 +1,25 @@
+# Background jobs
+
+`services/jobs.py`: one daemon worker thread with its own queue, progress stored in SQLite (`Job`). Long work always
+runs here.
+
+## Writing a job
+- `jobs.submit(kind, label, fn, *args, quiet=False)`; `quiet` = not in the jobs panel (checks LibSync starts itself).
+- Song jobs: `jobs.submit_tracks` + `track_scope`, so rows show "Checking…" and refresh until done; songs not reached
+  stop showing it when the job ends.
+- Call `ctx.progress()` at the start of each song, make the online calls before renaming files, commit per song.
+- **Stopping:** `ctx.progress()`, `track_scope()` and waits (`jobs.sleep`, used by `metadata/http.py`; `check_stop`,
+  also yt-dlp's progress hooks) raise `JobCancelled` when the job was cancelled or the app is closing. It is a
+  `BaseException`: `except Exception` doesn't catch it. The song it was on is not committed.
+- Tests: the `env` fixture waits for the worker (`jobs.wait_idle`) before leaving a test's database; a job must never
+  run in the next test.
+
+## Behaviour
+- ✕ Stop (`jobs.cancel`): the running job stops after the song it is on (that song stays as it was before; earlier
+  songs keep their result) with "Stopped after N of M songs"; a queued job never starts. Quit and Restart stop it the
+  same way (`jobs.request_stop`).
+- A finished job leaves the panel after 2 min, a failed or stopped one after 10 (`SHOWN_AFTER_DONE` / `_PROBLEM`);
+  Dismiss / *Clear finished jobs* remove them at once.
+- Jobs interrupted by the last shutdown are marked failed at the next start.
+- Panel shown or hidden by the navbar button (remembered in `localStorage`, `html.jobs-off`; never chosen: hidden below
+  1440 px); hidden, a red dot shows a running job.

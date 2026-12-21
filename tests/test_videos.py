@@ -1,5 +1,5 @@
 """Dead videos: what YouTube's answers mean, what a gone video was (Wayback Machine), and replacing it by another
-upload of the same recording (docs/song-states.md, Video; docs/matching-rules.md, Replacing a dead video)."""
+upload of the same recording (docs/uploads.md)."""
 import random
 from pathlib import Path
 

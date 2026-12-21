@@ -1,0 +1,39 @@
+# The YouTube account (optional)
+
+Needed only to **change** YouTube playlists; reading them uses yt-dlp (no sign-in for public and unlisted, cookies for
+your private ones). `sources/youtube_account.py`: `call()` is the only door to the YouTube Data API. What it reads,
+stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with any change.
+
+## What changes YouTube
+Only these, each after a confirmation:
+- *Delete* on an untracked video (Import page, `untracked.delete_video`): removed from the playlists it is listed for.
+  YouTube has no undo. If YouTube refuses one (not your playlist, quota), the remaining videos aren't tried.
+- *Replace song on Youtube* (upload window, `untracked.replace_on_youtube`).
+- Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
+  `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
+  every step at once; if YouTube refuses one, the rest of that playlist isn't tried.
+
+What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
+
+## Replacing a video
+- **Locally** (*Replace song locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
+- **On YouTube:** in every playlist the song is in that still has one of its old videos, the new video is inserted at
+  the old one's position, then the old one removed (never missing). A playlist YouTube sorts itself takes no position.
+  Already there: only the old one is removed. Steps are noted at once.
+- YouTube refuses everything: nothing changes in LibSync. Partly done: the song has its new video and a message says
+  what is left. Undo in LibSync never changes YouTube.
+
+## Signing in
+Settings → This computer → YouTube playlists (shows the channel and which imported playlists it owns). You register
+your own Google app (steps in Settings); quota (10 000 units/day) and limits are per project, and no secret is in the repo.
+- **Personal mode** ([Google](https://support.google.com/cloud/answer/15544987#personal-mode-onboarding)): only the
+  account that made it, no verification, no warning page, sign-in doesn't expire. Other accounts (also a Brand Account
+  channel of the same person): "403 client_user_mismatch". Can't be changed into External.
+- **External** (for a Brand Account channel): in "Testing" the managing account must be a test user (else "403
+  access_denied") and sign-ins end after 7 days. "In production" no limit, but a warning page; Google may require a home
+  page and privacy policy (PRIVACY.md) and some people can't publish at all (December 2026).
+- OAuth for desktop apps in the browser (Google refuses app windows), PKCE and a one-time `state`; redirect
+  `http://127.0.0.1:8765/app/youtube/callback`. Scope `https://www.googleapis.com/auth/youtube` (no narrower one can edit playlists).
+- Client ID and secret: this computer's `settings.json`; refresh token: `local_dir()\youtube-account.json`; never in the
+  library. *Sign out* deletes and revokes it.
+- Cost: reading 1 unit per 50 entries, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).

@@ -6,7 +6,7 @@
 - `find_uploads`: searches YouTube for other uploads of the song and suggests the best three whose names, length and
   variant fit. Their sound is compared with the song's file (metadata/fingerprint.py) if it has one. You choose.
 - `alternatives`: what the upload window shows: the uploads the song already has, then the suggestions.
-Rules: docs/matching-rules.md, "Replacing a dead video"; states and actions: docs/song-states.md, Video.
+Rules, states and actions: docs/uploads.md.
 """
 from __future__ import annotations
 
