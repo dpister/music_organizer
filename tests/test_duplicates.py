@@ -1,5 +1,8 @@
 """Possible duplicates (services/duplicates.py)."""
 import base64
+import html
+import json
+import re
 import random
 from array import array
 
@@ -13,6 +16,7 @@ from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, Playl
 from music_organizer.metadata import fingerprint
 from music_organizer.services import duplicates, jobs
 from music_organizer.services import untracked
+from music_organizer.sources import youtube_account
 from music_organizer.services.library import audio_file_for, create_playlist, delete_song, names_source, playlist_names_for
 
 
@@ -99,7 +103,7 @@ def test_same_sound(env, session, monkeypatch):
         assert "Possible duplicate" in client.get(f"/tracks/{a}/row").text
         assert 'data-tab="dup">2<' in client.get("/?status=dup").text
         page = client.get(f"/tracks/{b}").text
-        assert 'id="duplicates"' in page and "The same sound" in page and "Not a duplicate" in page
+        assert 'id="duplicates"' in page and "Not a duplicate" in page
         client.post(f"/tracks/{b}/duplicate/{a}/different")
         session.expire_all()
         duplicates.check_sound(session, env)
@@ -156,7 +160,11 @@ def test_merge(env, session, other_file, into_second):
     sizes = {t.id: (env.library_path / audio_file_for(session, t.id).path).stat().st_size for t in (keep, other)}
     with TestClient(app) as client:
         page = client.get(f"/tracks/{keep.id}").text
-        assert "Merge into this song" in page and "Use the other song" in page and page.index('id="sources"') < page.index('id="duplicates"')
+        assert "Merge Duplicate 1 into this song" in page and "Merge this song into Duplicate 1" in page
+        dups = page[page.index('id="duplicates"'):page.index("<h3>History</h3>")]
+        assert "Use the file of Duplicate 1 instead of the file of this song" in dups and 'class="danger"' not in dups
+        assert dups.count("Issues: no DB entry, unconfirmed Data, no cover<") == 2 and "<dt>DB entry:</dt><dd class=\"wide\">none" in dups and page.index('id="sources"') < page.index('id="duplicates"')
+        assert "Duplicate 1 becomes part of this song. This song stays in the playlists of both songs. There is no undo." in dups
         client.post(f"/tracks/{keep.id}/merge/{other.id}", data={"use_other_file": str(other_file).lower()})
         jobs.wait_idle()
         session.expire_all()
@@ -174,23 +182,202 @@ def test_merge(env, session, other_file, into_second):
     assert bigger >= sizes[other_id if other_file else keep.id]
     # the other video is still in the YouTube playlist: not offered as a new song
     item, = untracked.listed(session, env)
-    assert (item.what, item.song.id, untracked.count(session, env)) == ("replaced", keep.id, 0)
+    assert (item.what, item.song.id, untracked.count(session, env)) == ("merged", keep.id, 0)
 
 
 def test_merge_takes_what_is_missing(env, session, monkeypatch):
-    """No file: the other one's. unlist: the other video leaves the YouTube playlist that has both. Not while a job runs."""
+    """No file: the song says so in orange, the confirmation shows the file coming from the other one; then it is taken.
+    youtube: the other video leaves the YouTube playlist that has both (signed in). Not while a job runs."""
     from music_organizer import app as app_module
+    from test_untracked import signed_in
     keep, other = two_uploads(session, env, first_file=False)
     theirs = other.preferred_source_id
     asked = []
-    monkeypatch.setattr(app_module, "job_change_youtube", lambda ctx, ids, add, changes: asked.append((add, changes)) or "")
+    signed_in(env, monkeypatch)
     with TestClient(app) as client:
+        page = client.get(f"/tracks/{keep.id}").text
+        dups = page[page.index('id="duplicates"'):page.index("<h3>History</h3>")]
+        assert dups.count("Issues: no DB entry, unconfirmed Data, no cover, no file<") == 1 and 'class="danger"' not in dups
+        this_way = dups[dups.index(f'action="/tracks/{keep.id}/merge/{other.id}"'):]
+        changes = json.loads(html.unescape(re.search(r'data-confirm-changes="([^"]*)"', this_way).group(1)))
+        assert changes["cols"] == ["Duplicate 1", "This song"]
+        assert ["File", "1.mp3", "none", "1.mp3", None] in changes["rows"]
+        uploads = next(row for row in changes["rows"] if row[0] == "Uploads")
+        assert uploads[3] == uploads[2] + uploads[1] == ["MYTH & ROID - Paradisus-Paradoxum"] * 2  # the titles, one each
+        pending_for = jobs.pending_for
         monkeypatch.setattr(jobs, "pending_for", lambda tid: {"check"})
         assert "still being worked on" in client.post(f"/tracks/{keep.id}/merge/{other.id}").text
-        monkeypatch.undo()
-        monkeypatch.setattr(app_module, "job_change_youtube", lambda ctx, ids, add, changes: asked.append((add, changes)) or "")
-        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={"unlist": "true"})
+        monkeypatch.setattr(jobs, "pending_for", pending_for)  # (not monkeypatch.undo(): that undoes the temp folders too)
+        monkeypatch.setattr(app_module, "job_merge_youtube", lambda ctx, ids, plan, act: asked.append((plan, act)) or "")
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={"youtube": "true"})
         jobs.wait_idle()
     session.expire_all()
     pl = session.exec(select(Playlist).where(Playlist.name == "Anime")).one()
-    assert asked == [(False, {pl.id: ["bbbbbbbbbb2"]})] and audio_file_for(session, keep.id).source_id == theirs
+    merge_entry = session.exec(select(ChangeLog).where(ChangeLog.field == "merged")).one().action_id
+    assert asked == [({pl.id: {"insert": "", "remove": ["bbbbbbbbbb2"]}}, merge_entry)]
+    assert audio_file_for(session, keep.id).source_id == theirs
+
+
+def test_missing_and_differs(env, session):
+    """What the table says about each song: what it lacks, and what differs between two."""
+    a, b = two_uploads(session, env)
+    assert duplicates.issues(session, env, a) == ["no DB entry", "unconfirmed Data", "no cover"]
+    assert duplicates.differs(a, b) == []
+    b.db_status, b.db_id, b.db_source, b.data_status, b.theme = "matched", "deezer:1", "Deezer", "confident", "OP"
+    assert duplicates.issues(session, env, b) == ["no cover"]
+    assert duplicates.differs(a, b) == [("Info", "none", "OP"), ("DB entry", "none", "Deezer: Paradisus-Paradoxum · MYTH & ROID")]
+    a.user_approved = True  # approved without an entry: nothing missing in the database, nor in the Data
+    assert duplicates.issues(session, env, a) == ["no cover"]
+    session.rollback()
+
+
+def test_youtube_plan():
+    plan = duplicates.youtube_plan
+    # other's video only in P2: the song's video takes its place; both in P1: the other one leaves; P3: you took it out
+    assert plan("new", True, {"old": [1, 2, 3]}, {1}, {1, 2}) == {1: {"insert": "", "remove": ["old"]},
+                                                                2: {"insert": "new", "remove": ["old"]}}
+    assert plan("new", False, {"old": [1, 2]}, {1}, {1, 2}) == {1: {"insert": "", "remove": ["old"]}}  # it can't go in
+    assert plan("old", True, {"old": [1]}, {1}, {1}) == {}  # the other's video is the song's now
+
+
+def test_merge_on_youtube(env, session, monkeypatch):
+    """Different YouTube playlists (case 1): the song's video takes the other's place in P2, P1 stays; every step is
+    in the merge entry, and the other song's History is under it."""
+    from test_untracked import FakeYouTube, signed_in
+    keep, other = two_uploads(session, env)
+    p1 = session.exec(select(Playlist).where(Playlist.name == "Anime")).one()
+    p2 = session.exec(select(Playlist).where(Playlist.name == "More")).one()
+    p2.origin_url = "https://www.youtube.com/playlist?list=PL2"
+    session.delete(session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == other.id,
+                                                            PlaylistEntry.playlist_id == p1.id)).one())
+    untracked.compare(session, p1, [{"id": "aaaaaaaaaa1", "title": "x"}])
+    untracked.compare(session, p2, [{"id": "x1", "title": "x"}, {"id": "bbbbbbbbbb2", "title": "x"}])
+    from music_organizer.services import history
+    with history.action(session, other, "edit"):
+        other.theme = "OP 1"
+    session.commit()
+    yt = FakeYouTube(PL1=[("i1", "aaaaaaaaaa1")], PL2=[("i2", "x1"), ("i3", "bbbbbbbbbb2")])
+    monkeypatch.setattr(youtube_account.http, "get_bytes", yt.get_bytes)
+    signed_in(env, monkeypatch)
+    with TestClient(app) as client:
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={"youtube": "true"})
+        jobs.wait_idle()
+        page = client.get(f"/tracks/{keep.id}").text
+    assert yt.videos("PL1") == ["aaaaaaaaaa1"] and yt.videos("PL2") == ["x1", "aaaaaaaaaa1"]
+    session.expire_all()
+    rows = session.exec(select(ChangeLog).where(ChangeLog.kind == "youtube")).all()
+    assert [(r.new_data["op"], r.new_data["video_id"], r.new_data["position"]) for r in rows] == [
+        ("insert", "aaaaaaaaaa1", 1), ("remove", "bbbbbbbbbb2", 1)]
+    assert 'From the merged song' in page and "OP 1" in page
+    assert [i.row.key for i in untracked.listed(session, env)] == ["x1"] and playlist_names_for(session, keep.id) == ["Anime", "More"]
+
+
+def test_merge_takes_video_and_cover(env, session):
+    """The kept song's video is gone, the other's plays (case 4): it stands in, the names stay. No cover: the other's."""
+    from music_organizer.config import get_data_dir
+    keep, other = two_uploads(session, env)
+    mine = session.get(Source, keep.preferred_source_id)
+    mine.alive, mine.video_state = False, "gone"
+    (get_data_dir() / "covers").mkdir(parents=True, exist_ok=True)
+    (get_data_dir() / f"covers/{other.id}.jpg").write_bytes(b"jpg")
+    other.cover_path, other.cover_source = f"covers/{other.id}.jpg", "youtube"
+    keep.db_status = other.db_status = "matched"
+    keep.db_id = other.db_id = "deezer:1"
+    keep.data_status = other.data_status = "confident"
+    keep.hinted_fields = ["title"]  # your hints: both songs lack something (rule 2)
+    session.commit()
+    theirs = other.preferred_source_id
+    with TestClient(app) as client:
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={})
+        jobs.wait_idle()
+    session.expire_all()
+    keep = session.get(Track, keep.id)
+    src = session.get(Source, theirs)
+    assert keep.preferred_source_id == theirs and src.replacement and names_source(session, keep).id == mine.id
+    assert keep.cover_path == f"covers/{keep.id}.jpg" and (get_data_dir() / keep.cover_path).read_bytes() == b"jpg"
+
+
+def test_merge_takes_the_db_entry(env, session):
+    """The kept song has no DB entry, the other one has: it takes it (the confirmation says so); the names stay and
+    the Data is judged again. Not one you marked wrong on the kept song."""
+    keep, other = two_uploads(session, env)
+    keep.title, keep.user_approved = "Paradisus Paradoxum", True
+    other.db_status, other.db_source, other.db_id, other.db_url = "matched", "Deezer", "deezer:7", "https://deezer/7"
+    other.db_previews, other.data_status = {"deezer:7": "Paradisus-Paradoxum · MYTH & ROID"}, "confident"
+    keep.db_rejected = ["deezer:7"]  # marked wrong on the kept song: not taken
+    assert duplicates.taken_parts(session, keep, other) == []
+    keep.db_rejected = []
+    session.commit()
+    assert duplicates.taken_parts(session, keep, other) == ["database"]
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{keep.id}").text
+        dups = page[page.index('id="duplicates"'):page.index("<h3>History</h3>")]
+        this_way = dups[dups.index(f'action="/tracks/{keep.id}/merge/{other.id}"'):]
+        changes = json.loads(html.unescape(re.search(r'data-confirm-changes="([^"]*)"', this_way).group(1)))
+        entry = next(row for row in changes["rows"] if row[0] == "DB entry")
+        assert entry[2] == "approved without DB entry" and entry[3] == entry[1] != entry[2]
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={})
+        jobs.wait_idle()
+    session.expire_all()
+    keep = session.get(Track, keep.id)
+    assert (keep.db_status, keep.db_id, keep.db_url, keep.user_approved) == ("matched", "deezer:7", "https://deezer/7", False)
+    assert keep.title == "Paradisus Paradoxum" and keep.db_previews["deezer:7"] and keep.data_status
+
+
+def test_merge_fills_in_empty_names(env, session):
+    """Names the kept song has none of come from the other one, as hints (locked where the other had them locked);
+    its own names stay, and one you locked empty stays empty. The confirmation shows it."""
+    keep, other = two_uploads(session, env)
+    keep.theme, other.theme, keep.locked_fields = "", "ED", ["theme"]  # you said: no Info
+    other.series, other.year, other.locked_fields = "Re:ZERO -Starting Life in Another World-", "2016", ["year"]
+    session.commit()
+    assert duplicates.filled_names(keep, other) == ["series", "year"]
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{keep.id}").text
+        dups = page[page.index('id="duplicates"'):page.index("<h3>History</h3>")]
+        this_way = dups[dups.index(f'action="/tracks/{keep.id}/merge/{other.id}"'):]
+        rows = {row[0]: row for row in json.loads(html.unescape(re.search(r'data-confirm-changes="([^"]*)"', this_way).group(1)))["rows"]}
+        assert rows["Series"][2:4] == ["none", "Re:ZERO -Starting Life in Another World-"]
+        assert rows["Info"][2:4] == ["none", "none"] and rows["Year"][3] == "2016"
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={})
+        jobs.wait_idle()
+    session.expire_all()
+    keep = session.get(Track, keep.id)
+    assert (keep.series, keep.theme, keep.year) == ("Re:ZERO -Starting Life in Another World-", "", "2016")
+    assert keep.is_hinted("series") and keep.is_locked("year") and keep.is_locked("theme")
+
+
+def test_song_from_a_file_keeps_its_names(env, session):
+    """The kept song has no video (imported from a file, case 5): the other's stands in for it, and its names still
+    come from its file tags, not from the other video's title."""
+    from music_organizer.services import naming
+    keep, other = two_uploads(session, env)
+    own = session.get(Source, keep.preferred_source_id)
+    keep.preferred_source_id = audio_file_for(session, keep.id).source_id = None
+    session.flush()
+    session.delete(own)
+    keep.file_tags = {"title": "Paradisus-Paradoxum", "artist": "MYTH & ROID"}
+    other_video = session.get(Source, other.preferred_source_id)
+    other_video.title = "Completely Different - Video Title"
+    session.commit()
+    with TestClient(app) as client:
+        client.post(f"/tracks/{keep.id}/merge/{other.id}", data={})
+        jobs.wait_idle()
+    session.expire_all()
+    keep = session.get(Track, keep.id)
+    assert keep.preferred_source_id == other_video.id and session.get(Source, other_video.id).replacement
+    d = naming.video_detection(session, keep, env)
+    assert (d.source, d.values["title"], d.values["artist"]) == ("file tags", "Paradisus-Paradoxum", "MYTH & ROID")
+
+
+def test_several_duplicates_are_numbered(env, session):
+    """Two duplicates: Duplicate 1 and 2, each with its own buttons; this song picks which one it takes in."""
+    a, b = two_uploads(session, env)
+    c = song(session, "Paradisus-Paradoxum")
+    session.commit()
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{a.id}").text
+    assert ">Duplicate 1</a></strong>" in page and ">Duplicate 2</a></strong>" in page
+    assert 'id="mergepick"' in page and 'data-pick="2" hidden' in page
+    assert "Merge this song into Duplicate 2" in page and f'action="/tracks/{c.id}/merge/{a.id}"' in page
+    assert "Issues: no video, no DB entry, unconfirmed Data, no cover, no file" in page  # Duplicate 2

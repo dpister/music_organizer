@@ -1,7 +1,7 @@
 # Matching rework: game music and `check_track` as stages (not built, later)
 
 Written 2026-12-22. Waits for the import of the whole library. Takes over code review 3.8, 4.1, 4.2, 4.4 (the
-cleanup), and part 3 items 4 and 5 of the performance plan (git history, `docs/plans/performance.md`) as sections 6
+cleanup; the review of 2026-12-21 is in git history), and part 3 items 4 and 5 of the performance plan (git history, `docs/plans/performance.md`) as sections 6
 (fewer searches) and 7 (several songs at once): decide them with the log's calls per song ([jobs.md](../jobs.md)).
 
 ## Why later

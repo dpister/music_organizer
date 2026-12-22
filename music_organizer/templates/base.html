@@ -20,12 +20,14 @@
     // data-confirm-options='[{"name", "label", "ticked", "why_not"}]': tick boxes in the window. The answers go along
     // as name=true/false: in the form, or with the element's htmx request (el._options). data-confirm-adds: nothing is
     // removed, so the button isn't red. data-confirm-one='{"title", …}' ("one" in data-confirm-tick): what it says
-    // instead when a single song of the library is selected.
+    // instead when a single song of the library is selected. data-confirm-changes='{"cols": [a, b], "rows": [[what,
+    // a's, b's, after, {tick box: after when ticked} or null]]}': a table of what changes, under the tick boxes.
     // Both listeners run before htmx and before any other script of the page (capture).
     const words = q => q.one && document.querySelectorAll(".sel:checked").length === 1 ? {...q, ...q.one} : q;
     const asked = el => words({title: el.dataset.confirm, text: el.dataset.confirmText, note: el.dataset.confirmNote,
                           ok: el.dataset.confirmOk || "Delete", options: JSON.parse(el.dataset.confirmOptions || "[]"),
-                          adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null")});
+                          adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null"),
+                          changes: JSON.parse(el.dataset.confirmChanges || "null")});
     function confirmFirst(asks, go) {
       const dialog = document.getElementById("confirm-dialog"), list = dialog.querySelector("[data-part=options]");
       for (const part of ["title", "text", "note", "ok"]) {
@@ -46,6 +48,7 @@
         return label;
       }));
       list.hidden = !asks.options.length;
+      showChanges(dialog.querySelector("[data-part=changes]"), asks.changes, list);
       const ok = dialog.querySelector("[data-part=ok]");
       ok.className = asks.adds ? "primary" : "danger-solid";
       ok.onclick = () => {
@@ -53,6 +56,35 @@
         dialog.close(); go(answers);
       };
       dialog.showModal();
+    }
+    function showChanges(table, changes, list) {  // what → after, the "after" following the tick boxes
+      table.hidden = !changes;
+      list.onchange = null;
+      if (!changes) return table.replaceChildren();
+      // a list (uploads): one bulleted entry each
+      const fill = (el, value) => {
+        if (!Array.isArray(value)) return el.textContent = value;
+        const ul = Object.assign(document.createElement("ul"), {className: "entries"});
+        ul.append(...value.map(v => Object.assign(document.createElement("li"), {textContent: v})));
+        el.replaceChildren(ul);
+      };
+      const cell = (tag, text, cls = "") => { const el = Object.assign(document.createElement(tag), {className: cls}); fill(el, text); return el; };
+      const head = document.createElement("tr");
+      head.append(cell("th", ""), cell("th", changes.cols[0]), cell("th", changes.cols[1]), cell("th", ""), cell("th", "After"));
+      const rows = changes.rows.map(([what, a, b, after, alt]) => {
+        const tr = document.createElement("tr"), result = cell("td", after);
+        tr.append(cell("th", what), cell("td", a), cell("td", b), cell("td", "→", "arrow"), result);
+        tr.show = () => {
+          const ticked = Object.keys(alt || {}).find(n => list.querySelector(`input[name="${n}"]`)?.checked);
+          const value = ticked ? alt[ticked] : after;
+          fill(result, value);
+          result.classList.toggle("changed", JSON.stringify(value) !== JSON.stringify(b));
+        };
+        tr.show();
+        return tr;
+      });
+      table.replaceChildren(head, ...rows);
+      list.onchange = () => rows.forEach(tr => tr.show());
     }
     document.addEventListener("submit", e => {
       const form = e.target, by = e.submitter;
@@ -277,6 +309,7 @@
     <h3 data-part="title"></h3>
     <p data-part="text"></p>
     <div class="options" data-part="options"></div>
+    <table class="changes" data-part="changes" hidden></table>
     <p class="muted small" data-part="note"></p>
     <div class="row end">
       <button type="button" onclick="this.closest('dialog').close()">Cancel</button>

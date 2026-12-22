@@ -162,7 +162,9 @@ ACTIONS = {
     "source_wrong": ("ban", "Wrong song"),
     "source_forget": ("undo-2", "Forget"),
     "sources_forget": ("undo-2", "Forget wrong sources"),
-    "dup_merge": ("merge", "Merge into this song"),
+    "dup_merge": ("merge", "Merge into this song"),  # (the History entry of the song that stays)
+    "dup_merge_into": ("merge", "Merge this song into {name}"),
+    "dup_merge_from": ("merge", "Merge {name} into this song"),
     "dup_different": ("x", "Not a duplicate"),
     "dup_forget": ("undo-2", "Might be a duplicate"),
     "reset_song": ("rotate-ccw", "Reset Song"),
@@ -213,13 +215,16 @@ CONFIRMS = {
 
 
 def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete", options: list[dict] = (),
-                  one: tuple | None = None) -> Markup:
+                  one: tuple | None = None, changes: dict | None = None) -> Markup:
     """The attributes that make a form or button ask first (the confirmation window in templates/base.html).
     options: tick boxes in that window (confirm_option); the answers are sent along. one: the same five for a single
-    selected song (the Actions box)."""
+    selected song (the Actions box). changes: a table of what changes under the tick boxes, {"cols": [the two
+    columns], "rows": [[what, first, second, after, {tick box: after when ticked} or None]]}."""
     attrs = Markup('data-confirm="{}" data-confirm-text="{}" data-confirm-note="{}" data-confirm-ok="{}"').format(title, text, note, ok)
     if options:
         attrs += Markup(' data-confirm-options="{}"').format(json.dumps(list(options)))
+    if changes:
+        attrs += Markup(' data-confirm-changes="{}"').format(json.dumps(changes))
     return attrs + (Markup(' data-confirm-one="{}"').format(json.dumps(_question(one))) if one else "")
 
 
@@ -322,18 +327,100 @@ def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
     return confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
 
 
-def ask_merge(r: dict, o: dict, yt: YouTubeAccess) -> Markup:
-    """Merge into this song: r this song, o the other one (track_view)."""
+def merge_youtube(session: Session, keep: Track, other: Track, yt: YouTubeAccess) -> tuple[dict[int, dict], list[str]]:
+    """The YouTube part of merging `other` into `keep` (duplicates.youtube_plan), as things are before the merge:
+    (the plan without the playlists of another channel, the names of those)."""
+    taken = duplicates.taken_parts(session, keep, other)
+    mine, theirs = preferred_source(session, keep), preferred_source(session, other)
+    new = theirs if "video" in taken else mine
+    places = untracked.on_youtube(session, other)
+    if "video" in taken and mine is not None:  # the song's own video makes way for the new one too
+        places |= {v: ids for v, ids in untracked.on_youtube(session, keep).items() if v == mine.external_id}
+    youtube_new = new is not None and new.platform == "youtube"
+    there = set(untracked.on_youtube(session, keep).get(new.external_id, []) + places.get(new.external_id, [])) \
+        if youtube_new else set()
+    playlists = set(session.exec(select(PlaylistEntry.playlist_id).where(PlaylistEntry.track_id.in_((keep.id, other.id)))))
+    plan = duplicates.youtube_plan(new.external_id if youtube_new else "", youtube_new and new.alive, places, there,
+                                   playlists)
+    lists = {pid: session.get(Playlist, pid) for pid in plan}
+    foreign = [pl.name for pid, pl in lists.items() if pl is None or not pl.origin_url or yt.for_playlist(pl)]
+    return {pid: step for pid, step in plan.items() if lists[pid] is not None and lists[pid].name not in foreign}, foreign
+
+
+def _cap(text: str) -> str:
+    return text[0].upper() + text[1:]
+
+
+def dup_details(session: Session, v: dict) -> dict:
+    """What the Possible duplicates table says about a song (v: track_view): its fields ("none" if empty), DB entry,
+    your hints and locks, how many History entries it has, and its issues (the yellow note)."""
+    t = v["t"]
+    marks = [f"{history.FIELD_NAMES.get(f, f)} ({'locked' if f in (t.locked_fields or []) else 'hint'})"
+             for f in dict.fromkeys([*(t.locked_fields or []), *(t.hinted_fields or [])])]
+    return {"issues": duplicates.issues(session, cfg(), t), "entry": duplicates.entry_state(t),
+            "fields": [(label, VARIANT_LABELS.get(t.variant, t.variant) if f == "variant" else getattr(t, f) or "none")
+                       for f, label in duplicates.COMPARED.items()],
+            "marks": ", ".join(marks),
+            "history": len(session.exec(select(Action.id).where(Action.track_id == t.id, Action.merged_into == None)).all())}  # noqa: E711
+
+
+def merge_view(session: Session, r: dict, o: dict, name: str, yt: YouTubeAccess) -> dict:
+    """One possible duplicate on the song page: r this song, o the duplicate (track_view), name what the page calls it
+    ("Duplicate 1"). {"name", "details": dup_details, "differs": what differs from this song, "into": the confirmation
+    of merging this song into the duplicate, "from": of merging the duplicate into this song}."""
+    return {"name": name, "details": dup_details(session, o),
+            "differs": {what for what, _a, _b in duplicates.differs(r["t"], o["t"])},
+            "into": _merge_ask(session, o, r, name, "this song", yt),
+            "from": _merge_ask(session, r, o, "this song", name, yt)}
+
+
+def _merge_ask(session: Session, k: dict, o: dict, kn: str, on: str, yt: YouTubeAccess) -> Markup:
+    """The confirmation of merging o into k (track_views), called on and kn on the page: three sentences, the tick
+    boxes, and a table of what changes (data-confirm-changes)."""
+    keep, other = k["t"], o["t"]
+    taken = duplicates.taken_parts(session, keep, other)
+    plan, foreign = merge_youtube(session, keep, other, yt)
+    both_files = k["has_file"] and o["has_file"]
     options = []
-    if r["has_file"] and o["has_file"]:
-        options.append(confirm_option("use_other_file", "Use the other song's file instead of this one's"))
-    if r["on_youtube"] & o["on_youtube"]:
-        options.append(confirm_option("unlist", "Also remove the other video from the YouTube playlist that has both", why_not=yt.why))
-    note = "The names, hints, history and cover of the other song are lost. There is no undo."
-    if r["has_file"] and o["has_file"]:
-        note += " The file that isn't used goes to the Recycle Bin."
-    return confirm_attrs("Merge the two songs?", f"“{o['t'].title}” becomes part of this song: its uploads are listed under "
-                         "Sources, and this song joins its playlists. This song keeps its names, cover and video.", note, "Merge", options)
+    if both_files:
+        options.append(confirm_option("use_other_file", f"Use the file of {on} instead of the file of {kn}"))
+    why_yt = yt.why or (f"the videos of {on} are in none of the song's YouTube playlists, or the video of {kn} "
+                        "can't go in" if not plan and not foreign else
+                        "it isn't a playlist of the channel you signed in with" if not plan else "")
+    label = f"Also on YouTube: the video of {kn} in every YouTube playlist either song is in"
+    options.append(confirm_option("youtube", label + (f" (not “{'”, “'.join(foreign)}”: another channel)" if plan and foreign
+                                                      else ""), why_not=why_yt))
+    # the names stay this song's, its DB entry too; what it has none of comes from the other one
+    filled = {duplicates.COMPARED[f] for f in duplicates.filled_names(keep, other)} | ({"DB entry"} if "database" in taken else set())
+    rows = [[what, a, b, a if what in filled else b] for what, a, b in duplicates.differs(other, keep)]
+
+    def video(src: Source | None) -> str:
+        return "none" if src is None else (src.title or src.external_id) + ("" if src.alive else " (gone)")
+    if "video" in taken:
+        rows.append(["Video", video(o["src"]), video(k["src"]), f"{video(o['src'])} (stands in: the names stay)"])
+    has = {t.id: "yes" if t.cover_path else "none" for t in (keep, other)}
+    if has[keep.id] != has[other.id]:
+        rows.append(["Cover", has[other.id], has[keep.id], f"the cover of {on}" if "cover" in taken else has[keep.id]])
+    if k["has_file"] or o["has_file"]:
+        kf, of = (Path(v["file"].path).name if v["has_file"] else "none" for v in (k, o))
+        after = kf if k["has_file"] else of
+        rows.append(["File", of, kf, after + (" (the other one to the Recycle Bin)" if both_files else ""),
+                     {"use_other_file": of + " (the other one to the Recycle Bin)"} if both_files else None])
+    uploads = {t.id: [video(src) for src in session.exec(select(Source).where(Source.track_id == t.id, Source.suggested == False)  # noqa: E712
+                                                    .order_by(Source.id))] for t in (keep, other)}
+    rows.append(["Uploads", uploads[other.id] or "none", uploads[keep.id] or "none",  # (lists: one entry each)
+                 uploads[keep.id] + uploads[other.id] or "none"])
+    rows.append(["Playlists", ", ".join(o["playlists"]) or "—", ", ".join(k["playlists"]) or "—",
+                 ", ".join(sorted({*k["playlists"], *o["playlists"]}, key=str.lower)) or "—"])
+    mine, theirs = (dup_details(session, v) for v in (k, o))
+    if theirs["marks"]:
+        rows.append(["Hints and locks", theirs["marks"], mine["marks"] or "none", mine["marks"] or "none"])
+    if theirs["history"]:
+        rows.append(["History", f"{theirs['history']} entries", f"{mine['history']} entries",
+                     f"{mine['history'] + 1} entries, those of {on} under the merge"])
+    text = f"{_cap(on)} becomes part of {kn}. {_cap(kn)} stays in the playlists of both songs. There is no undo."
+    return confirm_attrs(f"Merge {on} into {kn}?", text, "", "Merge", options,
+                         changes={"cols": [_cap(on), _cap(kn)], "rows": [[*row, None][:5] for row in rows]})
 
 
 ICONS = HERE / "static" / "icons.svg"
@@ -356,7 +443,7 @@ OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer trac
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
                              L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon,
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
-                             ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_merge=ask_merge, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
+                             ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
@@ -2030,9 +2117,11 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
            "Title": [alias_service.names(session, alias_service.title_kind(track), track.title)[1:]],
            "Series": [alias_service.names(session, "series", track.series)[1:]] if track.series else []}
     aka = {k: sorted({n for group in v for n in group}) for k, v in aka.items()}
-    r = track_view(session, cfg(), track)
+    r, yt = track_view(session, cfg(), track), youtube_access(cfg())
     return render(request, "track.html", r=r, sources=sources, aka=aka, not_duplicates=duplicates.said_different(session, track_id),
-                  others=[(track_view(session, cfg(), other), d) for other, d in r["duplicates"]],
+                  this_info=dup_details(session, r) if r["duplicates"] else None,
+                  others=[(o, d, merge_view(session, r, o, f"Duplicate {n}", yt))
+                          for n, (other, d) in enumerate(r["duplicates"], start=1) for o in [track_view(session, cfg(), other)]],
                   suggestions=videos.suggestions(session, track), wrong_sources=videos.wrong_sources(session, track),
                   changes=history.page(session, track, bool(jobs.pending_for(track_id))), playlists=playlists,
                   member_ids=member_ids, error=error, note=note, ask_undo=ask_undo)
@@ -2498,27 +2587,66 @@ def forget_wrong_sources(track_id: int, session: SessionDep):
 
 @app.post("/tracks/{track_id}/merge/{other_id}")
 def merge_songs(track_id: int, other_id: int, session: SessionDep, use_other_file: Annotated[bool, Form()] = False,
-                unlist: Annotated[bool, Form()] = False):
-    """Merge into this song. unlist: the other song's videos leave the YouTube playlists that have this song's too."""
+                youtube: Annotated[bool, Form()] = False):
+    """Merge other_id into track_id (duplicates.merge), either way: the page offers both. youtube: the song's video in
+    every YouTube playlist either song's video is in (job_merge_youtube)."""
     keep, other = session.get(Track, track_id) or _404(), session.get(Track, other_id) or _404()
     if track_id == other_id:
         _404()
     if jobs.pending_for(track_id) or jobs.pending_for(other_id):
         return _back(track_id, "One of the two songs is still being worked on: try again in a moment")
-    mine = {pid for ids in untracked.on_youtube(session, keep).values() for pid in ids}
-    both: dict[int, list[str]] = {}
-    for video_id, ids in untracked.on_youtube(session, other).items():
-        for pid in mine & set(ids):
-            both.setdefault(pid, []).append(video_id)
-    left = duplicates.merge(session, keep, other, use_other_file)
+    plan, _foreign = merge_youtube(session, keep, other, youtube_access(cfg())) if youtube else ({}, [])
+    title = keep.title
+    with history.action(session, keep, "dup_merge") as rec:
+        left = duplicates.merge(session, keep, other, use_other_file)
+        action_id = rec.action_id()
     session.commit()
     _recycle(session, left)  # before the song's file is renamed: it may take that name
     after_track_change(session, keep)
-    if unlist and both:
-        jobs.submit_tracks("youtube", f"Remove the other video of {keep.title} from your YouTube playlists",
-                           job_change_youtube, [keep.id], False, both)
+    if plan:
+        jobs.submit_tracks("youtube", f"Merge on YouTube: {title}", job_merge_youtube, [track_id], plan, action_id)
     check_duplicates()
     return _back(track_id)
+
+
+def job_merge_youtube(ctx: jobs.JobContext, track_ids: list[int], plan: dict[int, dict], action_id: int) -> str:
+    """The YouTube part of a merge (duplicates.youtube_plan), playlist by playlist: the song's video goes to the place of
+    the old ones, then they are taken out. If it can't go in, the old ones stay. Each step is a row of the merge entry."""
+    c, done, at, failed = cfg(), 0, 0, []
+    for playlist_id, step in plan.items():
+        playlist_id = int(playlist_id)
+        with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
+            pl = s.get(Playlist, playlist_id)
+            if pl is None:
+                continue
+            ctx.progress(at, len(plan), pl.name)
+            at += 1
+            try:
+                places = youtube_account.playlist_places(c, pl.origin_url)
+            except youtube_account.AccountError as e:
+                failed.append(f"{pl.name}: {e}")
+                continue
+            position = min((p for v in step["remove"] for _id, p in places.get(v, [])), default=None)
+            todo = [("insert", step["insert"])] if step["insert"] and step["insert"] not in places else []
+            for op, video_id in todo + [("remove", v) for v in step["remove"]]:
+                add, had = op == "insert", video_id in places
+                where = position if add else min((p for _id, p in places.get(video_id, [])), default=None)
+                error = ""
+                try:
+                    untracked.change_on_youtube(s, c, pl, video_id, add, places, position if add else None)
+                    done += had != add
+                except youtube_account.AccountError as e:
+                    s.rollback()
+                    error = str(e)
+                    failed.append(f"{pl.name}, {watch_url(video_id)}: {e}")
+                if had != add or error:
+                    history.youtube_step(s, track_ids[0], pl.id, video_id, op, where, error, action_id=action_id)
+                    s.commit()
+                if error:
+                    break  # (the song's video isn't in: the old one stays)
+    ctx.progress(len(plan), len(plan), "")
+    text = f"{done} change{'' if done == 1 else 's'} in your YouTube playlists."
+    return text + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
 
 
 @app.post("/tracks/{track_id}/duplicate/{other_id}/{action}")

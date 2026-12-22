@@ -11,7 +11,8 @@ Signing in is optional. You do it with a Google app that you registered yourself
   blocked in your country; once a day), removes a video from a playlist when you click Delete and confirm it, puts another video in the
   place of a song's old one when you click "Replace song on Youtube", and adds or removes a song's video when you add, remove
   or delete the song and choose in the confirmation window that YouTube changes too, or when you undo such a change and
-  tick "Also undo on YouTube". Nothing else is changed.
+  tick "Also undo on YouTube". When you merge two songs and tick "Also on YouTube", it puts the kept song's video in
+  the place of the other song's in your playlists, and removes the other song's video. Nothing else is changed.
 - **What is stored:** the sign-in (a refresh token), the name and id of your channel and the names of those playlists, in
   LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). In a song's History, in your library: which video LibSync
   added to or removed from which of your playlists, and at which position, so that you can undo it. LibSync never sees

@@ -10,6 +10,7 @@ Names and entries are compared whenever songs are shown (find); the sound in the
 from __future__ import annotations
 
 import logging
+import shutil
 from array import array
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -18,12 +19,12 @@ from typing import Callable
 
 from sqlmodel import Session, func, or_, select
 
-from music_organizer.config import Config
+from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import AudioFile, DuplicatePair, PlaylistEntry, Source, Track
 from music_organizer.metadata import fingerprint
 from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
-from music_organizer.services.library import absolute_path, delete_song, file_exists, preferred_source
+from music_organizer.services.library import absolute_path, delete_song, file_exists, names_source, preferred_source
 
 log = logging.getLogger("libsync")
 
@@ -104,44 +105,185 @@ def said_different(session: Session, track_id: int) -> list[Track]:
     return [t for p in pairs if (t := session.get(Track, p.b_id if p.a_id == track_id else p.a_id)) is not None]
 
 
+# ---------- merging two songs (docs/duplicates.md#merging-two-songs-duplicatesmerge) ----------
+
+# The parts that make a song complete (completeness), and what a song lacking one has as an issue.
+ISSUES = {"video": "no video", "database": "no DB entry", "data": "unconfirmed Data", "cover": "no cover",
+          "file": "no file"}
+COMPARED = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "variant": "Variant",
+            "year": "Year"}
+
+
+def completeness(session: Session, cfg: Config, track: Track) -> dict[str, int]:
+    """How complete each part of the song is (0: not). The database: 2 matched, 1 approved without an entry."""
+    src = preferred_source(session, track)
+    f = session.exec(select(AudioFile).where(AudioFile.track_id == track.id)).first()
+    return {
+        "video": int(src is not None and src.alive),  # (18+ plays: alive)
+        "database": 2 if track.db_status == "matched" and not track.db_dirty else int(track.user_approved),
+        "data": int(track.data_status == "confident" or track.data_approved or track.user_approved),
+        "cover": int(bool(track.cover_path) or track.cover_source == "none"),
+        "file": int(file_exists(cfg, f)),
+    }
+
+
+def issues(session: Session, cfg: Config, track: Track) -> list[str]:
+    """What the song lacks ("no DB entry", "no file"): the note under it among possible duplicates."""
+    have = completeness(session, cfg, track)
+    gone = preferred_source(session, track) is not None
+    return [("video gone" if p == "video" and gone else ISSUES[p]) for p in ISSUES if not have[p]]
+
+
+def entry_words(track: Track) -> str:
+    """The song's database entry in a few words ("" without one)."""
+    if track.db_status != "matched" or not track.db_id:
+        return ""
+    return f"{track.db_source or track.db_id.partition(':')[0]}: {track.title} · {track.artist}".strip(" ·")
+
+
+def entry_state(track: Track) -> str:
+    return entry_words(track) or ("approved without DB entry" if track.user_approved else "none")
+
+
+def differs(a: Track, b: Track) -> list[tuple[str, str, str]]:
+    """What differs between two songs: (what, a's, b's), the names and the database entry."""
+    out = [(label, str(getattr(a, f) or "none"), str(getattr(b, f) or "none")) for f, label in COMPARED.items()
+           if (getattr(a, f) or "") != (getattr(b, f) or "")]
+    if entry_state(a) != entry_state(b):
+        out.append(("DB entry", entry_state(a), entry_state(b)))
+    return out
+
+
+FILLED = ("artist", "series", "theme", "year")  # names a merge fills in where the kept song has none
+
+
+def filled_names(keep: Track, other: Track) -> list[str]:
+    """The names the kept song takes from the other one: empty (and not locked empty) on it, filled in on the other."""
+    return [f for f in FILLED if not getattr(keep, f) and not keep.is_locked(f) and getattr(other, f)]
+
+
+def taken_parts(session: Session, keep: Track, other: Track) -> list[str]:
+    """What the kept song takes from the other one because it lacks it: video (as a replacement), database (its
+    entry), cover, file."""
+    mine, theirs = preferred_source(session, keep), preferred_source(session, other)
+    files = {f.track_id for f in session.exec(select(AudioFile).where(AudioFile.track_id.in_((keep.id, other.id))))}
+    out = []
+    if theirs is not None and (mine is None or (theirs.alive and not mine.alive)):
+        out.append("video")
+    if keep.db_status != "matched" and other.db_status == "matched" and other.db_id not in (keep.db_rejected or []):
+        out.append("database")
+    if not keep.cover_path and keep.cover_source != "none" and other.cover_path:
+        out.append("cover")
+    if other.id in files and keep.id not in files:
+        out.append("file")
+    return out
+
+
+def youtube_plan(new: str, can_insert: bool, old: dict[str, list[int]], there: set[int],
+                 playlists: set[int]) -> dict[int, dict]:
+    """The YouTube part of a merge: the kept song's video `new` in every YouTube playlist that has one of the `old`
+    videos (the other song's, and the kept song's own if the merge gave it another one). old: {video: playlist ids};
+    there: the playlists that have `new` already; playlists: the song's LibSync playlists (where you took it out,
+    nothing changes). Returns {playlist id: {"insert": video or "", "remove": [videos]}}: insert at the place of the
+    old ones, then remove them. Where `new` can't go in (gone, not a YouTube video), the old one stays."""
+    plan: dict[int, dict] = {}
+    for pid in sorted({p for ids in old.values() for p in ids} & playlists):
+        remove = [v for v, ids in old.items() if pid in ids and v != new]
+        if not remove or (pid not in there and not can_insert):
+            continue
+        plan[pid] = {"insert": "" if pid in there else new, "remove": remove}
+    return plan
+
+
 def merge(session: Session, keep: Track, other: Track, use_other_file: bool = False) -> list[str]:
-    """The other song becomes part of this one: its uploads and its places in playlists. The song keeps its names, its
-    cover, its video (if it has one) and its file (unless it has none, or use_other_file). The other song is deleted.
-    Returns the files (relative paths) that no song has now. Commits nothing."""
+    """The other song becomes part of this one: its uploads, its places in playlists, its History. The song keeps
+    its names, its cover, its video, its DB entry and its file; what it lacks it takes from the other one: its video
+    as a replacement (only if the song's own doesn't play), names it has none of (filled_names: as hints, locked
+    where the other song had them locked), its DB entry, its cover, its file (also with use_other_file). The other song
+    is deleted. Inside history.action of `keep` (the merge entry). Returns the files (relative paths) that no song has
+    now. Commits nothing."""
+    from music_organizer.services import aliases, edits, history, videos  # noqa: PLC0415
+    rec = history.current(keep.id)
     video = preferred_source(session, other)
     label = f"{other.artist} - {other.title}".strip(" -") + (f" ({video.platform}:{video.external_id})" if video else "")
-    if keep.preferred_source_id is None and preferred_source(session, keep) is None and video is not None:
-        keep.preferred_source_id = video.id
+    taken = taken_parts(session, keep, other)
+    for f in filled_names(keep, other):  # yours now: a hint, so the next check keeps it (the video may not say it)
+        edits.set_field(session, keep, f, getattr(other, f), lock=other.is_locked(f))
     for src in session.exec(select(Source).where(Source.track_id == other.id)).all():
         if src.suggested:
             continue  # never its video: a search finds it again
         src.track_id, src.origin = keep.id, "merge"  # (not this song's own video: the names don't come from it)
         session.add(src)
-    mine = set(session.exec(select(PlaylistEntry.playlist_id).where(PlaylistEntry.track_id == keep.id)))
-    for entry in session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == other.id)).all():
-        if entry.playlist_id not in mine:
-            entry.track_id = keep.id
-            session.add(entry)
+    if "video" in taken:
+        session.flush()
+        videos.use_upload(session, keep, video)
+        video.replacement = True  # it stands in: the names stay the song's own
+        keep.preferred_source_id = video.id  # (without a video of its own, the song already fell back on it)
+        session.add(video)
+    _join_playlists(session, keep, other)
     files = {f.track_id: f for f in session.exec(select(AudioFile).where(AudioFile.track_id.in_((keep.id, other.id))))}
     left = []
     if other.id in files:
-        taken = keep.id not in files or use_other_file
-        drop = files.get(keep.id) if taken else files[other.id]
+        take = keep.id not in files or use_other_file
+        drop = files.get(keep.id) if take else files[other.id]
         if drop is not None:
             left.append(drop.path)
             session.delete(drop)
             session.flush()
-        if taken:
+        if take:
             files[other.id].track_id = keep.id
             session.add(files[other.id])
+    if "database" in taken:
+        _take_entry(session, keep, other)
+    if "cover" in taken:
+        _take_cover(keep, other)
     session.add(keep)
-    from music_organizer.services import history  # noqa: PLC0415
     history.note(session, keep, "merge", label)
+    if rec is not None:
+        history.move_entries(session, other.id, keep.id, rec.action_id())
     session.flush()
-    from music_organizer.services import aliases  # noqa: PLC0415
     aliases.move_song(session, other.id, keep.id, keep.title)  # its titles are names of this song now
     delete_song(session, other)
     return left
+
+
+def _join_playlists(session: Session, keep: Track, other: Track) -> None:
+    """The kept song is in every playlist either song was in: at its own place where both were, else at the other's."""
+    mine = set(session.exec(select(PlaylistEntry.playlist_id).where(PlaylistEntry.track_id == keep.id)))
+    for entry in session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == other.id)).all():
+        if entry.playlist_id in mine:
+            session.delete(entry)
+        else:
+            entry.track_id = keep.id
+            session.add(entry)
+    session.flush()
+
+
+ENTRY_FIELDS = ("db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_checked_at", "db_dirty",
+                "db_stale")
+
+
+def _take_entry(session: Session, keep: Track, other: Track) -> None:
+    """The other song's database entry becomes the kept song's (it has none); the names stay, the Data is judged
+    again against the kept song's own video (matching.judge_data, offline)."""
+    from music_organizer.services import matching  # noqa: PLC0415
+    for f in ENTRY_FIELDS:
+        setattr(keep, f, getattr(other, f))
+    keep.user_approved = False  # (as after a check that finds one)
+    keep.db_previews = {**(other.db_previews or {}), **(keep.db_previews or {})}
+    keep.db_rejected = list(dict.fromkeys([*(keep.db_rejected or []), *(other.db_rejected or [])]))
+    matching.judge_data(session, keep, names_source(session, keep))
+
+
+def _take_cover(keep: Track, other: Track) -> None:
+    """The other song's cover becomes the kept song's (it has none)."""
+    data = get_data_dir()
+    if not (data / other.cover_path).is_file():
+        return
+    rel = f"covers/{keep.id}.jpg"
+    (data / rel).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(data / other.cover_path, data / rel)
+    keep.cover_path, keep.cover_source = rel, other.cover_source
 
 
 # ---------- the sound ----------

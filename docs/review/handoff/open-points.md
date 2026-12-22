@@ -7,8 +7,8 @@
 `needs_review`, Re-detect names and the whole-song lock are gone. What is left is mostly refactoring.
 
 **Not yours:** 4.4 and 4.5 belonged to the performance work (built); 3.8,
-4.1 and 4.2 to the matching rework, later ([plans/matching-rework.md](../../plans/matching-rework.md)). Merging
-belongs to the merge session.
+4.1 and 4.2 to the matching rework, later ([plans/matching-rework.md](../../plans/matching-rework.md)). Merging is
+built.
 
 **Suggested order:**
 1. Small ones: 3.6 ("same title, same variant, an artist in common" three times), 3.9 (tidying names at start into

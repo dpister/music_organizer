@@ -207,7 +207,7 @@ def detect_tags(tags: dict, cfg: Config, session: Session | None = None, default
 def video_detection(session: Session, track: Track, cfg: Config) -> Detection | None:
     """What an import of this song's video would give today (None without a video title and file tags)."""
     src = names_source(session, track)  # the song's own video
-    if src is None or not src.title:
+    if src is None or not src.title or (src.replacement and track.file_tags):  # (a song from a file: a merged video stands in)
         if track.file_tags:
             return detect_tags(track.file_tags, cfg, session, playlist_default_category(session, track.id), track.id)
         return None

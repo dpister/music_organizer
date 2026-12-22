@@ -52,6 +52,7 @@ you keep in *Delete Song* is untracked afterwards.
 | Not imported: this song already has a file | Same video; not importable, not counted. |
 | In your library, but not in this playlist | Removed from the LibSync playlist. *Add back* only restores that. |
 | Still in the YouTube playlist, but this song has another video now | Replaced locally. Not importable: *Delete* removes it from YouTube, *Replace song on Youtube* swaps it. |
+| Still in the YouTube playlist: its song was merged into … | An upload of a merged song; the song uses another video. Not importable, like the row above ([duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)). |
 | Found before as another upload of … | Importing makes it that song's video. |
 | Maybe you already have it | A song with the same title, variant and a shared artist; importing makes a second song. |
 

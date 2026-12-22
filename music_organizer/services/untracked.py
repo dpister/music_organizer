@@ -418,14 +418,14 @@ class Item:
     song: Track | None = None  # the song of the library it belongs to, or looks like
     # "" new | fileless (becomes that song's file) | double (that song has its file) | upload (found before as another
     # upload of that song) | removed (that song isn't in those playlists) | replaced (that song has another video now)
-    # | maybe (a song with the same names)
+    # | merged (an upload of a song merged into that one, which uses another video) | maybe (a song with the same names)
     what: str = ""
     twin: str = ""  # another entry of the list that looks like the same song (the same names)
     other: Untracked | None = None  # imported with it: the file of this video, or the video of this file
 
     @property
     def can_import(self) -> bool:
-        return self.what not in ("double", "replaced")
+        return self.what not in ("double", "replaced", "merged")
 
     @property
     def video_id(self) -> str:
@@ -465,7 +465,7 @@ def listed(session: Session, cfg: Config, names: bool = True) -> list[Item]:
                     item.playlists = [p for p in item.playlists if (p.id, src.track_id) not in members]
                     item.what = "removed"
                 else:
-                    item.what = "replaced"
+                    item.what = "merged" if src.origin == "merge" else "replaced"
             if not item.playlists:
                 continue  # in the library, in all its playlists / its playlist was deleted
             if not in_library and src is not None and not src.rejected:

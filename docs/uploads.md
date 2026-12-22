@@ -4,6 +4,10 @@ A **Source** is one upload of a song; its metadata (title, channel, length, thum
 at import, so a dead video never loses the song. Code: `services/videos.py`, `sources/ytdlp.py`,
 `metadata/archive.py`, `metadata/fingerprint.py`; tests `tests/test_videos.py`. Video labels: [states.md](states.md#video).
 
+## The length
+`Source.duration` is YouTube's: whole seconds, usually rounded up. The downloaded file is up to 1 s shorter, so a
+player (the file's own length) mostly shows one second less than the video.
+
 ## What YouTube's answer means
 Decided only in `ytdlp.classify_error` / `read_video` (import, *Check Video*, download, adding a link). yt-dlp only
 *warns* about an unplayable video when formats are optional: the warnings are judged too.

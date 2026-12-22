@@ -20,17 +20,66 @@ Shown as *Possible duplicate* under the title, tab *Duplicates?*, and on the son
 both files. Not part of *Needs fixing*. **Not a duplicate** hides it on both songs for good (`DuplicatePair.different`);
 *Might be a duplicate* takes that back.
 
-## Merge into this song (`duplicates.merge`)
-The song whose page you are on stays, with its names, cover, video and file.
-- The other's uploads go under its Sources ("from a merged song"): known, never imported again as new songs. Wrong marks
-  stay; suggestions are dropped. Names never come from a merged upload.
-- It joins the other's playlists at that song's place.
-- It takes the other's video or file only if it has none, or the file with *Use the other song's file*. The unused file
-  goes to the Recycle Bin.
-- *Also remove the other video from the YouTube playlist that has both* (unticked, needs sign-in); otherwise the Import
-  page lists it as "this song has another video now".
-- The other's names, hints, history and cover are lost; its titles become alternative names of the kept song. History
-  entry "Merge into this song", **no Undo**. Refused while a job works on either song.
+## Merging two songs (`duplicates.merge`)
+One song stays ("kept"), the other is deleted. The kept song is the truth: its names, hints, locks, database entry
+and Data stay. Route `app.merge_songs` (`/tracks/<kept>/merge/<other>`), table `app.merge_view` / `app.dup_details`,
+confirmations `app._merge_ask`. Refused while a job works on either song (also an Undo on YouTube). **No Undo.**
+
+### The table (song page, *Possible duplicates*)
+Rows *This song*, *Duplicate 1*, *Duplicate 2*… (`r["duplicates"]` order), each with a small cover and its data as
+"label: value" (`app.dup_details`, "none" when empty): title, artist, series, Info, year, variant, video (its title,
+"(gone)"), DB entry (`duplicates.entry_state`), your hints and locks and the number of History entries (when there
+are some). Then its playlists and its file in a player that shows the file's length at once (`preload="metadata"`; no
+length column: the video's is [rounded](uploads.md#the-length)).
+Values that differ between this song and a duplicate are bold on both rows (`duplicates.differs`). A yellow note lists the song's issues
+(`duplicates.issues`): no video / video gone, no DB entry (an approval without one counts as one), unconfirmed Data,
+no cover (*No cover* chosen counts as one), no file. Which way to merge is yours: songs with issues should go into
+songs without.
+
+Buttons (plain, the second line says which song stays):
+- on a duplicate's row: *Merge this song into Duplicate N* (keep Duplicate N), and *Not a duplicate*
+- on *This song*: *Merge Duplicate N into this song* (keep this song); with several duplicates, a list picks N
+  (`#mergepick`)
+
+The confirmation: "Duplicate 1 becomes part of this song. This song stays in the playlists of both songs. There is no
+undo.", the tick boxes, then a table of what changes (`confirm_attrs(changes=…)`, drawn by `showChanges` in
+base.html): one row per name or entry that differs, the video and cover if taken, the file, uploads, playlists, the
+other's hints and locks and History; uploads by their video titles, one bulleted entry each (a list value); columns the two songs, → , after. The *After* of the file follows *Use the file
+of …*.
+
+### What the kept song gets
+- **Uploads:** all of the other's under its Sources ("from a merged song", origin `merge`): known, never imported again.
+  Wrong marks stay; suggestions are dropped. Names never come from a merged upload.
+- **Video** (`duplicates.taken_parts`): its own. If it doesn't play and the other's does, or it has none (a song from a
+  file), the other's becomes a **replacement** (`videos.use_upload`, `replacement`): audio and playlist slots, the names
+  stay. A song from a file then keeps naming itself from its file tags (`naming.video_detection`).
+- **DB entry:** its own; with none (approved without one counts as none), the other's, unless you marked it wrong on
+  this song (`_take_entry`). The names stay; the Data is judged again against this song's video (`matching.judge_data`).
+- **Cover:** its own; with none (and *No cover* not chosen), a copy of the other's.
+- **File:** its own; the other's if it has none, or with *Use the file of …*. The unused one goes to the Recycle Bin.
+- **Playlists:** every playlist either song was in: its own place where both were, the other's place elsewhere. Also one
+  you had taken the kept song out of: the table's *Playlists* row shows it.
+- **Names:** its own. One it has none of (artist, series, Info, year: `duplicates.filled_names`) comes from the other
+  as a hint (`edits.set_field`), locked where the other had it locked, so the next check keeps it; one you locked
+  empty stays empty. The other's titles become alternative names (`aliases.move_song`).
+- **History:** one entry *Merge into this song* (`history.action`, key `dup_merge`) with what changed (uploads,
+  playlists, video, DB entry, file, cover) and a `merge` row. The other song's entries move to the kept song, folded under it
+  ([history.md](history.md#merged-songs)).
+
+### YouTube (*Also on YouTube…*, `youtube=true`)
+Always shown, unticked, greyed out without a working sign-in or when there is nothing to change. Planned before the merge
+(`app.merge_youtube` → `duplicates.youtube_plan`, a pure function), done by `app.job_merge_youtube`, per YouTube playlist
+whose LibSync playlist has the kept song:
+| The YouTube playlist has | Change |
+|---|---|
+| the other's video only | the kept song's video inserted at its place, then the other's removed |
+| both | the other's removed |
+| the kept song's only | nothing |
+The kept song's own video takes part too when the merge gave it a replacement (its dead one is swapped like *Replace song
+on Youtube*). If the kept song's video can't go in (gone, not YouTube), the old one stays. Playlists of another channel
+are left out (named in the box). Each step is a YouTube row of the merge entry (`history.youtube_step`).
+Unticked: the song shows *Not in playlist* where its video is missing; the Import page lists the other video as
+"its song was merged into …" (`Item.what == "merged"`), not as a new song.
 
 ## Before an import
 "Maybe you already have it" (a library song with the same title, variant and an artist in common) and "Looks like the

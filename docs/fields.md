@@ -39,6 +39,7 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 | Search: Unsure, video contradicts / not found | series, Info | Anime info only. Not found: title/artist only if the anime database has them swapped. |
 | Use found DB Entry / Add own DB Entry | as a match | That one entry. |
 | Fill in Data automatically | name fields (hints too), year if empty | The song's entry if it has one, else the video. |
+| Merge (`duplicates.merge`) | artist, series, Info, year the kept song has none of | The merged song's, as hints (locked if locked there): [duplicates.md](duplicates.md#what-the-kept-song-gets). |
 | Playlist default category changed | category | Songs of the playlist whose category is a guess. |
 | App start | nothing | [states.md](states.md#app-start). |
 

@@ -322,6 +322,18 @@ def note(session: Session, track: Track, kind: str, text: str) -> None:
                           new_value=text, origin=kind))
 
 
+def move_entries(session: Session, from_id: int, to_id: int, merge_id: int) -> None:
+    """A merge: the History of the merged song (from_id) becomes part of the kept song's, shown under the merge entry
+    (merge_id), without Undo. Entries it had from an earlier merge go along."""
+    for act in session.exec(select(Action).where(Action.track_id == from_id)):
+        act.track_id, act.merged_into, act.batch = to_id, merge_id, ""  # ("Undo for all" leaves it out)
+        session.add(act)
+    for row in session.exec(select(ChangeLog).where(ChangeLog.track_id == from_id)):
+        row.track_id = to_id
+        session.add(row)
+    session.flush()
+
+
 # ---------------- kept covers and files ----------------
 
 def kept_dir(what: str) -> Path:
@@ -470,6 +482,8 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
     """Why this entry can't be undone now ("" if it can). now / rows / later: already read (the History page)."""
     if act.undone_by:
         return "Already undone"
+    if act.merged_into:
+        return "It belongs to the merged song: it can't be undone"
     if busy:
         return "A job works on this song: wait until it is done"
     rows = rows_of(session, act) if rows is None else rows
@@ -484,7 +498,8 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
     keys = {r.field for r in todo}
     if later is None:
         later = [(a, {r.field for r in _undoable(rows_of(session, a))})
-                 for a in session.exec(select(Action).where(Action.track_id == act.track_id, Action.id > act.id))]
+                 for a in session.exec(select(Action).where(Action.track_id == act.track_id, Action.id > act.id,
+                                                            Action.merged_into == None))]  # noqa: E711
     for other, touched in later:
         if other.id > act.id and other.undo_of is None and keys & touched and in_effect(session, other):
             return f"Changed again afterwards by “{label_of(other)}” ({other.created_at:%Y-%m-%d %H:%M}): undo that first"
@@ -526,8 +541,14 @@ NAMES: dict[str, str] = {}  # app.ACTIONS names by key (filled by app.py)
 
 
 def page(session: Session, track: Track, busy: bool) -> list[dict]:
-    """The History of a song: its entries, newest first, each with its rows and whether it can be undone."""
+    """The History of a song: its entries, newest first, each with its rows and whether it can be undone. A merge
+    entry has the entries of the merged song under it ("merged"), without Undo."""
     acts = entries(session, track.id)
+    merged: dict[int, list[Action]] = {}
+    for a in acts:
+        if a.merged_into:
+            merged.setdefault(a.merged_into, []).append(a)
+    acts = [a for a in acts if not a.merged_into]
     rows = {a.id: rows_of(session, a) for a in acts}
     touched = {a.id: {r.field for r in _undoable(rows[a.id])} for a in acts}
     now = snapshot(session, track)
@@ -543,8 +564,21 @@ def page(session: Session, track: Track, busy: bool) -> list[dict]:
         out.append({"a": act, "label": label_of(act), "undone": undone, "why_not": why_not,
                     "rows": [describe(session, r) for r in rows[act.id] if r.kind != "state"],
                     "youtube": steps, "batch": batch if batch > 1 else 0,
-                    "can_undo": not why_not and not act.undone_by})
+                    "can_undo": not why_not and not act.undone_by,
+                    "merged": _merged_page(session, merged.get(act.id, [])),
+                    "merged_from": next((r.new_value for r in rows[act.id] if r.kind == "merge"), "")})
     return [e for e in out if e["rows"] or e["a"].undo_of]
+
+
+def _merged_page(session: Session, acts: list[Action]) -> list[dict]:
+    """The entries of a merged song, as they were on its page (no Undo)."""
+    out = []
+    for act in acts:
+        rows = [describe(session, r) for r in rows_of(session, act) if r.kind != "state"]
+        if rows:
+            out.append({"a": act, "label": label_of(act), "rows": rows,
+                        "undone": act.undone_by is not None if act.undo_of else not in_effect(session, act)})
+    return out
 
 
 # ---------------- Undo ----------------

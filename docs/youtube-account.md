@@ -13,6 +13,8 @@ Only these, each after a confirmation:
 - Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
   `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
   every step at once; if YouTube refuses one, the rest of that playlist isn't tried.
+- Merging two songs with *Also on YouTube* ticked (`app.job_merge_youtube`,
+  [duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)).
 - Undo of an entry with YouTube steps, with *Also undo on YouTube* ticked (unticked by default; `app.job_undo_youtube`,
   [history.md](history.md#youtube)).
 

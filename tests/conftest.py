@@ -1,3 +1,5 @@
+import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -6,6 +8,10 @@ from sqlmodel import Session
 from music_organizer.config import Config, save_config
 from music_organizer.db import session as db_session
 from music_organizer.services import jobs
+
+# This computer's folder for the whole run, under the per-test one (_local_dir): a test that undoes its monkeypatches
+# (monkeypatch.undo()) falls back to this, never to the real %LOCALAPPDATA%\LibSync (its settings, the YouTube sign-in).
+os.environ["LIBSYNC_LOCAL"] = tempfile.mkdtemp(prefix="libsync-tests-")
 
 # A valid MPEG-1 Layer III frame (128 kbps, 44.1 kHz): 4-byte header + padding to 417 bytes.
 _FRAME = bytes([0xFF, 0xFB, 0x90, 0x64]) + bytes(413)

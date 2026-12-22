@@ -221,6 +221,7 @@ class Action(SQLModel, table=True):
     origin: str = "you"  # you | auto (LibSync did it on its own: a search after an import, the format clean-up)
     undo_of: int | None = None  # the action this one undid
     undone_by: int | None = None  # the action that undid this one
+    merged_into: int | None = None  # an entry of a merged song: the merge entry it is shown under (no Undo)
     created_at: datetime = Field(default_factory=utcnow)
 
 

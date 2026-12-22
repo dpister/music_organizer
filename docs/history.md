@@ -61,7 +61,11 @@ the deletion of untracked songs have no Undo.
 video, Check Video's recovery): the next search may find the same entry again. The page says so
 and names the two ways to keep it: *Mark wrong DB Entry*, or lock the names (`app.UNDO_SEARCH_NOTE`, a `banner warn`).
 
-![The note after undoing a search](review/undo-search-note.png)
+## Merged songs
+A merge (`duplicates.merge`) moves the other song's entries and rows to the kept song (`history.move_entries`):
+`Action.merged_into` is the merge entry, `batch` is cleared (*Undo for all* leaves them out). `history.page` shows
+them folded under the merge entry ("From the merged song “…”", entry `merged`), without Undo (`undo_problem`); they
+never block an Undo of the kept song's own entries. A song merged twice: all its entries go under the newest merge.
 
 ## Kept covers and files (this computer)
 In `local_dir()\history` (`%LOCALAPPDATA%\LibSync\history`), not in the library: Undo of these works only on the
