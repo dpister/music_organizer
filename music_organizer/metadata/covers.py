@@ -8,6 +8,7 @@ from pathlib import Path
 from PIL import Image, ImageOps, ImageStat
 
 from music_organizer.metadata.http import LimitReached, get_bytes
+from music_organizer.services import replay
 
 COVER_SIZE = 1000
 _DARK = 18  # mean brightness below this = black bar
@@ -68,5 +69,6 @@ def save_cover(data_dir: Path, track_id: int, jpeg: bytes) -> str:
     rel = f"covers/{track_id}.jpg"
     path = data_dir / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    replay.keep_for_run(path)  # a replayed run that is thrown away puts the cover back
     path.write_bytes(jpeg)
     return rel

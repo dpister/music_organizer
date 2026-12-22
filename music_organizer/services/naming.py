@@ -223,7 +223,7 @@ def free_fields(track: Track) -> list[str]:
 def start_from_video(session: Session, track: Track, cfg: Config, force: bool = False) -> dict[str, str]:
     """A database check starts from the song's original state. Every field the algorithm wrote is put
     back to what the video says (as on import); hints and locked fields stay. The History gets the net change of the
-    whole action (services/history.action). Returns the values before, to restore or compare."""
+    whole action (services/history.action). Returns the values before, to compare."""
     before = {f: getattr(track, f) for f in NAME_FIELDS}
     before["_name_source"], before["_category_source"] = track.name_source, track.category_source
     before["_name_source_url"] = track.name_source_url
@@ -243,13 +243,6 @@ def start_from_video(session: Session, track: Track, cfg: Config, force: bool = 
         track.name_source, track.name_source_url = d.source, d.source_url
     session.add(track)
     return before
-
-
-def restore(track: Track, before: dict[str, str]) -> None:
-    for f in NAME_FIELDS:
-        setattr(track, f, before[f])
-    track.name_source, track.category_source = before["_name_source"], before["_category_source"]
-    track.name_source_url = before.get("_name_source_url", "")
 
 
 def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool:

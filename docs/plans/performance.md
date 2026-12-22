@@ -1,4 +1,4 @@
-# Performance before the full library import: a plan (not built)
+# Performance before the full library import: a plan (part 1 built)
 
 Written 2026-12-22, replacing the plan "Short write transactions" (`docs/plans/database-lock.md` in git history).
 Open points it takes over: History review 2.7 (the database lock), code review 4.4 (`_localized_artists`) and 4.5
@@ -8,6 +8,9 @@ The whole library is going to be imported. Three things get worse with every son
 1. **The database lock.** A song job holds SQLite's write lock while it waits for the network.
 2. **The library page.** It builds every row of the library, and does it again every 3 s.
 3. **API usage.** Many searches per song, one song at a time, iTunes at 20 calls a minute and 2000 a day.
+
+**State (2026-12-22):** part 1 is built. Greying out a song at work (step 8) is dropped (decided 2026-12-22). How
+it works now: [jobs.md](../jobs.md#replay-units-no-write-lock-while-online). Parts 2 and 3 are not built.
 
 The matching itself is not changed here. Reworking it (game music, `check_track` as stages) comes later, in its
 own session: [matching-rework.md](matching-rework.md).
@@ -83,15 +86,15 @@ fingerprint (`fingerprint.fingerprint`, fpcalc, about 1 s).
 - **Call `ctx.progress()` with a write open.** It writes the Job row in another session of the same thread and would
   wait for its own lock. It stays at the start of each song, outside the unit.
 
-**Offline.** When every database is unreachable, `run_check` says `unavailable`. Today it restores 12 fields by hand
-(code review 4.5). Instead the unit rolls back and writes only `db_status = unavailable` and its note. A new `db_*`
-field can no longer be forgotten there.
+**Offline.** When every database is unreachable, `run_check` says `unavailable`. It restored 12 fields by hand
+(code review 4.5). Built: it puts back *every* Track column as it was before the check, and a song without an entry
+keeps only `OFFLINE_COLUMNS` (its Database state says the check couldn't be done). A new column can't be forgotten.
+(Rolling the session back instead would also undo what the caller did before `run_check`.)
 
-### Covers: saved at commit
-`apply_cover` downloads and saves at once (`covers.save_cover` writes `covers/<id>.jpg`). Then:
-- `apply_cover` keeps the new image in memory, per session (`covers.pending`), and sets `cover_path` as now.
-- The History snapshot (`history._cover_file` and the hash in `snapshot`) reads the pending image when there is one.
-- An `after_commit` hook writes it to disk; a rollback drops it.
+### Covers: put back when a run is thrown away
+Built differently from the first idea (keep the new image in memory until commit): `covers.save_cover` notes the
+file it is about to write (`replay.keep_for_run`), and a run that is thrown away puts the file back as it was. Every
+reader (the History snapshot and its hash, the tags written into the song's file) keeps reading the file on disk.
 
 ### The guard: it stays fixed
 A per-thread "this thread has an open write transaction" flag: set by SQLAlchemy's `after_flush` (and DML through
@@ -105,21 +108,24 @@ the providers above `http.py`, so they don't reach the guard. The replay unit's 
 instead, and do.
 
 ### Which jobs go online while writing
-| Job | Online part | What changes |
+| Job | Online part | Built |
 |---|---|---|
 | `job_check_db` (Search Databases, Use found, Add own entry) | databases, anime, AcoustID, cover | replay unit per song |
-| `job_after_pick` (lookup after a new video) | same, via `run_check` | replay unit (the video change is committed before) |
+| `job_after_pick` (lookup after a new video) | same, via `run_check` | replay unit for the lookup; the file after it, same History entry |
 | `job_fill_data` | `fetch_entry`, then `run_check` | replay unit |
-| `job_covers` (Automatic Cover, thumbnail) | image download | replay unit (covers saved at commit) |
-| `job_check_videos` | yt-dlp `read_video`, Wayback Machine; on recovery `run_check` | two units: the video, then the names |
-| `job_find_uploads` | YouTube search | search first, then write the suggestions |
-| `job_compare_uploads` | preview download | already writes in short sessions: check only |
-| `job_download` / `download_track` | yt-dlp download | download with no write open, then one short write |
-| imports (`import_playlist`, `import_entry`) | playlist read, anime lookups in `detect` | read the playlist first; one unit per video |
-| `job_check_untracked` | playlist read, account check | read first, then write per playlist |
-| `job_change_youtube` (and the merge's YouTube box) | YouTube Data API | commit after each YouTube step; never replayed (a change is never sent twice) |
+| `job_covers` (Automatic Cover, thumbnail) | image download | replay unit |
+| `job_check_videos` | yt-dlp `read_video`, Wayback Machine; on recovery `run_check` | two units: the videos, then the names |
+| `job_find_uploads` | YouTube search | replay unit (the search answers kept) |
+| `job_bulk_entries`, `job_reset`, `job_reset_fields` | anime databases (names back to the video), cover | replay unit |
+| Row and song page buttons (`row_action`, `detail_action`) | cover, anime databases, YouTube, a video's details | replay unit (`app.song_change`) |
+| `job_compare_uploads` | preview download | unchanged: already writes in short sessions |
+| `job_download` / `download_track` | yt-dlp download, thumbnail | unchanged order: both online before the first write (thumbnail moved up) |
+| imports (`import_playlist`, `import_entry`) | playlist read, anime lookups in `detect`, thumbnail | thumbnail fetched before the writes; each video committed |
+| `job_check_untracked` | playlist read, account check | unchanged: it commits before each read |
+| `job_change_youtube` (and the merge's YouTube box) | YouTube Data API | unchanged: commits after each YouTube step |
 
-Step 1 below (the guard as a warning) checks this table against what really happens.
+The guard raises in tests, and logs in the app (`%LOCALAPPDATA%\LibSync\logs`): a warning "Online (…) while holding
+the database write lock" names a place this table missed.
 
 ### The artist scans (code review 4.4)
 A run does its local work again for every new call, so local work that grows with the library matters now:
@@ -127,9 +133,11 @@ A run does its local work again for every new call, so local work that grows wit
   per song, and `_localized_artists` calls it up to twice per name: quadratic over an import.
 - `existing_spelling` (`ilike` over all songs) and `aliases.canonical` in `_localized_artists`' loop, the same.
 
-Instead: an index of artist spellings by `core_tokens`, built once per job (or per replay unit) and updated when a
-song's artist is written. `_localized_artists` gets the cleanup 4.4 describes: one pass, no `library_artist` twice.
-The results must stay the same: the existing matching tests decide.
+Built: an index of artist spellings by `core_tokens`, once per session (`matching._artist_index`), built again
+when another song's artist changes in the session. With 5000 songs, `library_artist` took 100 ms a call; now under
+10 ms, and a whole replayed check runs in about 7 ms a run. The results are the same (same songs, same order).
+Not done: 4.4's cleanup of `_localized_artists` itself (five exits, three passes): no longer needed for speed, left
+for the matching rework ([matching-rework.md](matching-rework.md)).
 
 ### Part 1 tests
 - Two threads: a check whose provider (`http._fetch` replaced) blocks on an event, and an edit of another song. The
@@ -185,7 +193,7 @@ The results must stay the same: the existing matching tests decide.
   matches: the swapped search, the artist's recordings, several free-text searches, the description.
 - iTunes allows one call per 3 s and 2000 a day: the real limit. A few thousand songs take days of budget.
 - There is one job worker. Songs run one after another, and while a song waits for iTunes' gap nothing else
-  happens. Every other job (a download, a video check) waits behind a bulk check.
+  happens: the other services, each with a limit of its own, are idle. Every other job (a download, a video check) waits behind a bulk check.
 - `http.acquire` waits for a provider's gap **while holding** `http._lock`: one provider's wait holds up every other
   provider's call too.
 
@@ -203,9 +211,17 @@ The results must stay the same: the existing matching tests decide.
    (Deezer first). iTunes only when Deezer isn't sure, or for the Japanese store. The free-text fallback with
    fewer readings on the slow providers. Each change is checked against `tests/test_matching.py` and a saved run of
    real songs (`docs/failures/`).
-5. **Several songs at once.** A database check runs its songs in a few threads (3, say). Each thread works in its
-   own replay unit, so no thread holds the lock while it waits (part 1). The per-provider limits stay global, so
-   the providers are used fully instead of in turns. Progress still counts songs.
+5. **Several songs at once: different services at the same time, never more calls to one.** This does *not* get
+   around a limit: a service counts the calls from this computer (its IP address, or the key), not per connection.
+   Three threads asking iTunes would only reach iTunes' 20 calls a minute sooner and get blocked. The limits in
+   `http.LIMITS` therefore stay global: all threads share each service's budget and gaps.
+   What it gains is the waiting time. Today a song asks Deezer, then iTunes, then waits 3 s for iTunes' next slot,
+   then MusicBrainz...; meanwhile every other service is idle, although each has a limit of its own. With a few
+   songs at once (3, say), song A waits for iTunes while song B asks Deezer and song C MusicBrainz. Each thread works
+   in its own replay unit, so none holds the lock while it waits (part 1). Progress still counts songs.
+   It doesn't help where one service is the bottleneck: if nearly every song needs iTunes, the songs still go at
+   iTunes' pace (one call per 3 s). That is why 3 and 4 (ask less) come first, and 2 (`acquire` without the lock) is
+   needed before it.
 6. **Quick jobs don't wait behind a long check.** A second worker for short jobs (one download, one song's check,
    export), or the long checks yield between songs. To be decided when 5 is built.
 
@@ -218,6 +234,15 @@ The results must stay the same: the existing matching tests decide.
 ---
 
 ## Order of work
+Done 2026-12-22: 1–7. Step 8 is dropped (decided 2026-12-22): an edit made while a job works on the song goes through
+and is taken into the job's last run, so there is nothing to protect. Greying out would also block songs a *queued*
+job will only reach later (`jobs.pending_for` marks them too). Only Undo / redo of a song at work stay refused, and
+they already are: the button is greyed out with the reason, and the route refuses (`history.undo_problem`).
+
+Known and accepted (decided 2026-12-22): an edit saved in the very milliseconds of a job's last run of that song can
+lose its value to the job's (last write wins, per field). The lock or hint stays, the song stays consistent, the cell
+shows the other value, and typing it again fixes it. A version column would close this window; not worth it.
+
 1. The guard in `http.py`, as a warning only, with a test helper that collects the warnings. Run the suite, and a
    real check of a few songs: the list of places is the to-do list (it should match the table).
 2. The replay unit, the answers kept in `http.py`, `NeedOnline`. `run_check` and `job_check_db` first, with the
@@ -227,9 +252,8 @@ The results must stay the same: the existing matching tests decide.
 5. The artist index and `_localized_artists` (4.4). Measure a replayed song on a large generated library.
 6. The other jobs of the table, one by one.
 7. The guard raises in tests.
-8. Greying out a song while a job works on it (independent, any time): its cells, menus and buttons are drawn
-   disabled, "LibSync is working on this song" on hover, and the routes refuse like Undo does. Undo of the song at
-   work stays refused; Undo of another song is fine once 2 is done.
+8. ~~Greying out a song while a job works on it~~: dropped, see above. Undo of the song at work stays refused (built
+   before); Undo of another song works while a job runs.
 9. Part 2: bulk rows, counts without rows, the light poll, pages while scrolling, `untracked_count`.
 10. Part 3: measure, `acquire` without the lock, the cache of answers, fewer searches, several songs at once, the
     second worker.

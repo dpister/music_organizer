@@ -135,6 +135,9 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     if not produced:
         raise DownloadError(f"Download finished but no .{cfg.audio_format} file was produced")
     audio_path = produced[0]
+    # online before anything is written: no write lock while waiting (services/replay.py)
+    img = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
+        if not track.cover_path else None
 
     if info is not None:  # (the kept audio: the upload's details came with the search)
         snapshot_source(src, info)
@@ -143,7 +146,6 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
         session.add(src)
 
     if not track.cover_path:
-        img = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""])
         if img:
             track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
             track.cover_source = "youtube"

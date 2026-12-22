@@ -9,6 +9,7 @@ from sqlmodel import Session, SQLModel, create_engine
 
 from music_organizer.config import get_data_dir, prepare_data_dir
 from music_organizer.db import models  # noqa: F401  (register tables)
+from music_organizer.services import replay  # noqa: F401  (knows when a thread holds the write lock)
 
 _engine: Engine | None = None
 _engine_lock = threading.RLock()

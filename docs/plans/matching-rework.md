@@ -1,7 +1,7 @@
 # Matching rework: game music and `check_track` as stages (not built, later)
 
 Written 2026-12-22. Not for now: this waits for the performance work ([performance.md](performance.md)) and for the
-import of the whole library. Open points it takes over from the code review: 3.8, 4.1, 4.2.
+import of the whole library. Open points it takes over from the code review: 3.8, 4.1, 4.2, 4.4 (the cleanup).
 
 ## Why later
 - **Game music is not covered.** Today "Game" is only a guess: the title parser calls anything with "OST",
@@ -37,11 +37,15 @@ import of the whole library. Open points it takes over from the code review: 3.8
 - After: it returns what it learned (`Detection.learned` already holds it), and reads the canonical names with those
   taken into account. The import and the plan of a check store them.
 
-### 3. "Title and artist the other way round" once (code review 3.8)
+### 3. `_localized_artists` (code review 4.4)
+Five exits in `library_name()`, three passes over the result, `aliases.canonical` in a loop. Its cost is solved (the
+artist index of the performance plan); what is left is making it readable: one pass, `library_artist` once per name.
+
+### 4. "Title and artist the other way round" once (code review 3.8)
 Four places read a video's "X - Y" either way round: the swapped search in `check_track`, `agrees` in
 `_fingerprint_match`, `data_conflicts`, and the title parser. One helper, used by the stages.
 
-### 4. Game music (to work out with the failures of the import)
+### 5. Game music (to work out with the failures of the import)
 Questions to answer with real songs, not decided:
 - **Which database.** Candidates: MusicBrainz (soundtrack releases, release groups of type "Soundtrack"), Deezer
   and iTunes (soundtrack albums: search the album, then its tracks), VGMdb (the best source for game music, but no
@@ -60,9 +64,9 @@ Questions to answer with real songs, not decided:
 1. After [performance.md](performance.md) parts 1–3 are built (the lock, the library page, API usage).
 2. After the whole library is imported and checked once: collect what is not found or wrong, by kind (game, anime,
    other), into `docs/failures/`.
-3. Then, in its own session, in this order: stages and the plan (1), `detect()` without writes (2), the swapped
-   reading once (3): no change in results, the existing matching tests decide. Then game music (4), stage by stage,
-   against the collected failures.
+3. Then, in its own session, in this order: stages and the plan (1), `detect()` without writes (2),
+   `_localized_artists` (3), the swapped reading once (4): no change in results, the existing matching tests decide.
+   Then game music (5), stage by stage, against the collected failures.
 
 ## Keep in mind until then
 - New matching rules go into `check_track` as they are today: small, and noted here if they make the rework bigger.

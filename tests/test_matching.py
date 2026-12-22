@@ -487,3 +487,15 @@ def test_swapped_by_the_anime_database_after_the_artists_recordings_were_read(en
     monkeypatch.setattr(matching.anime_info, "enrich_anime", swapped_once)
     assert check_track(session, t, env) == "not_found"
     assert len(swaps) == 2  # searched again after the swap
+
+
+def test_library_artist_sees_an_artist_changed_in_the_same_session(session):
+    """The artist index is built once per session (matching._artist_index), and again when another song's artist
+    changes."""
+    other = Track(title="Song", artist="Someone Else")
+    session.add(other)
+    session.commit()
+    assert matching.library_artist(session, "SawanoHiroyuki", 999) == ""
+    other.artist = "Hiroyuki Sawano"
+    session.add(other)
+    assert matching.library_artist(session, "SawanoHiroyuki", 999) == "Hiroyuki Sawano"

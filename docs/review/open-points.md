@@ -12,9 +12,10 @@ Last update: 2026-12-22.
 
 ## Moved to plans
 - **Performance before the full library import** ([plans/performance.md](../plans/performance.md)): the database lock
-  (History review 2.7), 4.4 (`_localized_artists`), 4.5 (`untracked_count()` on every page, the cost of
-  `library_state`, `run_check`'s save and restore).
-- **Matching rework, later** ([plans/matching-rework.md](../plans/matching-rework.md)): 3.8, 4.1, 4.2, and game music.
+  (History review 2.7: built 2026-12-22, replay units), 4.4's cost (built: the artist index), 4.5 (`run_check`'s save
+  and restore: built; `untracked_count()` on every page and the cost of `library_state`: part 2, not built).
+- **Matching rework, later** ([plans/matching-rework.md](../plans/matching-rework.md)): 3.8, 4.1, 4.2, 4.4's cleanup
+  of `_localized_artists`, and game music.
 
 ## Code review: still open
 | # | What | Size |

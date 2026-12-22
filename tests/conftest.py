@@ -80,3 +80,10 @@ def _no_artist_lookups(monkeypatch):
     monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [])
     from music_organizer.services import matching
     monkeypatch.setattr(matching, "SERIES_SONG", lambda *a: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_online_while_writing(monkeypatch):
+    """Going online while holding the database write lock is an error in tests (services/replay.py)."""
+    from music_organizer.services import replay
+    monkeypatch.setattr(replay, "GUARD", "raise")

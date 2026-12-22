@@ -28,7 +28,7 @@ from music_organizer.metadata import archive, http
 from music_organizer.metadata.fingerprint import SAME_SOUND, fpcalc_path, raw_fingerprint, similarity
 from music_organizer.metadata.romaji import contained
 from music_organizer.metadata.title_parser import detect_variant
-from music_organizer.services import jobs
+from music_organizer.services import jobs, replay
 from music_organizer.services.library import absolute_path, audio_file_for, file_exists, names_source, preferred_source
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
@@ -58,7 +58,7 @@ def check_video(session: Session, src: Source, cfg: Config) -> str | None:
     age) or None when YouTube gave no answer about the video (try again later: nothing changed)."""
     if src.platform != "youtube":
         return None
-    info, state, reason = read_video(src.url, cfg)
+    info, state, reason = replay.online(("read video", src.url), lambda: read_video(src.url, cfg))
     if info is None and not state:
         return None
     if info:
@@ -360,7 +360,8 @@ def find_uploads(session: Session, track: Track, cfg: Config) -> str:
         return "nothing to search with: give the song a title first"
     candidates: dict[str, Candidate] = {}
     for query in queries:
-        for entry in search(query, cfg, SEARCH_RESULTS):
+        for entry in replay.online(("youtube search", query, SEARCH_RESULTS),
+                                   lambda query=query: search(query, cfg, SEARCH_RESULTS)):
             if entry["id"] in known or entry["id"] in candidates:
                 continue
             c = judge(entry, track, own_title, length)

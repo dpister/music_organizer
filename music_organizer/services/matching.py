@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 
 from rapidfuzz import fuzz
+from sqlalchemy import event, inspect
+from sqlalchemy.orm import Session as OrmSession
 from sqlmodel import Session, select
 
 from music_organizer.config import Config, get_data_dir, load_config
@@ -17,7 +19,7 @@ from music_organizer.db.models import Source, Track, utcnow
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
-from music_organizer.services import aliases, anime_info
+from music_organizer.services import aliases, anime_info, replay
 from music_organizer.services.edits import set_field
 from music_organizer.metadata import fingerprint, http, romaji, vocadb, voices
 from music_organizer.metadata.anime import clean_series_name
@@ -72,6 +74,36 @@ def existing_spelling(session: Session, name: str, exclude_track_id: int | None 
     return name
 
 
+def _artist_index(session: Session, exclude_track_id: int | None) -> dict[frozenset[str], list[tuple[int, str]]]:
+    """The plainly written artist names of every song ('Hiroyuki Sawano', never a joined or tagged one), by their
+    words (core_tokens), in the songs' order: [(song id, name)]. Built once per session (a check asks for it several
+    times, and a replay unit runs a song several times): with thousands of songs, reading every artist each time took
+    100 ms a call. Built again when another song's artist changed in the session."""
+    session._autoflush()  # (as a query would: what the session changed counts)
+    changed = session.info.get("artist_changed", set()) - {exclude_track_id}
+    index = session.info.get("artist_index")
+    if index is None or changed:
+        index = {}
+        for track_id, artist in session.exec(select(Track.id, Track.artist).where(Track.artist != "")):
+            for part in split_artists(artist):
+                key = core_tokens(part)
+                if key and " " in part and not re.search(r"[\[\]]", part):
+                    index.setdefault(key, []).append((track_id, part))
+        session.info["artist_index"], session.info["artist_changed"] = index, set()
+    return index
+
+
+@event.listens_for(OrmSession, "before_flush")
+def _artists_changing(session, _ctx, _instances) -> None:
+    """A song's artist is about to change: the session's artist index (`_artist_index`) may need building again."""
+    if "artist_index" not in session.info:
+        return
+    for obj in (*session.new, *session.deleted, *session.dirty):
+        if isinstance(obj, Track) and (obj in session.new or obj in session.deleted
+                                       or inspect(obj).attrs.artist.history.has_changes()):
+            session.info.setdefault("artist_changed", set()).add(obj.id)
+
+
 def library_artist(session: Session, name: str, exclude_track_id: int | None = None) -> str:
     """Another spelling of the same person already in the library: same name words in any order, joined or with a
     project tag ('SawanoHiroyuki[nZk]' -> 'Hiroyuki Sawano'). The most used spelling wins; '' if none.
@@ -81,14 +113,9 @@ def library_artist(session: Session, name: str, exclude_track_id: int | None = N
     if not want:
         return ""
     counts: dict[str, int] = {}
-    stmt = select(Track.artist).where(Track.artist != "")
-    if exclude_track_id is not None:
-        stmt = stmt.where(Track.id != exclude_track_id)
-    for row in session.exec(stmt):
-        for part in split_artists(row):
-            # only a plainly written name ('Hiroyuki Sawano'), never a joined or tagged one
-            if part != name and core_tokens(part) == want and " " in part and not re.search(r"[\[\]]", part):
-                counts[part] = counts.get(part, 0) + 1
+    for track_id, part in _artist_index(session, exclude_track_id).get(want, ()):
+        if track_id != exclude_track_id and part != name:
+            counts[part] = counts.get(part, 0) + 1
     if not counts:  # no song writes it plainly yet: a known alternative name that does
         from music_organizer.db.models import Alias  # noqa: PLC0415
         for n in session.exec(select(Alias.name).where(Alias.kind == "artist")):
@@ -194,7 +221,7 @@ def _description(session: Session, src, cfg: Config) -> str:
     if src.description or not src.alive or src.platform != "youtube":
         return src.description or ""
     try:
-        info = fetch_video_info(src.url, cfg)
+        info = replay.online(("video info", src.url), lambda: fetch_video_info(src.url, cfg))
     except Exception:  # noqa: BLE001 - unavailable / limit reached: just no hints
         return ""
     src.description = (info or {}).get("description") or ""
@@ -261,10 +288,12 @@ def _fingerprint_lookup(session: Session, track: Track, cfg: Config):
             dur, fp = f.fingerprint.split(":", 1)
             duration = float(dur)
         else:
-            duration, fp = fingerprint.fingerprint(absolute_path(cfg, f), fpcalc)
+            # (about 1 s of local work: kept across the runs of a replay unit)
+            duration, fp = replay.remember(fingerprint.fingerprint, absolute_path(cfg, f), fpcalc)
             f.fingerprint = f"{duration:.0f}:{fp}"
             session.add(f)
-        matches = fingerprint.lookup(cfg.acoustid_api_key.strip(), duration, fp)
+        # (kept whole in a replay unit: its error message reads the answer's body once)
+        matches = replay.remember(fingerprint.lookup, cfg.acoustid_api_key.strip(), duration, fp)
     except http.ProviderDown:
         return musicdb.MatchResult("error", note="Fingerprint skipped: AcoustID is paused after an error "
                                                  "or today's budget is used up")

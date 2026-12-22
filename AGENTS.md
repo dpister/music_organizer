@@ -37,6 +37,10 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope`, call `ctx.progress()`
   at the start of each song, go online before renaming files, commit per song. `JobCancelled` is a `BaseException`
   ([docs/jobs.md](docs/jobs.md)).
+- **Never online while holding the database write lock:** a song job that goes online runs each song in a replay unit
+  (`app.for_song` / `app.song_change`, `services/replay.py`); it returns its result instead of collecting it, and
+  doesn't commit before its last online call. Tests raise `OnlineWhileWriting` otherwise
+  ([docs/jobs.md](docs/jobs.md#replay-units-no-write-lock-while-online)).
 - **Nothing changes at app start** or while a database is unreachable ([docs/states.md](docs/states.md#app-start)).
 - **Never delete user files** LibSync didn't create (m3u: `playlists.M3U_MARKER`); files the user asks to delete go
   to the Recycle Bin (`recycle.py`).

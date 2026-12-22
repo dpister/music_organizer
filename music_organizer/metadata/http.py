@@ -22,7 +22,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, datetime
 
-from music_organizer.services import jobs
+from music_organizer.services import jobs, replay
 
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
@@ -172,8 +172,10 @@ def save_usage() -> None:
 
 
 def acquire(provider: str, min_interval: float = 0.0) -> None:
-    """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used."""
+    """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used.
+    Never with the database write lock held (services/replay.py)."""
     global _unsaved
+    replay.guard(provider)
     lim = _limit(provider)
     gap = max(min_interval, lim.min_interval)
     with _lock:
@@ -310,7 +312,15 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
               accept: str = "*/*", breaker: bool = True, content_type: str = "application/json",
               headers: dict[str, str] | None = None, method: str | None = None) -> bytes:
     """headers: more request headers (the YouTube Data API's Authorization). method: "DELETE"; None: GET, or POST
-    with data."""
+    with data. In a replay unit the answer is kept for the song (services/replay.py)."""
+    key = ("http", provider, url, data, accept, method, content_type)
+    return replay.online(key, lambda: _get_bytes(url, provider, min_interval, data, accept, breaker, content_type,
+                                                 headers, method))
+
+
+def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None, accept: str, breaker: bool,
+               content_type: str, headers: dict[str, str] | None, method: str | None) -> bytes:
+    replay.guard(provider)
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
     try:

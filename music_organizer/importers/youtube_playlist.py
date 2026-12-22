@@ -137,6 +137,9 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
         update_known(session, source, entry, report)
         return session.get(Track, source.track_id)
 
+    # Online first, then the writes: no write lock while waiting (services/replay.py). detect() asks the anime
+    # databases before it writes its names.
+    img = fetch_image([*youtube_thumbnail_urls(vid), _best_thumb(entry)]) if fetch_covers and not dead else None
     if dead:
         track = Track(title=f"Unavailable video ({vid})", name_source="")
     else:
@@ -156,14 +159,12 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
     session.add(source)
     session.flush()
     track.preferred_source_id = source.id
-    if fetch_covers and not dead:
-        img = fetch_image([*youtube_thumbnail_urls(vid), source.thumbnail_url])
-        if img:
-            try:
-                track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
-                track.cover_source = "youtube"
-            except Exception:
-                pass
+    if img:
+        try:
+            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+            track.cover_source = "youtube"
+        except Exception:
+            pass
     session.add(track)
     report.new_tracks += 1
     report.new_track_ids.append(track.id)
