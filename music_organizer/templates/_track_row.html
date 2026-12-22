@@ -1,6 +1,6 @@
 {% set t = r.t %}
 <tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}"
-    {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done #}
+    {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms [!this.querySelector('td.editing, details[open]')]" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done, but not while you edit a cell of it or have one of its menus open (edits go through while a job works on the song) #}
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"
              data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>

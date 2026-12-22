@@ -162,6 +162,10 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
   untracked rows, YouTube sources, files, playlists and members.
 - These are reads: they don't block writes. But they take the CPU from the job thread (one Python thread runs at a
   time), and the page gets slower with every song.
+- Every button of the Actions box (Search Databases, Download, covers...) posts a form and loads the whole page
+  again. While the next page comes, the page is dimmed and can't be used (`body.page-busy`, base.html: the window has
+  no loading bar of its own). Seen 2026-12-22: at the start of a bulk Search Databases the screen stays dimmed for
+  a long time, because the page is built again while the new job starts and takes the CPU too.
 
 ### What changes
 1. **Rows from a few queries.** Files, playlists, uploads, playlist members and duplicates for all songs of the page
@@ -176,6 +180,12 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
    sorted and filtered on the server as now. The search (`search.filter_tracks`) still runs over the whole library.
 5. **`untracked_count()`** reads a number kept by the last check (`job_check_untracked`, an import, a delete), not the
    whole list.
+6. **Buttons that only start a job don't load the page again.** Search Databases, Use found DB Entry, Download,
+   Check Video, Find another Upload, the covers, Recheck changed songs: the Actions box posts them with HTMX; the
+   answer is the jobs panel (the job is there at once) and the rows of the chosen songs ("Checking…", queued). No
+   dimming, the selection and the scroll position stay. Buttons that change what the page shows (edits of the
+   selected songs, playlists, delete) still load it again, short after 1–3. The dimming stays for those, as the
+   sign that the next page is coming.
 
 ### Part 2 tests
 - The rows built in bulk are the same as `track_view` for each song (a library with files, playlists, duplicates,
@@ -183,6 +193,7 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
 - The poll after one edit sends that song only.
 - A library of 5000 generated songs: the page and the poll stay below a set time.
 - The UI tests of the library page still pass ([ui.md](../ui.md)).
+- A button that starts a job answers with the jobs panel and the rows, not a redirect; the job is queued once.
 
 ---
 

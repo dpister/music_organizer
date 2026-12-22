@@ -262,7 +262,8 @@
 <script>
   // State box: an action of a menu changes more than the box, so the whole page is loaded again.
   // (Not after "Show in file explorer", which changes nothing.)
-  const typing = () => document.querySelector('details.menu[open], dialog[open]') || [...document.querySelectorAll('.fields [data-orig]')].some(i => i.value !== i.dataset.orig);
+  const typing = () => document.querySelector('details.menu[open], dialog[open]') || [...document.querySelectorAll('.fields [data-orig]')].some(i => i.value !== i.dataset.orig)
+    || (document.activeElement && document.activeElement.matches('input:not([type=checkbox]), textarea, select'));  // (in a field, about to type)
   document.getElementById('state').addEventListener('htmx:afterRequest', e => {
     if (e.detail.elt.hasAttribute('data-stay')) return;
     if ((e.detail.xhr.getResponseHeader('HX-Trigger') || '').includes('app-alert'))  // read the message first

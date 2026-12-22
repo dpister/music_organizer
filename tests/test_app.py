@@ -121,7 +121,7 @@ def test_rows_refresh_themselves_while_work_is_pending(env, session):
     with TestClient(app_module.app) as client:
         app_module.jobs.submit_tracks("check", "slow", slow_check, [t.id])
         row = client.get(f"/tracks/{t.id}/row").text
-        assert "Checking…" in row and 'hx-trigger="every 1500ms"' in row  # polls while pending
+        assert "Checking…" in row and 'hx-trigger="every 1500ms [!this.querySelector(' in row  # polls while pending
         gate.set()
         for _ in range(50):
             row = client.get(f"/tracks/{t.id}/row").text
