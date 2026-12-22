@@ -10,18 +10,11 @@ Last update: 2026-12-22.
 | Merging the History of a merged song | [plans/merge.md §6](../plans/merge.md#6-history) | Recommended: move the other song's entries to the kept song, shown folded under the merge entry, without Undo. Not built. |
 | The merge plan (direction, playlists, YouTube box) | [plans/merge.md](../plans/merge.md) | Written; "Merge anyway" and keeping the newer song decided 2026-12-22. Not built. |
 
-## Database lock (History review 2.7)
-- **The problem:** a database check takes SQLite's write lock with its first write (the names put back to the video)
-  and keeps it until the song is done, also while it waits for the online databases. Any write meanwhile waits, and
-  fails after 30 s.
-- **Greying out the edits of a song at work (small).** The row and song page already know which songs a job works
-  on (`jobs.pending_for`), and the row already refreshes itself until the job is done. Cells, menus and buttons of
-  that song can be drawn disabled ("LibSync is working on this song"), and the routes refuse like Undo does.
-- **The catch:** SQLite locks the whole database, not one song. An edit of *another* song during a long bulk check
-  can still wait.
-- **The real fix (bigger):** go online first, write at the end. Plan: [plans/database-lock.md](../plans/database-lock.md). That means splitting `check_track` into a read/online
-  part and a write part (code review 4.1). `detect()` writes alternative names while it detects (4.2), so it is
-  entangled with that too. The 12-field save and restore in `run_check` (4.5) would go with it.
+## Moved to plans
+- **Performance before the full library import** ([plans/performance.md](../plans/performance.md)): the database lock
+  (History review 2.7), 4.4 (`_localized_artists`), 4.5 (`untracked_count()` on every page, the cost of
+  `library_state`, `run_check`'s save and restore).
+- **Matching rework, later** ([plans/matching-rework.md](../plans/matching-rework.md)): 3.8, 4.1, 4.2, and game music.
 
 ## Code review: still open
 | # | What | Size |
@@ -30,14 +23,9 @@ Last update: 2026-12-22.
 | 3.3 | One action table for row, song page and bulk (`ROW_ACTIONS`, `SONG_ACTIONS`, `bulk_edit`'s if-chain); the `bulk_edit` docstring | large |
 | 3.6 | "Same title, same variant, an artist in common" written three times (`untracked`, `duplicates`) | small |
 | 3.7 | Title clean-up regexes in five places | medium |
-| 3.8 | "Title and artist the other way round" in four places | medium, with 4.1 |
 | 3.9 | Tidying alternative names at start split between `naming` and `aliases` | small |
 | 3.12 | The untracked video entry dict built twice | small |
-| 4.1 | `check_track` as a list of stages | large |
-| 4.2 | `detect()` learns names while it detects | medium |
 | 4.3 | `aliases.add` | medium |
-| 4.4 | `_localized_artists` (O(n²), five exits) | medium |
-| 4.5 | `untracked_count()` on every page, `library_state` cost for big libraries; `run_check`'s save and restore | medium |
 | 5.2 | Tests missing: `musicdb` parsing, `youtube_account`, `export/playlists`, `tagger` round trips, `covers`; `check_track`'s retry after the artist recordings | medium |
 | 5.3 | UI tests match exact HTML fragments; a helper "the button for action X is in the row" | medium |
 
