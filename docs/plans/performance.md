@@ -9,8 +9,9 @@ The whole library is going to be imported. Three things get worse with every son
 2. **The library page.** It builds every row of the library, and does it again every 3 s.
 3. **API usage.** Many searches per song, one song at a time, iTunes at 20 calls a minute and 2000 a day.
 
-**State (2026-12-22):** part 1 is built. Greying out a song at work (step 8) is dropped (decided 2026-12-22). How
-it works now: [jobs.md](../jobs.md#replay-units-no-write-lock-while-online). Parts 2 and 3 are not built.
+**State (2026-12-22):** parts 1 and 2 are built (part 2 without the Names items, see there). Greying out a song at
+work (step 8) is dropped (decided 2026-12-22). How it works now: [jobs.md](../jobs.md#replay-units-no-write-lock-while-online),
+[ui.md](../ui.md#the-library-pages-rows). Part 3 is not built.
 
 The matching itself is not changed here. Reworking it (game music, `check_track` as stages) comes later, in its
 own session: [matching-rework.md](matching-rework.md).
@@ -176,7 +177,22 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
     names of the tab on each load; up to 5000 groups shown at once; every button and every search builds the whole
     page again.
 
+### Measured (5000 generated songs, each in two playlists, half with a file)
+| | Before | After |
+|---|---|---|
+| Library page | 19 s (3000 rows, 42 MB of HTML) | 0.6 s (150 rows, 2.3 MB; the next 150: 0.7 s) |
+| `/library-state` (every 3 s) | 17 s | 0.4 s after a change, 3 ms without |
+| A playlist of all 5000 songs | 30 s | 1.4 s (7 MB of HTML) |
+| A playlist of 500 songs | 3 s | 0.15 s |
+| Playlists overview | 2.8 s | 0.1 s |
+| Number at Import (every page, jobs panel every 2 s), 5300 YouTube playlist videos | 1.1 s | once after a write |
+| Names | 0.2–0.5 s | unchanged |
+
+Most of the 17 s was `tools.deno_path()`: a search of PATH (5 ms), done twice per row. Now once per page.
+
 ### What changes
+Built 2026-12-22: 1–8 (3 and 4 differently, see below); 9 left (Names is fast enough: 0.4 s at 5000 songs and
+3000 artist names, half of it drawing the page).
 1. **Rows from a few queries.** Files, playlists, uploads, playlist members and duplicates for all songs of the page
    in one query each, then the rows from those (`track_views(session, tracks)`). `track_view` for one song uses the
    same code with one id.
@@ -185,10 +201,16 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
 3. **A light poll.** `/library-state` sends the counts, and only the songs changed since the last poll
    (`Track.updated_at`, plus the songs a job works on, `jobs.pending_for`). The page asks for those rows only.
    Nothing changed: an empty answer.
+   Built with `rows.changes` instead of `Track.updated_at` (most changes don't set it: downloads, the Database
+   state, uploads): every commit counts the songs its writes touched (Track, Source, AudioFile, PlaylistEntry,
+   DuplicatePair; a playlist or an UPDATE statement: all), and the jobs count a song queued or done. Counted after
+   the commit, so a page reading in between never misses it. Nothing changed: the last answer (worked out again
+   after 30 s at the latest, for a file deleted outside the app).
 4. **No silent limit.** The rows come in pages of a few hundred, loaded while you scroll (HTMX `hx-trigger="revealed"`),
    sorted and filtered on the server as now. The search (`search.filter_tracks`) still runs over the whole library.
+   Built: 150 rows a time (`intersect once`: works in a scrolling box too); "Select all" loads the rest first.
 5. **`untracked_count()`** reads a number kept by the last check (`job_check_untracked`, an import, a delete), not the
-   whole list.
+   whole list. Built: worked out again only after a write to a table it reads (`rows.changes.writes`).
 6. **Buttons that only start a job don't load the page again.** Search Databases, Use found DB Entry, Download,
    Check Video, Find another Upload, the covers, Recheck changed songs: the Actions box posts them with HTMX; the
    answer is the jobs panel (the job is there at once) and the rows of the chosen songs ("Checking…", queued). No
@@ -213,6 +235,7 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
   corrections count as before.
 - The UI tests of the library page still pass ([ui.md](../ui.md)).
 - A button that starts a job answers with the jobs panel and the rows, not a redirect; the job is queued once.
+- Built: tests/test_rows.py (the Names items are not built: its tests stay to do).
 
 ---
 
@@ -285,7 +308,8 @@ shows the other value, and typing it again fixes it. A version column would clos
 8. ~~Greying out a song while a job works on it~~: dropped, see above. Undo of the song at work stays refused (built
    before); Undo of another song works while a job runs.
 9. Part 2: bulk rows, counts without rows, the light poll, pages while scrolling, `untracked_count`, the Actions
-   box without page loads; then one playlist, the playlists overview, Names.
+   box without page loads; then one playlist, the playlists overview, Names. Done 2026-12-22 except Names (not
+   needed for now: measured).
 10. Part 3: measure, `acquire` without the lock, the cache of answers, fewer searches, several songs at once, the
     second worker.
 

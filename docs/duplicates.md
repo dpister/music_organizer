@@ -1,7 +1,7 @@
 # The same song twice
 
 **Certain:** the same video is one song (enforced by the database). Everything else is only pointed out; nothing is
-joined or deleted on its own. Code: `services/duplicates.py`; pass `duplicates.find(session)` to `track_view` in loops.
+joined or deleted on its own. Code: `services/duplicates.py`; the rows of many songs (`app.track_views`) ask it once.
 
 ## Possible duplicates
 Each sign is enough on its own:

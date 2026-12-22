@@ -16,6 +16,7 @@ from sqlmodel import Session, select
 
 from music_organizer.db.models import Job, utcnow
 from music_organizer.db.session import get_engine
+from music_organizer.services import rows
 
 log = logging.getLogger(__name__)
 
@@ -247,6 +248,7 @@ def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list
         for tid in ids:
             kinds = _pending.setdefault(tid, {})
             kinds[kind] = kinds.get(kind, 0) + 1
+    rows.changes.touch(ids)  # their rows show it at the next poll of the library page
 
     def wrapped(ctx: JobContext, *a: Any) -> Any:
         done: set[int] = set()
@@ -284,6 +286,7 @@ def track_done(kind: str, track_id: int, ctx: JobContext | None = None) -> None:
             del kinds[kind]
         if not kinds:
             del _pending[track_id]
+    rows.changes.touch([track_id])
 
 
 def pending_for(track_id: int) -> set[str]:

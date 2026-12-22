@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import html
 import json
 import logging
@@ -49,7 +50,7 @@ from music_organizer.services import duplicates, history, jobs, library_dir, rep
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
-    names_source, playlist_tracks, playlists_of, preferred_source, remove_from_playlist, reorder_playlist,
+    names_source, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
@@ -58,6 +59,7 @@ from music_organizer.services.matching import (
     remove_cover, remove_entry, unapprove, use_thumbnail,
 )
 from music_organizer.services import aliases as alias_service
+from music_organizer.services import rows as rows_service
 from music_organizer.services.naming import (
     NAME_FIELDS, apply_playlist_category, reset_field,
     start_from_video, tidy_series_aliases,
@@ -336,6 +338,7 @@ ICONS = HERE / "static" / "icons.svg"
 ICONS_VERSION = int(ICONS.stat().st_mtime)  # browsers never use a stale cached copy
 
 
+@functools.cache  # (thousands per page: a few dozen different ones)
 def icon(name: str, cls: str = "") -> Markup:
     """An icon from static/icons.svg, drawn in the text colour at the text size (CSS: svg.i)."""
     return Markup('<svg class="i{}" aria-hidden="true"><use href="/static/icons.svg?v={}#{}"></use></svg>').format(
@@ -361,12 +364,23 @@ def cfg() -> Config:
     return load_config()
 
 
+_untracked_kept: tuple[int, int] | None = None  # (rows_service.changes.writes, the number)
+
+
 def untracked_count() -> int:
-    """The number at "Import" in the navigation bar: found by a check, not imported yet."""
+    """The number at "Import" in the navigation bar: found by a check, not imported yet. On every page and with the
+    jobs panel every 2 s: worked out again only after a write to a table it reads (services/rows.py counts them;
+    opening another library is one too)."""
+    global _untracked_kept
     if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
         return 0
+    writes = rows_service.changes.writes
+    if _untracked_kept is not None and _untracked_kept[0] == writes:
+        return _untracked_kept[1]
     with Session(get_engine()) as s:
-        return untracked.count(s, cfg())
+        n = untracked.count(s, cfg())
+    _untracked_kept = (writes, n)
+    return n
 
 
 def ago(when: datetime) -> str:
@@ -1056,41 +1070,64 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 
 # ---------------- view helpers ----------------
 
-def track_view(session: Session, c: Config, track: Track, dups: duplicates.Found | None = None) -> dict:
-    """dups: duplicates.find, for a list of songs (it is the same for all of them)."""
-    dups = duplicates.find(session) if dups is None else dups
-    src = preferred_source(session, track)
-    f = audio_file_for(session, track.id)
+def track_view(session: Session, c: Config, track: Track) -> dict:
+    return track_views(session, c, [track])[0]
+
+
+def _shared(session: Session, c: Config) -> dict:
+    """What is the same for every row: duplicates, cookies, Deno (a search of PATH: 5 ms)."""
+    return {"dups": duplicates.find(session), "cookies_set": has_cookies(c), "deno": tools.deno_path() is not None}
+
+
+def track_views(session: Session, c: Config, tracks: list[Track]) -> list[dict]:
+    """The rows of these songs: what each needs is read for all of them at once (services/rows.py)."""
+    pre, shared = rows_service.prefetch(session, tracks), _shared(session, c)
+    return [_track_view(session, c, t, pre, shared) for t in tracks]
+
+
+def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Prefetch, shared: dict,
+                filename: bool = True) -> dict:
+    """What the tabs, their counts and the sorting need (STATUS_TABS, SORT_KEYS): no row is built for it.
+    filename: also the file name (sorting by it; the name a song not downloaded will get takes a moment)."""
+    src = pre.preferred_source(session, track)
+    f = pre.files.get(track.id)
     has_file = file_exists(c, f)
-    # Downloaded: the real file name. Not yet: the name it *will* get (same template).
-    filename = (Path(f.path).name if has_file
-                else render_relative_path(track, c, c.audio_format).name)
-    pending = jobs.pending_for(track.id)
     dead = src is not None and not src.alive
-    suggested = videos.alternatives(session, track)
-    playlists = playlists_of(session, track.id)
-    places = untracked.on_youtube(session, track)
-    missing, left = untracked.mismatch(session, src, playlists, places)
     # Not in a database (and not approved by you) / no cover (and you didn't choose "no cover").
     no_db = not track.user_approved and (track.db_status != "matched" or track.db_dirty)
     no_cover = not track.cover_path and track.cover_source != "none"
     data_conflict = track.data_conflict
     return {
+        "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead,
+        # Downloaded: the real file name. Not yet: the name it *will* get (same template).
+        "filename": (Path(f.path).name if has_file else render_relative_path(track, c, c.audio_format).name)
+        if filename else "",
         "no_db": no_db, "no_cover": no_cover, "data_conflict": data_conflict,
         "needs_fixing": dead or src is None or no_db or no_cover or data_conflict,
+        "playlists": [p.name for p in pre.playlists[track.id]],
+        "duplicates": [(session.get(Track, d.other), d) for d in shared["dups"].get(track.id, [])],
+    }
+
+
+def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Prefetch, shared: dict) -> dict:
+    r = _light_view(session, c, track, pre, shared)
+    src, dead = r["src"], r["dead"]
+    pending = jobs.pending_for(track.id)
+    playlists = pre.playlists[track.id]
+    places = pre.places[track.id]
+    missing, left = untracked.mismatch(session, src, playlists, places)
+    return {
+        **r,
         "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
         "queued": "download" in pending, "video_queued": bool({"videos", "youtube"} & pending),
         # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other uploads found
         "video": videos.video_label(src), "age": src is not None and src.video_state == "age",
-        "cookies": has_cookies(c) and tools.deno_path() is not None,  # an 18+ video can be downloaded
-        "cookies_set": has_cookies(c), "deno": tools.deno_path() is not None,
-        "suggested": suggested,
+        "cookies": shared["cookies_set"] and shared["deno"],  # an 18+ video can be downloaded
+        "cookies_set": shared["cookies_set"], "deno": shared["deno"],
+        "suggested": pre.alternatives(track, src),
         "search_url": search_url((videos.search_queries(session, track) or [track.title])[0])
         if src is None or not videos.usable(src) else "",
         "replacement": src is not None and src.replacement,
-        "t": track, "src": src, "file": f, "has_file": has_file, "filename": filename,
-        "dead": dead, "playlists": [p.name for p in playlists],
-        "duplicates": [(session.get(Track, d.other), d) for d in dups.get(track.id, [])],
         # YouTube playlists of the song that don't have its video; those where it can take the old one's place
         "missing": [p.name for p in missing],
         "left": [p.name for p in left],  # YouTube playlists that have the video, but not the song in LibSync
@@ -1137,59 +1174,114 @@ STATUS_TABS = {
     "nocover": ("Cover missing", lambda r: r["no_cover"]),
     "dup": ("Duplicates?", lambda r: bool(r["duplicates"])),
 }
+PAGE_ROWS = 150  # rows built at a time: the page comes with these, the next ones load while you scroll
 
 
-def library_rows(session: Session, c: Config, q: str, playlist: int | None, status: str, sort: str,
-                 dir: str) -> tuple[list[dict], list[tuple[str, str, int]]]:
-    """(rows of the current tab, in display order; [(tab key, label, count)])."""
+@dataclass
+class LibraryList:
+    songs: list[dict]  # the current tab's songs in display order: _light_view, no rows built
+    tabs: list[tuple[str, str, int]]  # (tab key, label, count)
+    pre: rows_service.Prefetch
+    shared: dict
+
+    def rows(self, session: Session, c: Config, offset: int, limit: int | None) -> list[dict]:
+        """Full rows of songs[offset:offset + limit] (limit None: to the end)."""
+        part = self.songs[offset:None if limit is None else offset + limit]
+        rows_service.prefetch_places(session, self.pre, [r["t"] for r in part])
+        return [_track_view(session, c, r["t"], self.pre, self.shared) for r in part]
+
+
+def library_list(session: Session, c: Config, q: str, playlist: int | None, status: str, sort: str,
+                 dir: str) -> LibraryList:
+    """The songs of the current tab, in display order, and the tab counts: from the light view of every song of the
+    library (or of the search), without building a row."""
     stmt = select(Track)
     if playlist:
         stmt = stmt.join(PlaylistEntry, PlaylistEntry.track_id == Track.id).where(PlaylistEntry.playlist_id == playlist)
         stmt = stmt.order_by(PlaylistEntry.position)
     else:
         stmt = stmt.order_by(Track.category, Track.series, Track.artist, Track.title)
+    tracks = list(session.exec(stmt))
     if q.strip():  # not only exact spellings, best matches first (services/search.py)
-        tracks = search.filter_tracks(session, q, list(session.exec(stmt)))[:3000]
-    else:
-        tracks = session.exec(stmt.limit(3000))
-    dups = duplicates.find(session)
-    all_rows = [track_view(session, c, t, dups) for t in tracks]
-    tabs = [(key, label, sum(1 for r in all_rows if pred(r))) for key, (label, pred) in STATUS_TABS.items()]
-    rows = [r for r in all_rows if STATUS_TABS.get(status, STATUS_TABS[""])[1](r)]
+        tracks = search.filter_tracks(session, q, tracks)
+    pre, shared = rows_service.prefetch(session, tracks, places=False), _shared(session, c)
+    songs = [_light_view(session, c, t, pre, shared, filename=sort == "file") for t in tracks]
+    tabs = [(key, label, sum(1 for r in songs if pred(r))) for key, (label, pred) in STATUS_TABS.items()]
+    songs = [r for r in songs if STATUS_TABS.get(status, STATUS_TABS[""])[1](r)]
     if status == "dup":  # the songs that belong together one below the other
-        rows.sort(key=lambda r: min(r["t"].id, *(d.other for _t, d in r["duplicates"])))
+        songs.sort(key=lambda r: min(r["t"].id, *(d.other for _t, d in r["duplicates"])))
     if sort in SORT_KEYS:  # click a column header: ascending, click again: descending
-        rows.sort(key=lambda r: (SORT_KEYS[sort](r) == "", SORT_KEYS[sort](r)), reverse=dir == "desc")
+        songs.sort(key=lambda r: (SORT_KEYS[sort](r) == "", SORT_KEYS[sort](r)), reverse=dir == "desc")
         if dir == "desc":  # keep empty values at the bottom either way
-            rows.sort(key=lambda r: SORT_KEYS[sort](r) == "")
-    return rows, tabs
+            songs.sort(key=lambda r: SORT_KEYS[sort](r) == "")
+    return LibraryList(songs, tabs, pre, shared)
+
+
+def _library_query(request: Request) -> str:
+    """The page's query (tab, playlist, search, sort) without the paging and the error."""
+    return urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k not in ("error", "offset", "limit", "since")])
 
 
 @app.get("/", response_class=HTMLResponse)
 def library(request: Request, session: SessionDep, q: str = "", playlist: int | None = None, status: str = "",
-            sort: str = "", dir: str = "asc", error: str = ""):
+            sort: str = "", dir: str = "asc", error: str = "", limit: int = 0):
+    """limit: how many rows to build at once (the page drawn again after a change: as many as were shown)."""
     c = cfg()
     if status in ("check", "review"):  # old links
         status = "fix"
-    rows, tabs = library_rows(session, c, q, playlist, status, sort, dir)
+    since = rows_service.changes.seq()  # (before reading: a change made meanwhile is sent by the next poll)
+    lst = library_list(session, c, q, playlist, status, sort, dir)
+    limit = max(PAGE_ROWS, limit)
+    rows = lst.rows(session, c, 0, limit)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
-                  tabs=tabs, back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
+                  tabs=lst.tabs, back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
                   labels=labels_found(session, c), sort=sort, dir=dir, error=error,
-                  changed_count=len(changed_track_ids(session)),
+                  changed_count=len(changed_track_ids(session)), more=len(lst.songs) > len(rows),
+                  next_offset=len(rows), query=_library_query(request), since=since, offset=0,
+                  nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None,
                   tools=tools.status(c), tool_job=tool_job_running())
+
+
+@app.get("/library-rows", response_class=HTMLResponse)
+def library_more_rows(request: Request, session: SessionDep, q: str = "", playlist: int | None = None,
+                      status: str = "", sort: str = "", dir: str = "asc", offset: int = 0, limit: int | None = None):
+    """The next rows of the library page (scrolled to the end of the ones shown), with the row that asks for the
+    ones after them. limit 0: all the rest ("Select all")."""
+    c = cfg()
+    if status in ("check", "review"):
+        status = "fix"
+    lst = library_list(session, c, q, playlist, status, sort, dir)
+    rows = lst.rows(session, c, offset, PAGE_ROWS if limit is None else limit or None)
+    playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
+    return render(request, "_library_rows.html", rows=rows, playlists=playlists, more=len(lst.songs) > offset + len(rows),
+                  next_offset=offset + len(rows), query=_library_query(request), offset=offset,
+                  nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None)
+
+
+_state_kept: dict[tuple, tuple[int, float, dict]] = {}  # the poll's last answers: (seq, when, counts and ids)
+STATE_KEPT_FOR = 30.0  # s; then worked out again even without a change (a file deleted outside the app)
 
 
 @app.get("/library-state")
 def library_state(session: SessionDep, q: str = "", playlist: int | None = None, status: str = "", sort: str = "",
-                  dir: str = "asc"):
-    """Polled by the library page: tab counts + which songs belong in the current tab, so counts update live and
-    songs move in/out of tabs ("Needs fixing" -> done) while checks and downloads run."""
+                  dir: str = "asc", since: int = -1):
+    """Polled by the library page: the tab counts and the songs of the current tab in order (songs move in and out
+    of tabs while checks and downloads run), and the songs changed since `since` (their rows are drawn again; "all":
+    a change that can't say which). Builds no row."""
     if status in ("check", "review"):
         status = "fix"
-    rows, tabs = library_rows(session, cfg(), q, playlist, status, sort, dir)
-    return JSONResponse({"counts": {key: n for key, _label, n in tabs}, "ids": [r["t"].id for r in rows],
-                         "pending": any(r["pending"] for r in rows)})
+    now = rows_service.changes.seq()
+    changed = rows_service.changes.since(since) if since >= 0 else []
+    key = (q, playlist, status, sort, dir)
+    kept = _state_kept.get(key)
+    if kept is None or kept[0] != now or time.monotonic() - kept[1] > STATE_KEPT_FOR:  # (nothing changed: as before)
+        lst = library_list(session, cfg(), q, playlist, status, sort, dir)
+        if len(_state_kept) > 20:
+            _state_kept.clear()
+        kept = _state_kept[key] = (now, time.monotonic(), {"counts": {k: n for k, _label, n in lst.tabs},
+                                                           "ids": [r["t"].id for r in lst.songs]})
+    return JSONResponse({**kept[2], "seq": now, "changed": changed})
 
 
 def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
@@ -1746,7 +1838,7 @@ def job_reset_fields(ctx: jobs.JobContext, track_ids: list[int], field_names: li
 
 
 @app.post("/tracks/bulk")
-def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotated[list[int], Form()] = [],
+def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form()], ids: Annotated[list[int], Form()] = [],
               playlist_id: Annotated[int | None, Form()] = None, back: Annotated[str, Form()] = "",
               value_title: Annotated[str, Form()] = "", value_artist: Annotated[str, Form()] = "",
               value_series: Annotated[str, Form()] = "", value_category: Annotated[str, Form()] = "",
@@ -1756,27 +1848,32 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
               keep_video: Annotated[bool, Form()] = True):
     """Every button in the selection bar posts here with its own `action`:
     download | approve | redetect | add-playlist | remove-playlist:<id> | set:<field> (uses value_<field>)
-    """
+    A button that only starts a job is sent in the background (header X-LibSync-Quiet): the answer is empty, the
+    page stays (library.html, data-job)."""
     values = dict(title=value_title, artist=value_artist, series=value_series, category=value_category,
                   variant=value_variant, year=value_year, theme=value_theme)
     back_url = "/" + (f"?{back}" if back else "")
+    quiet = bool(request.headers.get("x-libsync-quiet"))
+
+    def done() -> Response:
+        return Response(status_code=204) if quiet else RedirectResponse(back_url, status_code=303)
     if action == "recheck-changed":  # works without a selection
         changed = changed_track_ids(session)
         if changed:
             jobs.submit_tracks("check", f"Recheck {len(changed)} changed songs", job_check_db, changed)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
     if not tracks:
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "check":
         ids_ = [t.id for t in tracks if not t.user_approved]  # approved without DB entry: a search does nothing
         if ids_:
             jobs.submit_tracks("check", f"Check {len(ids_)} songs against databases", job_check_db, ids_)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action in ("cover-auto", "cover-thumbnail"):
         jobs.submit_tracks("covers", f"Covers of {len(tracks)} songs", job_covers, [t.id for t in tracks],
                            action.partition("-")[2])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     batch = history.new_batch()
     if action == "cover-none":
         for t in tracks:
@@ -1784,27 +1881,27 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
                 remove_cover(session, t)
         session.commit()
         sync_files_later(tracks)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "download":
         jobs.submit_tracks("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "check-videos":
         jobs.submit_tracks("videos", f"Check the videos of {len(tracks)} songs", job_check_videos,
                            [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "find-uploads":
         jobs.submit_tracks("videos", f"Find other uploads of {len(tracks)} songs", job_find_uploads,
                            [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "accept":  # bulk "Use found DB Entry" (songs with a doubtful one)
         ids_ = [t.id for t in tracks if t.db_status == "doubt" and t.db_id]
         if ids_:
             jobs.submit_tracks("check", f"Use the found DB entry of {len(ids_)} songs", job_check_db, ids_, True)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "own-entry":  # one entry is one song: the page only sends it with a single song selected
         if len(tracks) == 1:
             submit_own_entry(tracks[0], db_link)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action in ("reset", "remove-entry"):  # bulk "Mark wrong DB Entry" / "Remove DB Entry" (songs that have one)
         ids_ = [t.id for t in tracks if has_entry(t)]
         if ids_:
@@ -1812,27 +1909,27 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             label = f"{'Mark the DB entries of' if how == 'wrong' else 'Remove the DB entries of'} {_songs(len(ids_))}" \
                 + (" as wrong" if how == "wrong" else "")
             jobs.submit_tracks("entry", label, job_bulk_entries, ids_, how)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "reset-song":
         jobs.submit_tracks("reset", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "delete-song":
         if len(tracks) > 1:  # files tagged or recycled one by one: in the jobs panel
             jobs.submit_tracks("delete", f"Delete {_songs(len(tracks))}", job_delete, [t.id for t in tracks],
                                keep_file, keep_video)
         else:
             delete_songs(session, tracks, keep_file, keep_video)
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "fill-data":
         jobs.submit_tracks("check", f"Fill in the data of {len(tracks)} songs", job_fill_data,
                            [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "forget-rejections":  # entries marked as wrong may be found again
         for t in tracks:
             with history.action(session, t, "db_forget", batch=batch):
                 forget_wrong_entries(session, t)
         session.commit()
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action in ("approve-data", "unapprove-data"):
         for t in tracks:
             with history.action(session, t, "data_unapprove" if action == "unapprove-data" else "data_approve",
@@ -1843,7 +1940,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
                     t.data_approved = True
                 session.add(t)
         session.commit()
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "unapprove":
         for t in tracks:
             if t.user_approved:
@@ -1851,7 +1948,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
                     unapprove(t)
                     session.add(t)
         session.commit()
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     if action == "approve":
         entry = [t for t in tracks if has_entry(t)]  # their entry is removed first: names from the video (online)
         for t in tracks:
@@ -1863,7 +1960,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             jobs.submit_tracks("entry", f"Approve {_songs(len(entry))} without DB entry", job_bulk_entries,
                                [t.id for t in entry], "approve")
         sync_files_later([t for t in tracks if t not in entry])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     kind, _, arg = action.partition(":")
     if action == "add-playlist" and playlist_id:
         for t in tracks:
@@ -1876,10 +1973,10 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     elif kind == "reset" and arg in EDITABLE_FIELDS:  # 🗑 on one bulk line
         jobs.submit_tracks("reset", f"Reset {arg} of {len(tracks)} songs", job_reset_fields,
                            [t.id for t in tracks], [arg])
-        return RedirectResponse(back_url, status_code=303)
+        return done()
     elif kind in ("set", "setlock"):
         if arg not in EDITABLE_FIELDS:
-            return RedirectResponse(back_url, status_code=303)
+            return done()
         try:
             for t in tracks:
                 with history.action(session, t, "edit", batch=batch):
@@ -1890,7 +1987,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
                                     status_code=303)
     session.commit()
     sync_files_later(tracks)  # renamed / tagged in the background
-    return RedirectResponse(back_url, status_code=303)
+    return done()
 
 
 # ---------------- track detail ----------------
@@ -2499,10 +2596,17 @@ def audio(track_id: int, session: SessionDep):
 @app.get("/playlists", response_class=HTMLResponse)
 def playlists_page(request: Request, session: SessionDep, error: str = ""):
     pls = list(session.exec(select(Playlist).order_by(Playlist.name)))
-    counts = {p.id: len(playlist_tracks(session, p.id)) for p in pls}
-    c = cfg()
-    missing = {p.id: sum(1 for _e, t in playlist_tracks(session, p.id)
-                         if not file_exists(c, audio_file_for(session, t.id))) for p in pls}
+    counts, missing = {p.id: 0 for p in pls}, {p.id: 0 for p in pls}
+    c, there = cfg(), {}  # a song's file is looked for on disk once, whatever the number of its playlists
+    for pid, tid, path in session.exec(  # every playlist's songs with their file, in one query
+            select(PlaylistEntry.playlist_id, Track.id, AudioFile.path)
+            .join(Track, Track.id == PlaylistEntry.track_id).outerjoin(AudioFile, AudioFile.track_id == Track.id)):
+        if pid not in counts:
+            continue
+        if tid not in there:
+            there[tid] = path is not None and (c.library_path / path).exists()  # (library.file_exists)
+        counts[pid] += 1
+        missing[pid] += not there[tid]
     return render(request, "playlists.html", playlists=pls, counts=counts, missing=missing, error=error)
 
 
@@ -2521,8 +2625,7 @@ def new_playlist(session: SessionDep, name: Annotated[str, Form()]):
 def playlist_page(request: Request, playlist_id: int, session: SessionDep, error: str = ""):
     pl = session.get(Playlist, playlist_id) or _404()
     c = cfg()
-    dups = duplicates.find(session)
-    rows = [track_view(session, c, t, dups) for _e, t in playlist_tracks(session, playlist_id)]
+    rows = track_views(session, c, [t for _e, t in playlist_tracks(session, playlist_id)])
     return render(request, "playlist.html", pl=pl, rows=rows, error=error)
 
 

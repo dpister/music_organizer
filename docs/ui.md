@@ -36,7 +36,24 @@ change itself is saved at once where it needs nothing online. Song jobs show "Ch
 All songs · **Needs fixing** (dead or no video, Not in DB, Data?, cover missing) · Not downloaded (alive) · Video gone
 (dead or none) · Not in database (not matched or Check DB, and not DB approved) · Data to check · Cover missing (no
 cover you didn't choose) · Duplicates?. *Not in playlist*, *Still in playlist*, 18+ and duplicates are not
-*Needs fixing*. At most 3000 rows; rows refresh themselves as songs move between tabs while jobs run.
+*Needs fixing*.
+
+## The library page's rows
+- **A few at a time:** the page comes with the first `app.PAGE_ROWS` (150) rows of the tab; the next ones load when
+  you scroll to the end (`GET /library-rows`, `_library_rows.html`). Tabs, counts, sorting and the search cover the
+  whole library: they come from a light view of every song (`app.library_list`), not from its rows. "Select all"
+  loads the remaining rows first.
+- **Rows in bulk:** the rows of a list of songs (library, a playlist's page) are built by `app.track_views`, which
+  reads what they need with a few queries for all of them (`services/rows.py`). Never `track_view` in a loop.
+- **Live:** every 3 s the page asks `GET /library-state` for the counts, the songs of the tab and the songs changed
+  since its last question (`rows.changes`, counted at every commit and when a job queues or finishes a song). Those
+  rows are drawn again (more than 30: all rows shown, in one request); all rows shown when the tab has other songs
+  at their place. Not while you edit a cell or have a menu open. Nothing changed: the last answer, nothing read.
+- **Buttons that only start a job** (`data-job` in the Actions box: searches, downloads, covers, video checks,
+  resets, Recheck changed songs) are sent in the background: the jobs panel shows the job and the chosen rows show
+  it is queued; no dimming, selection and place stay. The other buttons load the page again.
+- The number at Import (`app.untracked_count`, with the jobs panel every 2 s) is worked out again only after a write
+  to a table it reads.
 
 ## Search boxes (`services/search.py`)
 Library and Names page. Every word must be found in a song's title, artist, series or one of their alternative names,

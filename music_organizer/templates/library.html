@@ -103,41 +103,41 @@
       <input type="hidden" name="db_link" id="db_link">
       <div class="row actrow">
         <span class="steplabel">Video</span>
-        <button name="action" value="check-videos" title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
-        <button name="action" value="find-uploads" title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
+        <button name="action" value="check-videos" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
+        <button name="action" value="find-uploads" data-job title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
-        <button name="action" value="accept" title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
-        <button name="action" value="check" title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
-        <button name="action" value="own-entry" id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
+        <button name="action" value="accept" data-job title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
+        <button name="action" value="check" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
+        <button name="action" value="own-entry" data-job id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
         <button name="action" value="approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
         <button name="action" value="unapprove" title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
-        <button name="action" value="remove-entry" title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
-        <button name="action" value="reset" title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
+        <button name="action" value="remove-entry" data-job title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
+        <button name="action" value="reset" data-job title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
         <button name="action" value="forget-rejections" title="Undo '{{ N.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Data</span>
-        <button name="action" value="fill-data" title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
+        <button name="action" value="fill-data" data-job title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
         <button name="action" value="approve-data" title="Title, artist, series and Info are right as they are (songs with an orange Data? state)">{{ L.data_approve }}</button>
         <button name="action" value="unapprove-data" title="Take back your approval of the names">{{ L.data_unapprove }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Cover</span>
-        <button name="action" value="cover-auto" title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
-        <button name="action" value="cover-thumbnail" title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
+        <button name="action" value="cover-auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
+        <button name="action" value="cover-thumbnail" data-job title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
         <button name="action" value="cover-none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers",
           one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">File</span>
-        <button name="action" value="download" class="primary" title="Download the selected songs. A downloaded song can be recognised by its audio too, for a better database search.">{{ L.download }}</button>
+        <button name="action" value="download" data-job class="primary" title="Download the selected songs. A downloaded song can be recognised by its audio too, for a better database search.">{{ L.download }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Other</span>
-        <button name="action" value="reset-song" title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
+        <button name="action" value="reset-song" data-job title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
                 {{ confirm("Reset the selected songs?", "Back to the imported videos. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten.",
                            "Names and covers go back to what the videos say. The downloaded files stay.", "Reset songs",
                            one=("Reset the selected song?", "Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten.",
@@ -173,7 +173,7 @@
           <span class="row nowrap markbtns">
             <button name="action" value="set:{{ f }}" title="Save as a hint (Enter): used to search the databases, which may still correct it">{{ icon('lightbulb') }}</button>
             <button name="action" value="setlock:{{ f }}" title="Save and lock: taken as true, never changed automatically">{{ icon('lock') }}</button>
-            <button name="action" value="reset:{{ f }}" title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">{{ icon('trash-2') }}</button>
+            <button name="action" value="reset:{{ f }}" data-job title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">{{ icon('trash-2') }}</button>
             <button type="button" title="Clear this box" onclick="this.closest('.bulkline').querySelector('input').value=''">{{ icon('x') }}</button>
           </span>
         </div>
@@ -199,9 +199,8 @@
     <th class="c-more" title="More info: Info, Category and Variant">More info</th>
     <th class="c-state" title="State: Video, Database, Data, Cover and File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
   </tr></thead>
-  <tbody id="track-rows">
-    {% for r in rows %}{% include "_track_row.html" %}{% endfor %}
-    {% if not rows %}<tr><td colspan="13" class="empty">{% if tabs[0][2] == 0 %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here.{% endif %}</td></tr>{% endif %}
+  <tbody id="track-rows" data-since="{{ since }}" data-query="{{ query }}">
+    {% include "_library_rows.html" %}
   </tbody>
 </table>
 </div>
@@ -220,7 +219,18 @@
     bar.querySelectorAll('fieldset').forEach(f => f.disabled = n === 0);
   }
   function clearSel() { sels().forEach(c => c.checked = false); document.getElementById('selall').checked = false; updateBar(); }
-  document.getElementById('selall').addEventListener('change', e => { sels().forEach(c => c.checked = e.target.checked); updateBar(); });
+  // The rows come a few at a time while you scroll (_library_rows.html): "Select all" loads the rest first.
+  const rowsQuery = () => document.getElementById('track-rows').dataset.query;
+  document.getElementById('selall').addEventListener('change', async e => {
+    const on = e.target.checked, more = document.querySelector('#track-rows tr.more-rows');
+    if (on && more) {
+      more.removeAttribute('hx-trigger');
+      const offset = document.querySelectorAll('#track-rows tr[id^="track-"]').length;
+      const q = rowsQuery();
+      await htmx.ajax('GET', `/library-rows?${q}${q ? '&' : ''}offset=${offset}&limit=0`, {target: more, swap: 'outerHTML'});
+    }
+    sels().forEach(c => c.checked = e.target.checked); updateBar();
+  });
   document.addEventListener('change', e => { if (e.target.classList.contains('sel')) updateBar(); });
 
   // Enter in a bulk-editing box applies that line (never "Download").
@@ -300,6 +310,27 @@
     new ResizeObserver(headTop).observe(bar);
     headTop();
   })();
+  // A button that only starts a job (data-job) doesn't load the page again: the form is sent in the background,
+  // the jobs panel shows the job at once and the chosen songs' rows show it is queued. Selection and place stay.
+  bar.addEventListener('submit', async e => {
+    const btn = e.submitter;
+    if (!btn || !btn.hasAttribute('data-job')) return;
+    e.preventDefault();  // (base.html: no dimming, no new page)
+    const data = new FormData(bar, btn);
+    btn.classList.add('working');
+    try {
+      const r = await fetch(bar.action, {method: 'POST', body: data, headers: {'X-LibSync-Quiet': '1'}});
+      if (!r.ok) throw new Error(`${r.status}`);
+    } catch (err) {  // sent as a form after all: the page that comes says what went wrong
+      btn.classList.remove('working');
+      btn.removeAttribute('data-job');
+      bar.requestSubmit(btn);
+      return;
+    }
+    btn.classList.remove('working');
+    htmx.ajax('GET', '/jobs', {target: 'aside.jobs', swap: 'innerHTML'});
+    redrawRows(data.getAll('ids').map(Number));
+  });
   // "Add own DB Entry": one song, one link
   document.getElementById('ownentry').addEventListener('click', e => {
     const btn = e.currentTarget;
@@ -385,24 +416,60 @@
   const shownIds = () => [...document.querySelectorAll('#track-rows tr[id^="track-"]')].map(tr => +tr.id.slice(6));
   const busy = () => document.querySelector('details.menu[open], #track-rows td.editing')
     || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#track-rows'));
-  let refreshing = false;
+  // The poll builds no rows: it sends the counts, the songs of the tab in order and the songs changed since the
+  // last poll (`since`). The rows shown are drawn again when the tab has other songs at their place; a changed
+  // song's row alone otherwise (not while you edit it or have one of its menus open: at a later poll then).
+  let refreshing = false, since = +document.getElementById('track-rows').dataset.since;
+  const later = new Set();  // changed rows that were busy: drawn at a later poll
+  const rowBusy = tr => tr.querySelector('td.editing, details[open]') || (document.activeElement && tr.contains(document.activeElement));
   async function syncLibrary() {
     if (document.hidden || refreshing) return;
     let state;
-    try { state = await (await fetch('/library-state' + location.search)).json(); } catch { return; }
+    const q = rowsQuery();
+    try { state = await (await fetch(`/library-state?${q}${q ? '&' : ''}since=${since}`)).json(); } catch { return; }
     for (const [key, n] of Object.entries(state.counts)) {
       const el = document.querySelector(`.count[data-tab="${key}"]`);
       if (el && el.textContent !== String(n)) el.textContent = n;
     }
-    const shown = shownIds(), want = state.ids;
-    const same = shown.length === want.length && want.every(id => shown.includes(id));
-    if (same || busy()) return;
+    const shown = shownIds(), want = state.ids.slice(0, Math.max(shown.length, 1));
+    const shownSet = new Set(shown);
+    const same = shown.length === want.length && want.every(id => shownSet.has(id));
+    if ((!same || state.changed === 'all') && busy()) return;  // (since stays: the changes come again)
+    since = state.seq;
+    if (!same || state.changed === 'all') await reloadRows();
+    else await redrawRows(state.changed);
+  }
+  // All rows shown, drawn again in one request (as many as are shown: the place in the page stays)
+  async function reloadRows() {
+    if (refreshing) return;
     refreshing = true;
+    const q = rowsQuery(), n = Math.max(shownIds().length, 1);
     const checked = new Set(sels().filter(c => c.checked).map(c => c.value));
     try {
-      await htmx.ajax('GET', location.pathname + location.search, {target: '#track-rows', select: '#track-rows', swap: 'outerHTML'});
+      await htmx.ajax('GET', `/library-rows?${q}${q ? '&' : ''}offset=0&limit=${n}`, {target: '#track-rows', swap: 'innerHTML'});
       sels().forEach(c => { if (checked.has(c.value)) c.checked = true; });
+      later.clear();
       updateBar();
+    } finally { refreshing = false; }
+  }
+  // The rows of these songs drawn again, one by one (many: all rows at once); a busy one at a later poll
+  async function redrawRows(ids) {
+    ids.forEach(id => later.add(id));
+    const todo = [...later].filter(id => {
+      const tr = document.getElementById(`track-${id}`);
+      if (!tr) later.delete(id);  // not shown
+      return tr;
+    });
+    if (todo.length > 30) { if (!busy()) await reloadRows(); return; }
+    if (refreshing) return;
+    refreshing = true;
+    try {
+      for (const id of todo) {
+        const tr = document.getElementById(`track-${id}`);
+        if (!tr || rowBusy(tr)) continue;
+        later.delete(id);
+        await htmx.ajax('GET', `/tracks/${id}/row`, {target: tr, swap: 'outerHTML'});
+      }
     } finally { refreshing = false; }
   }
   setInterval(syncLibrary, 3000);

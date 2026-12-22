@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from music_organizer.app import app, library_rows
+from music_organizer.app import app, library_list
 from music_organizer.config import load_config
 from music_organizer.db.models import Track
 from music_organizer.services import aliases, search
@@ -44,7 +44,7 @@ def test_library_search(env, session):
     session.commit()
 
     def found(q: str) -> list[str]:
-        rows, _tabs = library_rows(session, load_config(), q, None, "", "", "asc")
+        rows = library_list(session, load_config(), q, None, "", "", "asc").songs
         return [r["t"].title for r in rows]
 
     assert found("lemon") == ["Lemon", "Lemonade"]

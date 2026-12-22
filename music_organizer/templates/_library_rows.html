@@ -1,0 +1,6 @@
+{# Rows of the library page, and after them the row that asks for the next ones when it scrolls into view (the page
+   builds a few at a time: app.PAGE_ROWS). Its answer takes its place: the next rows and a new such row. #}
+{% for r in rows %}{% include "_track_row.html" %}{% endfor %}
+{% if more %}<tr class="more-rows" hx-get="/library-rows?{{ query }}{% if query %}&amp;{% endif %}offset={{ next_offset }}"
+    hx-trigger="intersect once" hx-swap="outerHTML"><td colspan="13" class="empty">Loading more songs…</td></tr>{% endif %}
+{% if not rows and not offset %}<tr><td colspan="13" class="empty">{% if nothing_yet %}No songs yet. <a href="/import">Import a YouTube playlist</a> to get started.{% else %}Nothing here.{% endif %}</td></tr>{% endif %}
