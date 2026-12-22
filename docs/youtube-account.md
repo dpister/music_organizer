@@ -18,6 +18,10 @@ Only these, each after a confirmation:
 
 Every step is noted in the song's History entry too (playlist, video, insert or remove, position).
 
+Changes to one YouTube playlist run one after another (`untracked.playlist_lock`, from reading the playlist until its
+changes are done): two at once could add a video twice or reinsert at a moved position. Other playlists and database
+checks don't wait; a button (*Replace song on Youtube*) waits for a job on the same playlist.
+
 Each of these is offered whether you are signed in or not. Without a sign-in, with one that doesn't work (the last
 check in Settings found a problem), or for a playlist of another channel, it is greyed out and says why
 (`app.youtube_access`).

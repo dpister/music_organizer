@@ -97,7 +97,7 @@ class Changes:
         self._at: dict[int, int] = {}  # song id -> the number of its last change
         self._all_at = 0  # the last change that can't say which songs (a playlist renamed, a bulk update)
         self._floor = 0  # changes up to here were forgotten
-        self.writes = 0  # counted up by every write to a table of the rows, or to Untracked (untracked.count)
+        self._tables: dict[str, int] = {}  # table -> committed writes to it (version())
 
     def seq(self) -> int:
         with self._lock:
@@ -121,11 +121,18 @@ class Changes:
         with self._lock:
             self._seq += 1
             self._all_at = self._seq
-            self.writes += 1
+            self._tables["*"] = self._tables.get("*", 0) + 1
 
-    def wrote(self) -> None:
+    def wrote(self, tables: Iterable[str]) -> None:
         with self._lock:
-            self.writes += 1
+            for t in tables:
+                self._tables[t] = self._tables.get(t, 0) + 1
+
+    def version(self, *tables: str) -> int:
+        """Changes with every committed write to one of these tables (and when another library is opened): what
+        is worked out from them can be kept while it stays the same (untracked_count, the Names page's hints)."""
+        with self._lock:
+            return sum(self._tables.get(t, 0) for t in (*tables, "*"))
 
     def since(self, seq: int) -> list[int] | str:
         """The songs changed after `seq`, or "all"."""
@@ -139,7 +146,6 @@ changes = Changes()
 
 _ROW_TABLES = {Track.__tablename__, Source.__tablename__, AudioFile.__tablename__, PlaylistEntry.__tablename__,
                DuplicatePair.__tablename__, Playlist.__tablename__}
-_WATCHED = (Track, Source, AudioFile, PlaylistEntry, DuplicatePair, Playlist, Untracked)
 
 
 def _track_ids(obj) -> list[int | None]:
@@ -157,16 +163,16 @@ def _track_ids(obj) -> list[int | None]:
 def _pending(session) -> dict:
     """What this session's writes change, counted once they are committed: a page that reads in between still sees
     the old data, so it must not be told yet that it changed."""
-    return session.info.setdefault("rows_changed", {"ids": set(), "all": False, "writes": False})
+    return session.info.setdefault("rows_changed", {"ids": set(), "all": False, "tables": set()})
 
 
 @event.listens_for(OrmSession, "after_flush")
 def _after_flush(session, _flush_context) -> None:
     objs = (*session.new, *session.dirty, *session.deleted)
-    if not any(isinstance(obj, _WATCHED) for obj in objs):
+    if not objs:
         return
     p = _pending(session)
-    p["writes"] = True
+    p["tables"].update(t for obj in objs if (t := getattr(obj, "__tablename__", None)))
     for obj in objs:
         if isinstance(obj, Playlist):  # a name or a link: the rows of all its songs
             p["all"] = True
@@ -177,9 +183,9 @@ def _after_flush(session, _flush_context) -> None:
 def _bulk(state) -> None:
     """An UPDATE or DELETE statement (not through objects) on a table the rows show: which songs is unknown."""
     table = getattr(state.statement, "table", None) if state.is_update or state.is_delete else None
-    if table is not None and table.name in _ROW_TABLES | {Untracked.__tablename__}:
+    if table is not None:
         p = _pending(state.session)
-        p["writes"] = True
+        p["tables"].add(table.name)
         p["all"] = p["all"] or table.name in _ROW_TABLES
 
 
@@ -191,8 +197,7 @@ def _after_commit(session) -> None:
     if p["all"]:
         changes.touch_all()
     changes.touch(p["ids"])
-    if p["writes"]:
-        changes.wrote()
+    changes.wrote(p["tables"])
 
 
 @event.listens_for(OrmSession, "after_rollback")

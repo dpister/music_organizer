@@ -1,5 +1,5 @@
 """The library page and the other big pages: rows built in bulk, the light poll, rows while scrolling, buttons that
-only start a job (docs/plans/performance.md, part 2)."""
+only start a job (docs/pages.md)."""
 import time
 
 from fastapi.testclient import TestClient
@@ -95,16 +95,16 @@ def test_a_change_counts_once_it_is_committed(env, session):
     t = Track(title="A", artist="X")
     session.add(t)
     session.commit()
-    seq, writes = rows.changes.seq(), rows.changes.writes
+    seq, writes = rows.changes.seq(), rows.changes.version("track")
     t.title = "B"
     session.flush()  # (a page reading now still sees "A")
-    assert rows.changes.since(seq) == [] and rows.changes.writes == writes
+    assert rows.changes.since(seq) == [] and rows.changes.version("track") == writes
     session.rollback()
     session.commit()
     assert rows.changes.since(seq) == []  # rolled back: nothing changed
     t.title = "C"
     session.commit()
-    assert rows.changes.since(seq) == [t.id] and rows.changes.writes > writes
+    assert rows.changes.since(seq) == [t.id] and rows.changes.version("track") > writes
 
 
 def test_import_count_is_worked_out_again_only_after_a_write(env, session, monkeypatch):
@@ -217,3 +217,20 @@ def test_big_library_pages_stay_fast(env, session):
         start = time.perf_counter()
         client.get("/library-state?since=0")
         assert time.perf_counter() - start < 0.1  # nothing changed: the last answer
+
+
+def test_names_page_hints_are_worked_out_again_only_after_a_change_of_names(env, session, monkeypatch):
+    from music_organizer.services import aliases
+    worked = []
+    real = aliases.hints
+    monkeypatch.setattr(aliases, "hints", lambda s, k: worked.append(k) or real(s, k))
+    aliases.add(session, "artist", "Aoi Yuki", ["Yuki Aoi"], "manual")
+    session.commit()
+    with TestClient(app) as client:
+        client.get("/names?kind=artist")
+        client.get("/names?kind=artist")
+        assert worked == ["artist"]
+        aliases.add(session, "artist", "Aoi Yūki", ["悠木碧"], "manual")  # differs only in its long vowel: a hint
+        session.commit()
+        page = client.get("/names?kind=artist").text
+    assert worked == ["artist", "artist"] and "spelled almost the same" in page

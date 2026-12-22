@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import timedelta, timezone
 from pathlib import Path
@@ -32,7 +34,7 @@ from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs
 from music_organizer.metadata.title_parser import parse_title
-from music_organizer.services import file_info, history
+from music_organizer.services import file_info, history, jobs, replay
 from music_organizer.services.library import create_playlist, forget_playlist, preferred_source, sync_track_file
 from music_organizer.sources import youtube_account
 from music_organizer.sources.ytdlp import entry_is_dead
@@ -232,9 +234,10 @@ def delete_video(session: Session, cfg: Config, item: Item, read: dict[int, dict
     """An untracked video out of the YouTube playlists it is listed for. read: the playlists asked about so far.
     Raises youtube_account.AccountError."""
     for pl in item.playlists:
-        if pl.id not in read:
-            read[pl.id] = youtube_account.playlist_items(cfg, pl.origin_url)
-        youtube_account.remove_video(cfg, read[pl.id].pop(item.row.key, []))
+        with playlist_lock(pl.id):
+            if pl.id not in read:
+                read[pl.id] = youtube_account.playlist_items(cfg, pl.origin_url)
+            youtube_account.remove_video(cfg, read[pl.id].pop(item.row.key, []))
         item.row.playlist_ids = [p for p in item.row.playlist_ids if p != pl.id]
         session.add(item.row)
         session.commit()  # done on YouTube: kept whatever happens to the next playlist
@@ -319,6 +322,33 @@ def replaceable(session: Session, track: Track, new: Source | None = None) -> li
     return out
 
 
+_playlist_locks: dict[int, threading.RLock] = {}
+_playlist_locks_guard = threading.Lock()
+
+
+@contextmanager
+def playlist_lock(*playlist_ids: int):
+    """Changes to one YouTube playlist, one after another: each reads the playlist (playlist_places) and changes it
+    from what it read, so two at once would add a video twice or put one back at a place that moved. Held from the
+    reading until its changes are done; changes to other playlists go on meanwhile. Several: taken in order (no two
+    callers wait for each other). Waits end when the job is stopped. Never with the database write lock held."""
+    ids = sorted(set(playlist_ids))
+    with _playlist_locks_guard:
+        locks = [_playlist_locks.setdefault(i, threading.RLock()) for i in ids]
+    taken = []
+    try:
+        for lock in locks:
+            if not lock.acquire(blocking=False):
+                replay.guard("a YouTube playlist another change is busy with")  # (waiting while writing: logged)
+                while not lock.acquire(timeout=0.5):
+                    jobs.check_stop()
+            taken.append(lock)
+        yield
+    finally:
+        for lock in reversed(taken):
+            lock.release()
+
+
 def replace_on_youtube(session: Session, cfg: Config, track: Track, new: Source) -> tuple[list[str], list[str]]:
     """Swap the song's old video for `new` in its YouTube playlists: the new one goes to the old one's place, then
     the old one is taken out (in this order: whatever fails, the song stays in the playlist).
@@ -327,29 +357,40 @@ def replace_on_youtube(session: Session, cfg: Config, track: Track, new: Source)
     if new.platform != "youtube":
         return done, ["Only a YouTube video can be in a YouTube playlist."]
     for pl, rows in replaceable(session, track, new):
-        try:
-            places = youtube_account.playlist_places(cfg, pl.origin_url)
-            old = [(row, places.get(row.key, [])) for row in rows]
-            if new.external_id not in places:
-                if not any(found for _row, found in old):
-                    raise youtube_account.AccountError("the old video is no longer in it (Import page: Check now)")
-                position = min(at for _row, found in old for _id, at in found)
-                youtube_account.insert_video(cfg, pl.origin_url, new.external_id, position)
-                history.youtube_step(session, track.id, pl.id, new.external_id, "insert", position)
-            _now_in(session, pl, new)
-            session.commit()  # done on YouTube: kept whatever happens next
-            done.append(pl.name)
-            for row, found in old:
-                youtube_account.remove_video(cfg, [item_id for item_id, _at in found])
-                if found:
-                    history.youtube_step(session, track.id, pl.id, row.key, "remove", min(at for _id, at in found))
-                row.playlist_ids = [p for p in row.playlist_ids if p != pl.id]
-                session.add(row) if row.playlist_ids else session.delete(row)
-                session.commit()
-        except youtube_account.AccountError as e:
-            session.rollback()
-            problems.append(f"{pl.name}: " + (f"the new video was added, but the old one couldn't be removed: {e}"
-                                              if pl.name in done else str(e)))
+        with playlist_lock(pl.id):
+            done_here, problem = _replace_in(session, cfg, track, new, pl, rows)
+        done += done_here
+        problems += problem
+    return done, problems
+
+
+def _replace_in(session: Session, cfg: Config, track: Track, new: Source, pl: Playlist,
+                rows: list[Untracked]) -> tuple[list[str], list[str]]:
+    """replace_on_youtube in one playlist (its lock held)."""
+    done, problems = [], []
+    try:
+        places = youtube_account.playlist_places(cfg, pl.origin_url)
+        old = [(row, places.get(row.key, [])) for row in rows]
+        if new.external_id not in places:
+            if not any(found for _row, found in old):
+                raise youtube_account.AccountError("the old video is no longer in it (Import page: Check now)")
+            position = min(at for _row, found in old for _id, at in found)
+            youtube_account.insert_video(cfg, pl.origin_url, new.external_id, position)
+            history.youtube_step(session, track.id, pl.id, new.external_id, "insert", position)
+        _now_in(session, pl, new)
+        session.commit()  # done on YouTube: kept whatever happens next
+        done.append(pl.name)
+        for row, found in old:
+            youtube_account.remove_video(cfg, [item_id for item_id, _at in found])
+            if found:
+                history.youtube_step(session, track.id, pl.id, row.key, "remove", min(at for _id, at in found))
+            row.playlist_ids = [p for p in row.playlist_ids if p != pl.id]
+            session.add(row) if row.playlist_ids else session.delete(row)
+            session.commit()
+    except youtube_account.AccountError as e:
+        session.rollback()
+        problems.append(f"{pl.name}: " + (f"the new video was added, but the old one couldn't be removed: {e}"
+                                          if pl.name in done else str(e)))
     return done, problems
 
 

@@ -1,8 +1,8 @@
 # Matching rework: game music and `check_track` as stages (not built, later)
 
-Written 2026-12-22. Not for now: this waits for the performance work ([performance.md](performance.md)) and for the
-import of the whole library. Open points it takes over from the code review: 3.8, 4.1, 4.2, 4.4 (the cleanup), and
-from the performance plan's part 3: 4 (fewer searches per song) and 5 (several songs at once), sections 6 and 7.
+Written 2026-12-22. Waits for the import of the whole library. Takes over code review 3.8, 4.1, 4.2, 4.4 (the
+cleanup), and part 3 items 4 and 5 of the performance plan (git history, `docs/plans/performance.md`) as sections 6
+(fewer searches) and 7 (several songs at once): decide them with the log's calls per song ([jobs.md](../jobs.md)).
 
 ## Why later
 - **Game music is not covered.** Today "Game" is only a guess: the title parser calls anything with "OST",
@@ -89,7 +89,7 @@ while the others are idle, not more calls.
   used from several threads; the counts and lists of a job added up after each song (already so: `app.for_song`).
 
 ## When
-1. After [performance.md](performance.md) parts 1–3 are built (the lock, the library page, API usage).
+1. After the performance work (the lock, the library page, API usage): built 2026-12-22.
 2. After the whole library is imported and checked once: collect what is not found or wrong, by kind (game, anime,
    other), into `docs/failures/`.
 3. Then, in its own session, in this order: stages and the plan (1), `detect()` without writes (2),

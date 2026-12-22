@@ -1,4 +1,4 @@
-"""No write lock while online: replay units (docs/jobs.md#replay-units, docs/plans/performance.md).
+"""No write lock while online: replay units (docs/replay.md).
 
 SQLite has one write lock for the whole database. A session takes it with its first write (a flush) and keeps it
 until commit. Work on one song that goes online in between would hold it for seconds, and every other write waits.

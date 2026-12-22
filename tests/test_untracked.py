@@ -1406,3 +1406,37 @@ def test_undo_a_playlist_change_on_youtube_too(env, session, linked):
         client.post(f"/tracks/{t.id}/history/{undo.id}/undo", data={"youtube": "true"})  # redo, on YouTube too
         jobs.wait_idle()
         assert yt.videos() == ["x1"]
+
+
+def test_several_videos_into_one_youtube_playlist(env, session, linked):
+    """The job's progress and a video's place were one variable: the second video of a playlist failed."""
+    _t, pl, yt = linked
+
+    class Ctx:
+        def progress(self, *a):
+            pass
+    text = app_module.job_change_youtube(Ctx(), [], True, {pl.id: ["v1", "v2"]})
+    assert text.startswith("2 videos added") and yt.videos() == ["x1", A, "v1", "v2"]
+
+
+def test_changes_of_one_youtube_playlist_wait_for_each_other(env):
+    import threading
+    import time
+    inside, seen = threading.Event(), []
+
+    def first():
+        with untracked.playlist_lock(1):
+            inside.set()
+            time.sleep(0.3)
+            seen.append("first done")
+
+    thread = threading.Thread(target=first)
+    thread.start()
+    assert inside.wait(5)
+    start = time.perf_counter()
+    with untracked.playlist_lock(2):  # another playlist: at once
+        assert time.perf_counter() - start < 0.1
+    with untracked.playlist_lock(2, 1):  # the same one: after the other change
+        seen.append("second")
+    thread.join()
+    assert seen == ["first done", "second"]

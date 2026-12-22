@@ -37,6 +37,9 @@ The menu still names every playlist mismatch.
 | DB approved | `user_approved` | You said no entry is needed. No entry; searches skip the song. |
 
 - **Has an entry:** Database, Unsure, or Check DB with an old `db_id`.
+- **Databases unreachable** (`unavailable`): `app.run_check` puts back every Track column as it was before the check;
+  a song without an entry keeps only `app.OFFLINE_COLUMNS` (its Database state says the check couldn't be done). A new
+  column is covered without being listed. (Not a rollback: that would also undo what the caller did before.)
 - **Wrong DB entries** (`db_rejected`): left out of every search of this song; listed on the song page.
 - **Not in DB → Check DB** when a new search could find something (`matching.might_be_found_now`): you edit title,
   artist, series or variant; the song is downloaded (with an AcoustID key: the search can listen); another upload becomes

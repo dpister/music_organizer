@@ -1,4 +1,4 @@
-"""API usage (docs/plans/performance.md, part 3): the calls counted per song, acquire() waiting without the lock,
+"""API usage (docs/apis.md, docs/jobs.md): the calls counted per song, acquire() waiting without the lock,
 the kept answers (metadata/answers.py)."""
 import json
 import threading

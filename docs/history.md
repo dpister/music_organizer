@@ -66,7 +66,8 @@ and names the two ways to keep it: *Mark wrong DB Entry*, or lock the names (`ap
 ## Kept covers and files (this computer)
 In `local_dir()\history` (`%LOCALAPPDATA%\LibSync\history`), not in the library: Undo of these works only on the
 computer that did the action.
-- `covers\<sha1>.jpg`: both images of every changed cover (by their hash: a redo needs the new one too).
+- `covers\<sha1>.jpg`: both images of every changed cover (by their hash: a redo needs the new one too). Replayed
+  jobs: [replay.md](replay.md).
 - `files\<id>-<name>`: a song's file that an action replaced (`download_track` with *Overwrite*, `history.keep_file`)
   instead of the Recycle Bin, and the file an Undo takes away. Outside of an action, as before: Recycle Bin.
 - Kept for `KEEP_DAYS` (30): `history.prune_kept`, whenever something new is kept (files to the Recycle Bin). An older Undo that needs them is refused.

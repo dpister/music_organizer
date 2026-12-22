@@ -6,7 +6,7 @@
 **State (2026-12-22, commit cee5cb8):** bugs 1.1–1.8 fixed, dead code removed, small duplicates merged.
 `needs_review`, Re-detect names and the whole-song lock are gone. What is left is mostly refactoring.
 
-**Not yours:** 4.4 and 4.5 belong to the performance work ([plans/performance.md](../../plans/performance.md)); 3.8,
+**Not yours:** 4.4 and 4.5 belonged to the performance work (built); 3.8,
 4.1 and 4.2 to the matching rework, later ([plans/matching-rework.md](../../plans/matching-rework.md)). Merging
 belongs to the merge session.
 

@@ -4,6 +4,11 @@ Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). 
 **Docs index: [docs/README.md](docs/README.md).** The docs describe what the code does: read the relevant one before
 changing naming, matching, an action, a check or an import, and update it in the same change.
 
+## Documentation
+- Information dense, not verbose: facts and code names, no narration.
+- More, smaller files: split a topic out when it stands on its own; add it to [docs/README.md](docs/README.md).
+- No duplicate information: state a fact once and link to it.
+
 ## Stack
 Python 3.14, FastAPI + Jinja2 + HTMX (vendored in `static/`, no JS build), SQLite via SQLModel, yt-dlp, ffmpeg,
 mutagen, Pillow, rapidfuzz, pykakasi (readings only to *compare* names: `metadata/romaji.py`), pywebview + pystray.
@@ -40,7 +45,7 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **Never online while holding the database write lock:** a song job that goes online runs each song in a replay unit
   (`app.for_song` / `app.song_change`, `services/replay.py`); it returns its result instead of collecting it, and
   doesn't commit before its last online call. Tests raise `OnlineWhileWriting` otherwise
-  ([docs/jobs.md](docs/jobs.md#replay-units-no-write-lock-while-online)).
+  ([docs/replay.md](docs/replay.md)).
 - **Nothing changes at app start** or while a database is unreachable ([docs/states.md](docs/states.md#app-start)).
 - **Never delete user files** LibSync didn't create (m3u: `playlists.M3U_MARKER`); files the user asks to delete go
   to the Recycle Bin (`recycle.py`).

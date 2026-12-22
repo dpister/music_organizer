@@ -11,9 +11,10 @@ Last update: 2026-12-22.
 | The merge plan (direction, playlists, YouTube box) | [plans/merge.md](../plans/merge.md) | Written; "Merge anyway" and keeping the newer song decided 2026-12-22. Not built. |
 
 ## Moved to plans
-- **Performance before the full library import** ([plans/performance.md](../plans/performance.md)): the database lock
-  (History review 2.7: built 2026-12-22, replay units), 4.4's cost (built: the artist index), 4.5 (`run_check`'s save
-  and restore: built; `untracked_count()` on every page and the cost of `library_state`: part 2, not built).
+- **Performance before the full library import** (built 2026-12-22; plan in git history, `docs/plans/performance.md`):
+  the database lock (History review 2.7: replay units, [replay.md](../replay.md)),
+  4.4's cost (the artist index), 4.5 (`run_check`'s save and restore, `untracked_count()` on every page, the cost of
+  `library_state`: [pages.md](../pages.md)).
 - **Matching rework, later** ([plans/matching-rework.md](../plans/matching-rework.md)): 3.8, 4.1, 4.2, 4.4's cleanup
   of `_localized_artists`, and game music.
 

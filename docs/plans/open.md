@@ -15,8 +15,15 @@ The finished plans (app lifecycle, dead videos) are described as built in [app-l
 - Merging two songs: direction, playlists on YouTube, History: [merge.md](merge.md).
 
 ## Performance and matching
-- Before the full library import: no database lock while a job is online (built), the library page (built), API usage (built; two items moved to the matching rework):
-  [performance.md](performance.md).
+- The performance work before the full library import is built (no write lock while online, the library page and
+  the other big pages, API usage): [replay.md](../replay.md),
+  [pages.md](../pages.md), [apis.md](../apis.md#kept-answers). Its plan is in git history
+  (`docs/plans/performance.md`).
+- **Names page, after the import** (if ~10 000 names make it take 1–1.5 s): groups loaded while scrolling, and buttons
+  that answer with their group. Downsides: a button reloads the page and keeps your place, which a group not loaded
+  yet can't have, so every button would answer with its group (a merge removes one, hints and counts change too:
+  many cases); the window's Ctrl+F finds only the loaded groups (the page's search finds all). Measure first.
+- **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
 - Later, after that import and in its own session: game music, and `check_track` / `detect()` rebuilt as stages that
   don't write. What has to change and when: [matching-rework.md](matching-rework.md).
 

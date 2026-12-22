@@ -6,7 +6,7 @@ What each service is used for, its limits and what is sent. How the answers are 
 ## One door: `metadata/http.py`
 - Every call goes through `http.get_json` / `get_bytes` / `download`; before each yt-dlp call `http.acquire("youtube")`.
 - Never while holding the database write lock: inside a replay unit an answer is kept for the song and the call made
-  with no transaction open; elsewhere `replay.guard` logs it ([jobs.md](jobs.md#replay-units-no-write-lock-while-online)).
+  with no transaction open; elsewhere `replay.guard` logs it ([replay.md](replay.md)).
 - The databases' answers are kept for weeks: [Kept answers](#kept-answers).
 - A new service needs a `Limit` in `LIMITS`, an entry in `SERVICES` (name, use, a small `probe` request for "Check
   now") and a row here.

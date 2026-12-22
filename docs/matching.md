@@ -4,6 +4,9 @@ Code: `services/matching.py`, `services/naming.py`, `metadata/musicdb.py`, `meta
 `metadata/romaji.py`. Anime lookups: [anime.md](anime.md). Resulting field format: [naming.md](naming.md). Services and
 limits: [apis.md](apis.md). Diagnosed failures of check runs go in [failures/](failures/), one file per run.
 
+Library artists (`library_artist`, `existing_spelling`) come from an index of spellings by `core_tokens`, built once
+per session and again when another song's artist changes (`matching._artist_index`; why: [replay.md](replay.md)).
+
 ## Trust
 A song's names are **trusted** only when:
 - a database entry agrees on title, artist, variant **and** length, **and** [fits the video](#fits-the-video); or

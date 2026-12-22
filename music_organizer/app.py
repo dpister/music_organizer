@@ -366,7 +366,8 @@ def cfg() -> Config:
     return load_config()
 
 
-_untracked_kept: tuple[int, int] | None = None  # (rows_service.changes.writes, the number)
+_untracked_kept: tuple[int, int] | None = None  # (rows_service.changes.version of its tables, the number)
+UNTRACKED_TABLES = ("track", "source", "audiofile", "playlist", "playlistentry", "untracked")  # (what it reads)
 
 
 def untracked_count() -> int:
@@ -376,7 +377,7 @@ def untracked_count() -> int:
     global _untracked_kept
     if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
         return 0
-    writes = rows_service.changes.writes
+    writes = rows_service.changes.version(*UNTRACKED_TABLES)
     if _untracked_kept is not None and _untracked_kept[0] == writes:
         return _untracked_kept[1]
     with Session(get_engine()) as s:
@@ -445,7 +446,7 @@ def for_song(ctx: jobs.JobContext, done: int, total: int, track_id: int, work, l
         result = work(s, track)
         s.commit()
         return result
-    with http.counting() as calls:  # the calls per song and service, in the log (docs/plans/performance.md, part 3)
+    with http.counting() as calls:  # the calls per song and service, in the log (docs/jobs.md, Behaviour)
         result = replay.unit(run)
     if calls:
         logging.getLogger("libsync").info("Calls for song %s “%s”: %s", track_id, title, http.calls_text(calls))
@@ -1551,7 +1552,7 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
     c, done, at, failed = cfg(), 0, 0, []
     total = sum(map(len, changes.values()))
     for playlist_id, video_ids in changes.items():
-        with _session() as s:
+        with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
             pl = s.get(Playlist, playlist_id)
             if pl is None:
                 continue
@@ -1566,7 +1567,7 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
                 ctx.progress(at, total, name)
                 at += 1
                 had = video_id in places
-                at = min((p for _id, p in places.get(video_id, [])), default=None)
+                position = min((p for _id, p in places.get(video_id, [])), default=None)
                 error = reason = ""
                 try:
                     untracked.change_on_youtube(s, c, pl, video_id, add, places)
@@ -1577,7 +1578,7 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
                     failed.append(f"{name}, {watch_url(video_id)}: {e}")
                 if steps and video_id in steps and (had != add or error):
                     track_id, action_id = steps[video_id]
-                    history.youtube_step(s, track_id, pl.id, video_id, "insert" if add else "remove", at, error,
+                    history.youtube_step(s, track_id, pl.id, video_id, "insert" if add else "remove", position, error,
                                          action_id=action_id)
                     s.commit()
                 if error and reason != "videoNotFound":
@@ -2159,9 +2160,16 @@ def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[
 def job_undo_youtube(ctx: jobs.JobContext, track_ids: list[int], steps: list[dict], undo_id: int) -> str:
     """The YouTube part of an Undo: each step of the entry reversed, newest first (a video LibSync added is taken
     out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
-    c, done, failed = cfg(), 0, []
+    c = cfg()
     track_id = track_ids[0]
     places_of: dict[int, dict] = {}
+    with untracked.playlist_lock(*{step["playlist_id"] for step in steps}):  # (read once, changed by this job only)
+        return _undo_youtube_steps(ctx, c, track_id, steps, undo_id, places_of)
+
+
+def _undo_youtube_steps(ctx: jobs.JobContext, c: Config, track_id: int, steps: list[dict], undo_id: int,
+                        places_of: dict[int, dict]) -> str:
+    done, failed = 0, []
     for n, step in enumerate(steps):
         ctx.progress(n, len(steps), "")
         with _session() as s:
@@ -3098,14 +3106,36 @@ def app_restart(request: Request):
 
 # ---------------- alternative names ----------------
 
+_names_cache: tuple[int, dict] = (-1, {})  # (version of the alias tables, {what: its value})
+
+
+def _names_kept(what, work):
+    """The Names page's slow parts (the hints, My corrections), kept until an alternative name or a "not the same"
+    changes (rows_service.changes.version)."""
+    global _names_cache
+    version = rows_service.changes.version("alias", "aliaspair")
+    if _names_cache[0] != version:
+        _names_cache = (version, {})
+    kept = _names_cache[1]
+    if what not in kept:
+        kept[what] = work()
+    return kept[what]
+
+
 @app.get("/names", response_class=HTMLResponse)
 def names_page(request: Request, session: SessionDep, kind: str = "artist", q: str = "", ask: str = "",
                ask_name: str = "", ask_how: str = "spelling", ask_kind: str = ""):
-    kept, forbidden = alias_service.corrections(session)
-    songs = {t.id: t for t in session.exec(select(Track))}  # song titles: whose they are
+    kept, forbidden = _names_kept("corrections", lambda: alias_service.corrections(session))
+    songs: dict[int, Track] | None = None  # song titles: whose they are (read only when a title is shown)
 
     def song_of(k: str) -> Track | None:
-        return songs.get(alias_service.song_id(k))
+        nonlocal songs
+        sid = alias_service.song_id(k)
+        if sid is None:
+            return None
+        if songs is None:
+            songs = {t.id: t for t in session.exec(select(Track))}
+        return songs.get(sid)
     if kind == "corrections":  # what you took apart or removed, with a way back
         return render(request, "names.html", kind=kind, q="", kinds=alias_service.KINDS, kept=kept,
                       forbidden=forbidden, corrections_count=len(kept) + len(forbidden), song_of=song_of)
@@ -3138,7 +3168,7 @@ def names_page(request: Request, session: SessionDep, kind: str = "artist", q: s
     if not q.strip():
         per_kind = Counter(k for k, _ in groups)  # titles: a song with two groups
         for k in ([k for k, n in per_kind.items() if n > 1] if kind == "title" else [kind]):
-            hints += [(k, *h) for h in alias_service.hints(session, k)]
+            hints += [(k, *h) for h in _names_kept(("hints", k), lambda k=k: alias_service.hints(session, k))]
     # A name that already belongs to another group ("Change spelling", "is also called"): asked first
     ask_kind = ask_kind if alias_service.valid_kind(ask_kind) else kind
     other = alias_service.other_group(session, ask_kind, ask, ask_name) if ask and ask_name else None
