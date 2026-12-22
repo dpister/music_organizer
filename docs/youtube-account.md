@@ -18,6 +18,10 @@ Only these, each after a confirmation:
 
 Every step is noted in the song's History entry too (playlist, video, insert or remove, position).
 
+Each of these is offered whether you are signed in or not. Without a sign-in, with one that doesn't work (the last
+check in Settings found a problem), or for a playlist of another channel, it is greyed out and says why
+(`app.youtube_access`).
+
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
 
 ## Replacing a video

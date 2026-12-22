@@ -4,8 +4,9 @@
 {% set t = r.t %}
 {% set detail = detail if detail is defined else false %}
 {% set swap_row = 'hx-swap="none"' if detail else 'hx-target="closest tr" hx-swap="outerHTML"' %}
-  {% macro act(tid, action, label, tip='', swap='outerHTML', ask='') -%}
-    <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if tip %}title="{{ tip }}"{% endif %} {{ ask }}>{{ label }}</button>
+  {# off: why it can't be used now (shown greyed out, the reason on hover) #}
+  {% macro act(tid, action, label, tip='', swap='outerHTML', ask='', off='') -%}
+    <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if off %}title="Not possible now: {{ off }}" disabled{% elif tip %}title="{{ tip }}"{% endif %} {{ ask }}>{{ label }}</button>
   {%- endmacro %}
   <div class="steps">
   {# 1. Video #}
@@ -26,7 +27,7 @@
       {% if r.dead or r.age or not r.src or r.suggested %}
       <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other uploads this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other uploads of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% endif %}
-      {% if r.swap_in %}{{ act(t.id, 'video-youtube', L.video_youtube, 'On YouTube, the song\'s video takes the place of its old one in “' ~ r.swap_in|join('”, “') ~ '”, and the old one is removed from it. LibSync can\'t undo that') }}{% endif %}
+      {% if r.swap_in %}{{ act(t.id, 'video-youtube', L.video_youtube, 'On YouTube, the song\'s video takes the place of its old one in “' ~ r.swap_in|join('”, “') ~ '”, and the old one is removed from it. Undo in the History can take it back on YouTube too', off=yt.why) }}{% endif %}
       {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video, then Add video link">{{ L.video_search }}</a>{% endif %}
       <button type="button" hx-post="/tracks/{{ t.id }}/act/video-add" data-ask="{{ N.video_add }}" data-ask-text="{{ add_help }}" data-ask-placeholder="https://www.youtube.com/watch?v=…" data-ask-ok="{{ N.video_add }}" {{ swap_row|safe }} title="{{ add_help }}">{{ L.video_add }}</button>
       {% if r.src %}{{ act(t.id, 'video-check', L.video_check, 'Ask YouTube whether the video is still there (deleted, private, blocked here, members only or 18+)') }}{% endif %}

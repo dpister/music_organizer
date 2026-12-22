@@ -63,7 +63,8 @@ List emptied (or one entry, from the song page) → Check DB (the last search le
 - With an entry: re-read by id, names filled in as after a search that found it; nothing searched. Matched stays
   matched; Unsure is judged again (best guess or video's names).
 - Without: what an import of the video gives today.
-- Hints are overwritten and become automatic (the value isn't yours); locks stay.
+- Hints are overwritten and become automatic (the value isn't yours); locks stay. A year you gave stays when the song
+  has no entry (only an entry has a year).
 - A Check DB that existed only because of your hint → Not in DB again; other reasons (download, forgotten entries) stay.
 - Data judged again with an entry; without one, a Data approval is dropped if a name changed.
 - Entry unreadable (offline, deleted): nothing changes; the job says so.

@@ -39,7 +39,7 @@ class Detection:
     category_strong: bool = False
     category_source: str = "guess"
     notes: list[str] = field(default_factory=list)
-    # (kind, canonical, other names) learned from databases
+    # (kind, canonical, other names, where from) learned from databases
     learned: list[tuple[str, str, list[str], str]] = field(default_factory=list)
 
 
@@ -178,44 +178,6 @@ def playlist_default_category(session: Session, track_id: int) -> str:
         .where(PlaylistEntry.track_id == track_id, Playlist.default_category != "")
     ).first()
     return row or ""
-
-
-PARSER_ORIGINS = ("import", "re-detect")
-
-
-def parser_owned_fields(session: Session, track_id: int) -> set[str]:
-    """Fields whose current value came from the parser (set at import, never changed since, or last changed by
-    an earlier parser run). Everything else - your guesses, database names, cleanups - is left alone."""
-    last: dict[str, str] = {}
-    for field_name, origin in session.exec(select(ChangeLog.field, ChangeLog.origin)
-                                           .where(ChangeLog.track_id == track_id).order_by(ChangeLog.id)):
-        last[field_name] = origin
-    return {f for f in NAME_FIELDS if last.get(f, "import") in PARSER_ORIGINS}
-
-
-def redetect_track(session: Session, track: Track, cfg: Config) -> list[str]:
-    """Re-run the parser (and anime lookups) on the original YouTube title, so songs always reflect the current
-    parser rules. Only refreshes fields the parser itself produced (see parser_owned_fields); locked fields and
-    empty results never change anything. Returns the changed field names."""
-    src = names_source(session, track)  # the song's own video
-    if src is None or not src.title:
-        return []
-    owned = parser_owned_fields(session, track.id)
-    if not owned:
-        return []
-    d = detect(src.title, src.uploader, cfg, session, playlist_default_category(session, track.id), src.description or "",
-               track.id)
-    changed = [f for f in NAME_FIELDS
-               if f in owned and d.values.get(f) and set_field(session, track, f, d.values[f], origin="re-detect")]
-    if "category" in owned and not track.is_locked("category"):
-        track.category_source = d.category_source
-        session.add(track)
-    if set(changed) & {"title", "artist", "variant"}:
-        track.needs_review, track.user_approved = True, False  # approval was for the old name
-    if changed:
-        track.name_source, track.name_source_url = d.source, d.source_url
-        session.add(track)
-    return changed
 
 
 def detect_tags(tags: dict, cfg: Config, session: Session | None = None, default_category: str = "",

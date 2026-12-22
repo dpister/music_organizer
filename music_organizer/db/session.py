@@ -43,12 +43,7 @@ def _create_engine() -> Engine:
 
         SQLModel.metadata.create_all(engine)
         added = _add_missing_columns(engine)
-        if ("track", "user_approved") in added:
-            # Old versions auto-approved names that merely matched a text pattern. From now on only a
-            # database match or the user approves a song: send everything else back to Review once.
-            with engine.begin() as conn:
-                conn.exec_driver_sql("UPDATE track SET needs_review = CASE WHEN db_status = 'matched' "
-                                     "AND db_dirty = 0 THEN 0 ELSE 1 END")
+        _drop_removed_columns(engine)
         if ("track", "db_edited") in added:
             # "Recheck changed songs" now means: edited by you since the last check. Once: songs waiting for a
             # check that carry a hint or a lock.
@@ -56,6 +51,11 @@ def _create_engine() -> Engine:
                 conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
                                      "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
         _migrate_hints(engine)
+        if ("source", "sound_note") in added:
+            # Why a sound comparison failed was kept in unavailable_reason: it gets its own column, once.
+            with engine.begin() as conn:
+                conn.exec_driver_sql("UPDATE source SET sound_note = unavailable_reason, unavailable_reason = '' "
+                                     "WHERE unavailable_reason LIKE 'couldn''t compare the sound%'")
         if ("changelog", "action_id") in added:
             # The History is kept by action now: each entry from before becomes one (services/history.py).
             from music_organizer.services import history  # noqa: PLC0415
@@ -80,6 +80,25 @@ def _migrate_hints(engine: Engine) -> None:
                 last[field] = origin
             hinted = sorted(f for f, o in last.items() if o == "manual" and f not in locked)
             conn.exec_driver_sql("UPDATE track SET hinted_fields = ? WHERE id = ?", (json.dumps(hinted), track_id))
+
+
+# Columns that were removed from the model. Kept here so older databases lose them (an insert would fail on a NOT NULL
+# column the model no longer fills).
+REMOVED = (("track", "needs_review"), ("track", "locked"))
+
+
+def _drop_removed_columns(engine: Engine) -> None:
+    import json  # noqa: PLC0415
+    from music_organizer.db.models import EDITABLE_FIELDS  # noqa: PLC0415
+    insp = inspect(engine)
+    with engine.begin() as conn:
+        for table, column in REMOVED:
+            if column not in {c["name"] for c in insp.get_columns(table)}:
+                continue
+            if (table, column) == ("track", "locked"):  # the whole-track lock: every field locked instead
+                conn.exec_driver_sql("UPDATE track SET locked_fields = ? WHERE locked = 1",
+                                     (json.dumps(list(EDITABLE_FIELDS)),))
+            conn.exec_driver_sql(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
 
 
 def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:

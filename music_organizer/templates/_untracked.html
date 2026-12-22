@@ -27,14 +27,15 @@
     <td class="muted">{% if r.duration %}{{ '%d:%02d'|format(r.duration // 60, r.duration % 60) }}{% endif %}</td>
     <td class="small muted">{{ item.playlists|map(attribute='name')|join(', ') if kind == 'video' else r.key }}</td>
     <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if busy %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}
-      <button name="only" value="{{ r.id }}" formaction="/import/untracked/delete" class="danger iconly" {% if busy %}disabled{% endif %} aria-label="{{ N.untracked_delete }}"
-        title="{{ 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this file' }}">{{ I.untracked_delete }}</button></td>
+      {% set off = yt.why if kind == 'video' else '' %}
+      <button name="only" value="{{ r.id }}" formaction="/import/untracked/delete" class="danger iconly" {% if busy or off %}disabled{% endif %} aria-label="{{ N.untracked_delete }}"
+        title="{{ 'Not possible now: ' ~ off if off else 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this file' }}">{{ I.untracked_delete }}</button></td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
 {% endmacro %}
-<section id="untracked"{% if signed_in %} data-signedin{% endif %}{% if busy %} data-busy{% endif %}{% if busy or checking %} hx-get="/import/untracked" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
+<section id="untracked"{% if not yt.why %} data-signedin{% endif %} data-yt-why="{{ yt.why }}"{% if busy %} data-busy{% endif %}{% if busy or checking %} hx-get="/import/untracked" hx-trigger="every 1s" hx-swap="outerHTML"{% endif %}>
   <div class="pagehead">
     <h3>Untracked songs</h3>
     <button type="button" hx-post="/import/check" hx-target="#untracked" hx-swap="outerHTML" {% if checking %}disabled{% endif %}
@@ -51,6 +52,8 @@
     </div>{% endif %}
     <div class="stack tight">
       <h4>Videos <span class="muted small">in your YouTube playlists{% if videos_checked %} · checked {{ videos_checked|ago }}{% endif %}</span></h4>
+      {% if videos and yt.why %}<p class="small">{{ icon('triangle-alert', 'warn') }} Removing these videos from your
+        YouTube playlists isn't possible now: {{ yt.why }}.</p>{% endif %}
       {% if videos %}{{ song_table(videos, 'video') }}
       {% elif not from_youtube %}<p class="muted small">You haven't imported a YouTube playlist yet.</p>
       {% elif videos_checked %}<p class="small">{{ icon('check', 'ok') }} Every video is in the library and in its playlist.</p>

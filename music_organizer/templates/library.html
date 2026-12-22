@@ -1,6 +1,7 @@
 {% extends "base.html" %}
 {% block main_class %} class="wide"{% endblock %}
 {% block content %}
+{% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 {# Programs LibSync needs and doesn't find (services/tools.py): ffmpeg always, fpcalc until you hide it #}
 {% set show_fpcalc = not tools.fpcalc.found and not cfg.fpcalc_banner_hidden %}
 {% if not tools.ffmpeg.found or show_fpcalc %}
@@ -142,20 +143,20 @@
                            one=("Reset the selected song?", "Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten.",
                                 "Names and cover go back to what the video says. The downloaded file stays.", "Reset song")) }}>{{ L.reset_song }}</button>
         <button name="action" value="delete-song" class="danger" title="Take the selected songs out of the library (the database). You choose whether their files and YouTube videos stay."
-                {{ ask_delete_song(signed_in) }}>{{ L.song_delete }}</button>
+                {{ ask_delete_song(yt) }}>{{ L.song_delete }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
           <summary class="btnlike" title="Tick to add all selected songs, untick to remove them">{{ icon('list-plus') }} Add to playlist {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             {% for p in playlists %}
             <label class="menu-check"><input type="checkbox" data-pl="{{ p.id }}"
-              {{ ask_playlist_box(p, signed_in) }}> {{ p.name }}</label>
+              {{ ask_playlist_box(p, yt) }}> {{ p.name }}</label>
             {% endfor %}
           </div>
         </details>
         {% endif %}
         {% for p in playlists if p.id == playlist %}<button name="action" value="remove-playlist:{{ p.id }}"
-          {{ ask_playlist(p, false, signed_in) }}>{{ icon('list-minus') }} Remove from this playlist</button>{% endfor %}
+          {{ ask_playlist(p, false, yt) }}>{{ icon('list-minus') }} Remove from this playlist</button>{% endfor %}
       </div>
     </fieldset>
     <fieldset class="box" disabled>

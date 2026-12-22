@@ -1,4 +1,4 @@
-"""Stopping jobs: </svg> Stop in the jobs panel and the app closing."""
+"""Stopping jobs: Stop in the jobs panel, and the app closing."""
 import threading
 import time
 

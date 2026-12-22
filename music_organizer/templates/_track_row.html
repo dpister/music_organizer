@@ -42,7 +42,7 @@
         {% for p in playlists %}
         <label class="menu-check"><input type="checkbox" name="member" value="true" {% if p.name in r.playlists %}checked{% endif %}
           hx-post="/tracks/{{ t.id }}/playlist/{{ p.id }}" hx-trigger="change" hx-swap="none"
-          {{ ask_playlist_box(p, signed_in, r) }}> {{ p.name }}</label>
+          {{ ask_playlist_box(p, yt, r) }}> {{ p.name }}</label>
         {% endfor %}
       </div>
     </details>

@@ -13,7 +13,7 @@ from rapidfuzz import fuzz
 from sqlmodel import Session, select
 
 from music_organizer.config import Config, get_data_dir, load_config
-from music_organizer.db.models import Track, utcnow
+from music_organizer.db.models import Source, Track, utcnow
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
@@ -323,10 +323,10 @@ def _fingerprint_match(session: Session, track: Track, cfg: Config, rejected: se
         # 'Renai Circulation'): it ranks like a named title, so a cover that happens to use the Latin spelling
         # doesn't win over the much more confirmed original (popularity decides between them)
         title_fit = title_ok or other_script(c)
-        ranked.append(((title_fit, artist_ok, credited, round(score, 2), c.popularity), c, title_ok, artist_ok))
+        ranked.append(((title_fit, artist_ok, credited, round(score, 2), c.popularity), c, title_ok, artist_ok, score))
     ranked.sort(key=lambda x: x[0], reverse=True)
-    _key, c, title_ok, artist_ok = ranked[0]
-    sure = f"{same[0][0]:.0%}"
+    _key, c, title_ok, artist_ok, score = ranked[0]
+    sure = f"{score:.0%}"  # of the recording that is used, not of the best-scored one
     by = ", ".join(c.artists) or c.artist
     named = [a for a in artists if a and not romaji.same_name(a, track.series or "\0", 90)
              and not voices.is_voice(a)  # '重音テトSV' is the voice, not a conflicting producer
@@ -577,15 +577,12 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     track.db_dirty = track.db_stale = False
     if result and result.status == "matched":
         track.db_status = "matched"
-        track.needs_review = False  # a database confirmed it: nothing to review
         track.user_approved = False  # "approved without a DB entry" is over: it has one now
         _apply_entry(session, track, cfg, src, result, via_text)
         judge_data(session, track, src, how)
         session.add(track)
         return track.db_status
 
-    # Not matched: the song is only approved if you approved it yourself.
-    track.needs_review = not track.user_approved
     guessed = False
     if doubt:
         c = doubt.candidate
@@ -603,11 +600,9 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         track.db_url = track.name_source_url
         track.db_note = "Found in an anime theme database (length not verified: check the variant yourself)"
         how = "anime"
-        track.needs_review = False
         if track.name_source in (track.db_rejected or []):
             track.db_status, track.db_source = "not_found", ""
             track.db_note = "You marked the anime database entry as wrong"
-            track.needs_review = not track.user_approved
     elif attempts and failures == attempts:
         track.db_status, track.db_note = "unavailable", "Databases unreachable; check again later"
         track.db_dirty = True
@@ -870,6 +865,13 @@ def apply_cover(track: Track, urls: list[str], source: str) -> bool:
     return True
 
 
+def _thumbnails(src: Source) -> list[str]:
+    """The upload's thumbnail, best size first."""
+    urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url] if src.platform == "youtube" \
+        else [src.thumbnail_url]
+    return [u for u in urls if u]
+
+
 def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
     """The automatic cover: the matched entry's, else the video's thumbnail. Returns what happened: kept |
     database | youtube | none. Without force, a cover you chose (OWN_COVERS) is kept."""
@@ -880,11 +882,7 @@ def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
         result = "database"
     else:
         src = preferred_source(session, track)
-        if src and src.platform == "youtube":
-            urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url]
-            if apply_cover(track, urls, "youtube"):
-                result = "youtube"
-        elif src and src.thumbnail_url and apply_cover(track, [src.thumbnail_url], "youtube"):
+        if src is not None and apply_cover(track, _thumbnails(src), "youtube"):
             result = "youtube"
     session.add(track)
     return result
@@ -892,21 +890,16 @@ def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
 
 # ---------------- manual decisions (pipeline menus) ----------------
 
-def approve(track: Track, session: Session | None = None) -> None:
-    """"Approve without DB Entry": no database entry is needed. An entry the song still has (matched, doubtful or
-    outdated) is removed first, like "Remove DB Entry" (not marked as wrong; the caller puts the names back to
-    the video). A search does nothing while the approval stands."""
-    if session is not None and has_entry(track):
-        remove_entry(session, track)
+def approve(track: Track) -> None:
+    """"Approve without DB Entry": no database entry is needed (app.approve_song removes an entry the song still
+    has first). A search does nothing while the approval stands."""
     track.db_note = "No database entry needed (approved by you)"
     track.user_approved = True
-    track.needs_review = False
 
 
 def unapprove(track: Track) -> None:
     """"Remove DB approval": the Database state is what the last check said again."""
     track.user_approved = False
-    track.needs_review = track.db_status != "matched" or track.db_dirty
 
 
 def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
@@ -916,7 +909,7 @@ def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
     track.db_note = note
     track.db_checked_at, track.db_dirty = (utcnow() if status else None), False
     track.db_edited = track.db_stale = False
-    track.user_approved, track.needs_review = False, True
+    track.user_approved = False
     track.data_status, track.data_note, track.data_approved = ("unverified", "No database confirmed these names",
                                                                False) if status else ("", "", False)
     if track.cover_source == "database":
@@ -950,19 +943,13 @@ def remove_entry(session: Session, track: Track) -> None:
     _no_entry(session, track, "", "")
 
 
-def forget_wrong_entries(session: Session, track: Track) -> None:
-    """"Forget wrong DB Entries": entries you marked as wrong may be found again. Nothing else changes, but the
-    last check no longer holds (it left them out): the Database state says "Check DB"."""
-    if track.db_rejected:
-        track.db_rejected = []
-        track.db_dirty = track.db_stale = True
-        session.add(track)
-
-
-def forget_wrong_entry(session: Session, track: Track, entry_id: str) -> None:
-    """One of the wrong DB entries may be found again (song page). The same effect as forgetting all of them."""
-    if entry_id in (track.db_rejected or []):
-        track.db_rejected = [e for e in track.db_rejected if e != entry_id]
+def forget_wrong_entries(session: Session, track: Track, entry_id: str | None = None) -> None:
+    """"Forget wrong DB Entries": entries you marked as wrong (or only `entry_id`, from the song page) may be found
+    again. Nothing else changes, but the last check no longer holds (it left them out): the Database state says
+    "Check DB"."""
+    kept = [e for e in (track.db_rejected or []) if entry_id is not None and e != entry_id]
+    if kept != (track.db_rejected or []):
+        track.db_rejected = kept
         track.db_dirty = track.db_stale = True
         session.add(track)
 
@@ -982,8 +969,7 @@ def use_thumbnail(session: Session, track: Track) -> bool:
     src = preferred_source(session, track)
     if src is None:
         return False
-    urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url] if src.platform == "youtube"         else [src.thumbnail_url]
-    ok = apply_cover(track, urls, "thumbnail")  # your choice: a database match doesn't replace it
+    ok = apply_cover(track, _thumbnails(src), "thumbnail")  # your choice: a database match doesn't replace it
     session.add(track)
     return ok
 

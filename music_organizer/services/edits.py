@@ -34,18 +34,19 @@ def _normalize(field: str, value: str) -> str:
 
 
 def set_field(session: Session, track: Track, field: str, value: str, origin: str = "manual",
-              lock: bool = True) -> bool:
+              lock: bool = True, force: bool = False) -> bool:
     """Change one field. Returns True if the value changed.
 
     Manual edits lock the field (lock=True) or are saved as a *guess* (lock=False: unlocked, so a database
-    match may still correct it, e.g. "Lisa" -> "LiSA"). Automatic edits (origin != manual/undo) skip locked fields.
+    match may still correct it, e.g. "Lisa" -> "LiSA"). Automatic edits (origin != manual) skip locked fields,
+    unless `force` (a format-only change, such as the artist clean-up: the field stays locked).
     The History: inside an action (services/history.action) the action's entry; outside of one, an entry of its own.
     """
     if field not in EDITABLE_FIELDS:
         raise EditError(f"Field '{field}' is not editable")
     value = _normalize(field, value)
-    automatic = origin not in ("manual", "undo")
-    if automatic and track.is_locked(field):
+    automatic = origin != "manual"
+    if automatic and not force and track.is_locked(field):
         return False
     old, old_mark = getattr(track, field), history.field_mark(track, field)
     if origin == "manual":
@@ -73,14 +74,3 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     session.add(track)
     history.field_written(session, track, field, old, old_mark, origin)
     return True
-
-
-def set_lock(session: Session, track: Track, field: str | None, locked: bool) -> None:
-    """field=None toggles the whole-track lock."""
-    if field is None:
-        track.locked = locked
-    else:
-        current = set(track.locked_fields or [])
-        current.add(field) if locked else current.discard(field)
-        track.locked_fields = sorted(current)
-    session.add(track)

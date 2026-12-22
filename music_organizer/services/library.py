@@ -175,7 +175,8 @@ def delete_song(session: Session, track: Track) -> None:
     for pair in session.exec(select(DuplicatePair).where(or_(DuplicatePair.a_id == track.id, DuplicatePair.b_id == track.id))):
         session.delete(pair)
     session.flush()
-    (get_data_dir() / f"covers/{track.id}.jpg").unlink(missing_ok=True)  # the next song may get the same id
+    for cover in {track.cover_path, f"covers/{track.id}.jpg"} - {None}:  # (the next song may get the same id)
+        (get_data_dir() / cover).unlink(missing_ok=True)
     from music_organizer.services import aliases  # noqa: PLC0415
     aliases.forget_song(session, track.id)  # its titles (the next song may get the same id)
     session.delete(track)

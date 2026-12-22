@@ -34,10 +34,6 @@ class _LogStream:
         return False
 
 
-def has_console() -> bool:
-    return sys.stderr is not None and not isinstance(sys.stderr, _LogStream)
-
-
 def setup(name: str) -> Path:
     """Log to <log dir>/<name>.log (about 5 × 1 MB kept) and, with a console, to the console too."""
     path = log_dir() / f"{name}.log"

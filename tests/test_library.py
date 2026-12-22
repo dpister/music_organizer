@@ -12,7 +12,7 @@ from music_organizer.export.playlists import M3U_MARKER, export_all
 from music_organizer.importers.youtube_playlist import import_entries
 from music_organizer.metadata.covers import COVER_SIZE, normalize_cover
 from music_organizer.metadata.tagger import render_relative_path, sanitize_component
-from music_organizer.services import history
+from music_organizer.services import history, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import add_to_playlist, create_playlist, delete_playlist, sync_track_file
 
@@ -85,13 +85,6 @@ def test_manual_edit_locks_field_and_automation_skips_it(session):
     assert set_field(session, t, "artist", "Robot", origin="enrich")  # unlocked field still updates
 
 
-def test_frozen_track_blocks_all_automatic_changes(session):
-    t = Track(title="A", locked=True)
-    session.add(t)
-    session.flush()
-    assert not set_field(session, t, "artist", "B", origin="enrich")
-
-
 def test_undo(session):
     t = Track(title="A")
     session.add(t)
@@ -136,7 +129,7 @@ def test_import_dedupes_and_snapshots_and_detects_dead(env, session):
     r3 = import_entries(session, env, [_entry("aaa", "[Deleted video]", duration=None)], pl1, fetch_covers=False)
     assert r3.newly_dead == ["LiSA - Gurenge"]
     t = session.exec(select(Track).where(Track.title == "Gurenge")).one()
-    assert t.needs_review
+    assert videos.dead_now(session, t)
 
 
 def test_import_never_overwrites_manual_edits(env, session):

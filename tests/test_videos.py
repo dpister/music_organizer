@@ -588,12 +588,19 @@ def test_uploads_the_song_already_has_come_first(env, session, monkeypatch):
         assert "Sounds the same as your file" in client.get(f"/tracks/{t.id}/picker").text
         session.expire_all()
         vevo, = videos.alternatives(session, t)
-        vevo.sound_match, vevo.unavailable_reason = None, videos.NOT_COMPARED + ": timed out"
+        vevo.sound_match, vevo.sound_note = None, videos.NOT_COMPARED + ": timed out"
         session.commit()
         client.post(f"/tracks/{t.id}/picker")
         jobs.wait_idle()
         session.expire_all()
-        assert vevo.sound_match and not vevo.unavailable_reason
+        assert vevo.sound_match and not vevo.sound_note
+        # An 18+ upload (alive, with a reason) is compared too, and keeps its reason
+        vevo.sound_match, vevo.video_state, vevo.unavailable_reason = None, "age", "18+: needs cookies"
+        session.commit()
+        client.post(f"/tracks/{t.id}/picker")
+        jobs.wait_idle()
+        session.expire_all()
+        assert vevo.sound_match and vevo.unavailable_reason == "18+: needs cookies"
 
 
 def test_choosing_an_upload_makes_the_file_from_the_kept_audio(env, session, monkeypatch):

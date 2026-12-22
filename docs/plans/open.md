@@ -15,7 +15,10 @@ The finished plans (app lifecycle, dead videos) are described as built in [app-l
 - **Better audio:** offer "Download again" when a replacement has clearly better audio (`Source.best_abr` is stored).
 
 ## YouTube playlists
-- A collected list of YouTube changes confirmed in one go, a log of every change, and "Undo on YouTube".
+- A collected list of YouTube changes confirmed in one go. (The log of every change and Undo on YouTube are
+  built: [history.md](../history.md#youtube).)
+- Merging two songs: direction, playlists on YouTube, History: [merge.md](merge.md).
+- Short write transactions (no database lock while a job is online): [database-lock.md](database-lock.md).
 
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).

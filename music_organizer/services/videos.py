@@ -115,8 +115,6 @@ def check_with_account(session: Session, cfg: Config) -> list[str]:
         if was_alive and not src.alive:
             track = session.get(Track, src.track_id)
             if track is not None and track.preferred_source_id in (None, src.id):
-                track.needs_review = True
-                session.add(track)
                 newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
     local_dir().mkdir(parents=True, exist_ok=True)
     (local_dir() / ACCOUNT_CHECK_STAMP).write_text(date.today().isoformat(), encoding="utf-8")
@@ -324,8 +322,8 @@ def comparable(session: Session, track: Track, cfg: Config) -> bool:
 
 
 def uncompared(src: Source) -> bool:
-    """Neither compared with the song's file yet, nor tried in vain (the reason says why)."""
-    return src.sound_match is None and not src.unavailable_reason
+    """A usable upload neither compared with the song's file yet, nor tried in vain (sound_note says why)."""
+    return src.alive and src.sound_match is None and not src.sound_note
 
 
 def compare_sound(src: Source, cfg: Config, mine: list[int]) -> tuple[float | None, str]:
@@ -345,8 +343,8 @@ NOT_COMPARED = "couldn't compare the sound"
 def retry_failed(session: Session, uploads: list[Source]) -> None:
     """Uploads whose audio couldn't be fetched last time (a bad connection) are tried again."""
     for src in uploads:
-        if src.sound_match is None and src.unavailable_reason.startswith(NOT_COMPARED):
-            src.unavailable_reason = ""
+        if src.sound_match is None and src.sound_note:
+            src.sound_note = ""
             session.add(src)
 
 

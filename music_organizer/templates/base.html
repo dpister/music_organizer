@@ -35,8 +35,11 @@
       list.replaceChildren(...asks.options.map(o => {
         const label = document.createElement("label"), box = document.createElement("input");
         Object.assign(box, {type: "checkbox", name: o.name, checked: o.ticked, disabled: !!o.why_not});
-        label.append(box, o.label + (o.why_not ? ` (${o.why_not})` : ""));
+        const text = document.createElement("span");  // struck through when it can't be chosen; the reason after it
+        text.textContent = o.label;
+        label.append(box, text, o.why_not ? ` (${o.why_not})` : "");
         label.classList.toggle("muted", !!o.why_not);
+        label.classList.toggle("off", !!o.why_not);
         return label;
       }));
       list.hidden = !asks.options.length;

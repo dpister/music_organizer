@@ -34,7 +34,7 @@ with history.action(session, track, "db_wrong"):
 | `file` | the `AudioFile` row | exists, which upload |
 | `source:<id>` | one of the song's uploads (the whole row) | its marks: wrong, suggestion, replacement, origin, song |
 | `playlist:<id>` | in the playlist, at which position | in it or not |
-| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id`, `needs_review`, the whole-track lock | (never compared) |
+| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
 
 `state` alone makes no entry and never blocks an Undo. A YouTube title change of an upload, a reorder of a playlist and
 a file renamed after a name change don't count as changes of the part.
@@ -58,7 +58,7 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 the deletion of untracked songs have no Undo.
 
 **An automatic search undone** (Search Databases, Use found DB Entry, Fill in Data automatically, the lookup after a new
-video, Check Video's recovery, Re-detect names): the next search may find the same entry again. The page says so
+video, Check Video's recovery): the next search may find the same entry again. The page says so
 and names the two ways to keep it: *Mark wrong DB Entry*, or lock the names (`app.UNDO_SEARCH_NOTE`, a `banner warn`).
 
 ![The note after undoing a search](review/undo-search-note.png)

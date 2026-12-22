@@ -104,11 +104,8 @@ def update_known(session: Session, source: Source, entry: dict[str, Any], report
         source.alive = False
         source.unavailable_reason = reason
         source.video_state = entry_state(entry)
-        if track.preferred_source_id in (None, source.id):
-            track.needs_review = True
-            session.add(track)
-            if report is not None:
-                report.newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
+        if track.preferred_source_id in (None, source.id) and report is not None:
+            report.newly_dead.append(f"{track.artist} - {track.title}".strip(" -"))
     elif not dead:
         snapshot_source(source, entry)
         if not source.alive and source.video_state in ("gone", "members", ""):
@@ -141,13 +138,11 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
         return session.get(Track, source.track_id)
 
     if dead:
-        track = Track(title=f"Unavailable video ({vid})", needs_review=True, name_source="")
+        track = Track(title=f"Unavailable video ({vid})", name_source="")
     else:
         d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
                    session, default_category, entry.get("description") or "")
-        # Database finds are suggestions too: everything new gets reviewed unless it's clear-cut.
-        track = Track(**d.values, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source,
-                      needs_review=True)  # only a database match (or you) approves a name
+        track = Track(**d.values, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source)
         report.notes.update(d.notes)
     session.add(track)
     session.flush()

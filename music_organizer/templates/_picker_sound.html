@@ -3,7 +3,7 @@
 {% set sound = best.sound_match %}
 <span class="small"{% if comparing %} hx-get="/tracks/{{ t.id }}/picker/{{ best.id }}/sound" hx-trigger="every 1s" hx-swap="outerHTML" hx-target="this"{% endif %}>
   {% if comparing %}<span class="muted">Comparing the sound with your file…</span>
-  {% elif sound is none %}<span class="muted">Sound not compared ({{ best.unavailable_reason or 'no downloaded file of the song' }})</span>
+  {% elif sound is none %}<span class="muted">Sound not compared ({{ best.sound_note or best.unavailable_reason or 'no downloaded file of the song' }})</span>
   {% elif sound >= 0.9 %}{{ icon('check', 'ok') }} Sounds the same as your file ({{ (sound * 100)|round|int }} %)
   {% else %}{{ icon('triangle-alert', 'warn') }} Sounds different from your file ({{ (sound * 100)|round|int }} %): another recording or version?{% endif %}
 </span>

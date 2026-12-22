@@ -432,6 +432,13 @@ def remove(session: Session, alias_id: int) -> None:
         session.delete(a)
 
 
+def leave_group(session: Session, kind: str, name: str) -> None:
+    """The name leaves the group it is in, to join another one (Names page: you added it to that one)."""
+    for a in session.exec(select(Alias).where(Alias.kind == kind, Alias.name_key == key(name))):
+        session.delete(a)
+    session.flush()
+
+
 def remove_group(session: Session, kind: str, canon: str) -> None:
     """Names page ✕ on a library name: the whole group is forgotten (it may be learned again)."""
     for a in _group(session, kind, canon):

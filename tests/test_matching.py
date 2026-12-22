@@ -80,7 +80,7 @@ def test_without_artist_needs_exact_title_and_length():
 
 @pytest.fixture
 def track(session):
-    t = Track(title="gurenge", artist="", variant="original", needs_review=True, cover_source="youtube",
+    t = Track(title="gurenge", artist="", variant="original", cover_source="youtube",
               cover_path="covers/1.jpg")
     session.add(t)
     session.flush()
@@ -105,7 +105,7 @@ def fake_db(monkeypatch):
 def test_match_approves_fills_and_uses_db_cover(env, session, track, fake_db):
     _, covers = fake_db
     assert check_track(session, track, env) == "matched"
-    assert (track.needs_review, track.artist, track.title, track.year) == (False, "LiSA", "Gurenge", "2019")
+    assert (track.db_status, track.artist, track.title, track.year) == ("matched", "LiSA", "Gurenge", "2019")
     assert track.cover_source == "database" and covers[0][1] == "database"
     assert not track.db_dirty
 
@@ -120,7 +120,7 @@ def test_match_never_overwrites_locked_fields_or_manual_cover(env, session, trac
 def test_not_found_keeps_review_and_unavailable_when_down(env, session, track, fake_db, monkeypatch):
     results, _ = fake_db
     results["deezer"] = []
-    assert check_track(session, track, env) == "not_found" and track.needs_review
+    assert check_track(session, track, env) == "not_found" and not track.user_approved
     def down(t, a):
         raise OSError("offline")
     monkeypatch.setattr(musicdb, "PROVIDERS", [down, down])
@@ -153,15 +153,6 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
         assert "Not checked yet" in client.get(f"/tracks/{track.id}").text
 
 
-def test_old_auto_approvals_are_not_shown_as_user_approved(env, session, track, fake_db):
-    results, _ = fake_db
-    results["deezer"] = []
-    track.needs_review = False  # left over from the old pattern-based auto-approval
-    session.commit()
-    check_track(session, track, env)
-    assert track.needs_review and not track.user_approved
-
-
 def test_approve_without_entry_and_mark_not_found(env, session, track, fake_db, monkeypatch):
     from music_organizer.services.matching import approve, mark_not_found
     monkeypatch.setattr(matching, "redetect_cover", lambda s, t, force=False: "youtube")
@@ -169,42 +160,23 @@ def test_approve_without_entry_and_mark_not_found(env, session, track, fake_db, 
     results["deezer"] = []
     check_track(session, track, env)
     approve(track)
-    assert not track.needs_review and track.user_approved and track.db_status == "not_found"
+    assert track.user_approved and track.db_status == "not_found"
 
-    # A wrong match: mark it as not found -> forgotten, back to review, never matched again.
+    # A wrong match: mark it as not found -> forgotten, never matched again.
     results["deezer"] = [cand("Gurenge")]
     track.user_approved = False
     check_track(session, track, env)
     assert track.db_status == "matched"
     wrong_id = track.db_id
     mark_not_found(session, track)
-    assert (track.db_status, track.db_id, track.needs_review) == ("not_found", "", True)
+    assert (track.db_status, track.db_id, track.user_approved) == ("not_found", "", False)
     assert wrong_id in track.db_rejected
     check_track(session, track, env)
     assert track.db_status == "not_found"
 
 
-def test_migration_sends_old_auto_approvals_back_to_review(tmp_path, monkeypatch):
-    import sqlite3
-
-    from music_organizer.db import session as db_session
-    monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path))
-    con = sqlite3.connect(tmp_path / "library.db")
-    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL, needs_review BOOLEAN, "
-                "db_status VARCHAR DEFAULT '', db_dirty BOOLEAN DEFAULT 0)")
-    con.execute("INSERT INTO track VALUES (1, 'auto-approved by pattern', 0, 'not_found', 0)")
-    con.execute("INSERT INTO track VALUES (2, 'database match', 0, 'matched', 0)")
-    con.commit()
-    con.close()
-    db_session.reset_engine()
-    with db_session.get_engine().connect() as conn:
-        rows = conn.exec_driver_sql("SELECT id, needs_review, user_approved FROM track ORDER BY id").all()
-    db_session.reset_engine()
-    assert [tuple(r) for r in rows] == [(1, 1, 0), (2, 0, 0)]
-
-
 def test_free_text_fallback_fixes_swapped_title_and_artist(env, session, monkeypatch):
-    t = Track(title="Mika Nakashima x Hyde", artist="KISS OF DEATH", needs_review=True)  # parsed the wrong way
+    t = Track(title="Mika Nakashima x Hyde", artist="KISS OF DEATH")  # parsed the wrong way
     session.add(t)
     session.flush()
     src = Source(track_id=t.id, external_id="k", url="u", title="KISS OF DEATH - Mika Nakashima x Hyde (MV)",
@@ -240,16 +212,16 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
 
     from music_organizer import app as app_module
     monkeypatch.setattr(matching, "redetect_cover", lambda s, t, force=False: "youtube")
-    track.db_status, track.db_id, track.db_source, track.needs_review = "matched", "deezer:1", "Deezer", False
+    track.db_status, track.db_id, track.db_source = "matched", "deezer:1", "Deezer"
     session.commit()
     with TestClient(app_module.app) as client:
         html = client.get("/").text
-        assert "Re-detect names" not in html and "</svg> Mark wrong DB Entry" in html
+        assert "</svg> Mark wrong DB Entry" in html
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
         app_module.jobs.wait_idle()  # (a job: Mark wrong DB Entry of the selected songs)
     session.expire_all()
     t = session.get(Track, track.id)
-    assert (t.db_status, t.db_id, t.needs_review) == ("not_found", "", True) and "deezer:1" in t.db_rejected
+    assert (t.db_status, t.db_id) == ("not_found", "") and "deezer:1" in t.db_rejected
 
 
 def test_guess_title_is_replaced_even_if_spelled_differently(env, session, track, fake_db):
@@ -300,6 +272,26 @@ def test_fingerprint_match_and_variant_guard(env, session, track, monkeypatch):
     assert check_track(session, track, env) == "doubt" and "variant" in track.db_note
 
 
+def test_fingerprint_note_gives_the_score_of_the_recording_used(env, session, track, monkeypatch):
+    """A cover scores higher, but the video names LiSA's: the note's percentage is the one of LiSA's recording."""
+    from music_organizer.db.models import AudioFile
+    from music_organizer.metadata import fingerprint
+    env.acoustid_api_key = "key"
+    session.add(AudioFile(track_id=track.id, path="x.mp3", fingerprint="237:AQAA"))
+    session.commit()
+    monkeypatch.setattr(matching, "file_exists", lambda cfg, f: True)
+    monkeypatch.setattr(fingerprint, "fpcalc_path", lambda configured="": "fpcalc")
+    cover = cand("Gurenge", "Some Cover Band", duration=236)
+    cover.id = "musicbrainz:cover"
+    monkeypatch.setattr(fingerprint, "lookup", lambda key, d, fp: [(0.99, cover),
+                                                                   (0.91, cand("Gurenge", "LiSA", duration=236))])
+    monkeypatch.setattr(musicdb, "PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    assert check_track(session, track, env) == "matched"
+    assert track.artist == "LiSA" and "91%" in track.db_note
+
+
 def test_fingerprint_errors_are_shown_not_swallowed(env, session, track, fake_db, monkeypatch):
     from music_organizer.db.models import AudioFile
     from music_organizer.metadata import fingerprint
@@ -316,23 +308,6 @@ def test_fingerprint_errors_are_shown_not_swallowed(env, session, track, fake_db
     monkeypatch.setattr(fingerprint, "lookup", bad_key)
     check_track(session, track, env)
     assert "invalid API key" in track.db_note
-
-
-def test_parser_refresh_only_touches_parser_owned_fields(env, session):
-    from music_organizer.services.edits import set_field
-    from music_organizer.services.naming import parser_owned_fields, redetect_track
-    t = Track(title="old parse", artist="", series="")
-    session.add(t)
-    session.flush()
-    s = Source(track_id=t.id, external_id="z", url="u", title="Ao no Exorcist Original Sound track 03 U & Cloud")
-    session.add(s)
-    session.flush()
-    t.preferred_source_id = s.id
-    set_field(session, t, "artist", "Hiroyuki Sawano", lock=False)  # your guess
-    session.commit()
-    assert "artist" not in parser_owned_fields(session, t.id)
-    redetect_track(session, t, env)
-    assert (t.title, t.series, t.artist) == ("U & Cloud", "Ao No Exorcist", "Hiroyuki Sawano")
 
 
 def test_data_conflicts_judge_a_match_against_the_video(env, session):

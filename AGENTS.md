@@ -42,7 +42,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
   to the Recycle Bin (`recycle.py`).
 - **UI** ([docs/ui.md](docs/ui.md)): action names and icons only from `app.ACTIONS` (`L.` / `N.` / `I.`); icons only
   `icon('name')` (Lucide sprite `static/icons.svg`), never emoji; destructive actions confirm in the app's own window
-  (`{{ C.<key> }}` / `{{ confirm(...) }}`), never `confirm()`; external links `target="_blank"`; forms redirect back
+  (`{{ C.<key> }}` / `{{ confirm(...) }}`), never `confirm()`; options that act on YouTube are always shown,
+  greyed out with `yt.why` / `yt.for_playlist(pl)` without a working sign-in; external links `target="_blank"`; forms redirect back
   with their query (`app._back_to_names`).
 - **Tests** use a temp library and `LIBSYNC_LOCAL`, never the network (`anime_lookup=False`, `music_db_lookup=False`,
   providers monkeypatched). The `env` fixture waits for `jobs.wait_idle`. Title parsing is rule-based: add real titles

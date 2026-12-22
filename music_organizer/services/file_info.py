@@ -22,11 +22,11 @@ from music_organizer.sources.ytdlp import set_video_state, watch_url
 
 VERSION = 1
 # Columns of Track; title, artist, series, category, variant and year are in the file's ordinary tags.
-KEPT = ("theme", "series_id", "category_source", "name_source", "name_source_url", "locked", "locked_fields", "hinted_fields", "needs_review",
+KEPT = ("theme", "series_id", "category_source", "name_source", "name_source_url", "locked_fields", "hinted_fields",
         "user_approved", "db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_dirty", "db_rejected",
         "data_status", "data_note", "data_approved", "cover_source", "file_tags")
 _TYPES = {"series_id": int, "file_tags": dict, "locked_fields": list, "hinted_fields": list, "db_rejected": list}
-_TYPES |= dict.fromkeys(("locked", "needs_review", "user_approved", "db_dirty", "data_approved"), bool)
+_TYPES |= dict.fromkeys(("user_approved", "db_dirty", "data_approved"), bool)
 _ORIGINS, _STATES = ("", "search", "link", "merge"), ("gone", "blocked", "members", "age")
 _ID = re.compile(r"(\w+):(\S+)")
 
@@ -123,6 +123,8 @@ def restore_song(track: Track, info: dict[str, Any], tags: Any) -> bool:
         if name in ("db_url", "db_cover_url", "name_source_url"):
             value = _link(value)
         setattr(track, name, value)
+    if song.get("locked") is True:  # the whole-track lock of older versions: every field locked
+        track.locked_fields = list(EDITABLE_FIELDS)
     if track.db_status == "unavailable":
         track.db_status = ""
     track.title, track.artist, track.series = tags.title or track.title, tags.artist, tags.album

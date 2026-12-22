@@ -1,44 +1,55 @@
+import json
+
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from music_organizer.app import app
-from music_organizer.db.models import Track
+from music_organizer.db.models import EDITABLE_FIELDS, Track
 
 
-def test_pages_render_and_inline_edit(env, session):
+@pytest.fixture
+def lemon(env, session):
     t = Track(title="Lemon", artist="Kenshi Yonezu")
     session.add(t)
     session.commit()
+    return t
+
+
+def test_pages_render(lemon):
     with TestClient(app) as client:
-        for url in ["/", "/?status=review", "/playlists", "/import", "/settings", f"/tracks/{t.id}", "/jobs"]:
+        for url in ["/", "/?status=fix", "/playlists", "/import", "/settings", f"/tracks/{lemon.id}", "/jobs", "/names"]:
             assert client.get(url).status_code == 200, url
-        assert "<input" in client.get(f"/tracks/{t.id}/edit/title").text
-        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)"})  # Enter = 💡 hint
+        r = client.get("/?status=fix&q=Lemon")
+        assert '<datalist id="labels-artist"><option value="Kenshi Yonezu">' in r.text and "Cover missing" in r.text
+
+
+def test_inline_edit_hint_lock_and_empty_title(lemon):
+    with TestClient(app) as client:
+        assert "<input" in client.get(f"/tracks/{lemon.id}/edit/title").text
+        r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": "Lemon (Remastered)"})  # Enter = hint
         assert r.status_code == 200 and "Lemon (Remastered)" in r.text and 'lightbulb"></use></svg></span>' in r.text
-        r = client.post(f"/tracks/{t.id}/field/title", data={"value": "Lemon (Remastered)", "mark": "lock"})
+        r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": "Lemon (Remastered)", "mark": "lock"})
         assert 'lock"></use></svg></span>' in r.text and 'lightbulb"></use></svg></span>' not in r.text
-        r = client.post(f"/tracks/{t.id}/field/title", data={"value": ""})
+        r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": ""})
         assert "can&#39;t be empty" in r.text or "can't be empty" in r.text
-        r = client.post("/playlists", data={"name": "Anime"}, follow_redirects=False)
-        assert r.status_code == 303
-        # Pipeline buttons + selection-bar buttons
-        assert client.post(f"/tracks/{t.id}/act/approve").status_code == 200
-        assert client.post(f"/tracks/{t.id}/act/unapprove").status_code == 200
-        r = client.get("/?status=review&q=Lemon")
-        assert r.status_code == 200 and '<datalist id="labels-artist"><option value="Kenshi Yonezu">' in r.text
-        assert "Cover missing" in r.text and 'href="/?status=review"' not in client.get("/settings").text
-        # Each line has its own box + Apply button; only the clicked line is applied.
-        client.post("/tracks/bulk", data={"ids": [t.id], "action": "set:variant", "value_variant": "Nightcore",
-                                          "value_artist": "ignored", "back": "status=review"})
-        client.post("/tracks/bulk", data={"ids": [t.id], "action": "set:artist", "value_artist": "Yonezu"})
-        client.post("/tracks/bulk", data={"ids": [t.id], "action": "add-playlist", "playlist_id": 1})
-        client.post("/tracks/bulk", data={"ids": [t.id], "action": "approve"})
+        assert client.post(f"/tracks/{lemon.id}/act/approve").status_code == 200
+        assert client.post(f"/tracks/{lemon.id}/act/unapprove").status_code == 200
+
+
+def test_bulk_lines_apply_only_their_own_box(lemon, session):
+    with TestClient(app) as client:
+        assert client.post("/playlists", data={"name": "Anime"}, follow_redirects=False).status_code == 303
+        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "set:variant", "value_variant": "Nightcore",
+                                          "value_artist": "ignored", "back": "status=fix"})
+        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "set:artist", "value_artist": "Yonezu"})
+        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "add-playlist", "playlist_id": 1})
+        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "approve"})
         client.post("/tracks/bulk", data={"action": "download"})  # nothing selected: no-op
+        assert "Anime" in client.get("/").text
     session.expire_all()
     t = session.exec(select(Track)).one()
-    assert (t.title, t.artist, t.variant, t.needs_review) == ("Lemon (Remastered)", "Yonezu", "nightcore", False)
-    assert "Anime" in client.get("/").text
+    assert (t.artist, t.variant, t.user_approved) == ("Yonezu", "nightcore", True)
 
 
 def test_migration_adds_new_columns_to_old_database(tmp_path, monkeypatch):
@@ -46,20 +57,30 @@ def test_migration_adds_new_columns_to_old_database(tmp_path, monkeypatch):
 
     from music_organizer.db import session as db_session
     monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path))
-    con = sqlite3.connect(tmp_path / "library.db")  # an "old" database without name_source
-    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL)")
-    con.execute("INSERT INTO track (id, title) VALUES (1, 'Old song')")
+    # An "old" database without name_source, and with columns that are gone (NOT NULL, so an insert would fail)
+    con = sqlite3.connect(tmp_path / "library.db")
+    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL, needs_review BOOLEAN NOT NULL, "
+                "locked BOOLEAN NOT NULL)")
+    con.execute("INSERT INTO track (id, title, needs_review, locked) VALUES (1, 'Old song', 1, 0), (2, 'Frozen', 0, 1)")
+    con.execute("CREATE TABLE source (id INTEGER PRIMARY KEY, unavailable_reason VARCHAR NOT NULL)")
+    con.execute("INSERT INTO source VALUES (1, 'couldn''t compare the sound: timed out'), (2, 'Video unavailable')")
     con.commit()
     con.close()
     db_session.reset_engine()
     with db_session.get_engine().connect() as conn:
-        row = conn.exec_driver_sql("SELECT title, name_source, needs_review FROM track").one()
+        rows = conn.exec_driver_sql("SELECT title, name_source, locked_fields FROM track ORDER BY id").all()
+        notes = conn.exec_driver_sql("SELECT unavailable_reason, sound_note FROM source ORDER BY id").all()
+    with Session(db_session.get_engine()) as s:
+        s.add(Track(title="New song"))
+        s.commit()
     db_session.reset_engine()
-    assert tuple(row) == ("Old song", "", 1)  # unconfirmed old songs go back to Review
+    assert tuple(rows[0][:2]) == ("Old song", "")
+    assert json.loads(rows[1][2]) == list(EDITABLE_FIELDS)  # the whole-track lock: every field locked
+    assert [tuple(n) for n in notes] == [("", "couldn't compare the sound: timed out"), ("Video unavailable", "")]
 
 
 def test_step_menus_order_and_options(env, session):
-    t = Track(title="Song", needs_review=True, db_status="not_found", cover_source="none")
+    t = Track(title="Song", db_status="not_found", cover_source="none")
     session.add(t)
     session.commit()
     from music_organizer.app import app as the_app
@@ -68,13 +89,11 @@ def test_step_menus_order_and_options(env, session):
         row = html[html.index(f'id="track-{t.id}"'):]
         order = [row.index(x) for x in ("No video <svg class=\"i caret\"", "Not in DB <svg class=\"i caret\"", "Data? <svg class=\"i caret\"", "No cover <svg class=\"i caret\"", "Download</button>")]
         assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
-        assert "Song approved" not in row and "Review <svg class=\"i caret\"" not in row
         assert "</svg> Mark wrong DB Entry" not in row and "</svg> Remove DB Entry" not in row  # it has no entry
         for option in ("</svg> Search Databases", "</svg> Add own DB Entry", "</svg> Approve without DB Entry", "</svg> Approve Data",
                        "</svg> Fill in Data automatically", "</svg> Automatic Cover",
                        "</svg> Use YouTube thumbnail", "</svg> Upload my own Cover", "</svg> No cover"):
             assert option in row
-        assert "Find official cover" not in html and "Re-detect cover" not in client.get(f"/tracks/{t.id}").text
         assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
         assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/approve")
@@ -87,7 +106,7 @@ def test_rows_refresh_themselves_while_work_is_pending(env, session):
     import threading
 
     from music_organizer import app as app_module
-    t = Track(title="Song", needs_review=True)
+    t = Track(title="Song")
     session.add(t)
     session.commit()
     gate = threading.Event()
@@ -432,10 +451,13 @@ def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_son
         client.post(f"/tracks/{t.id}/act/db-remove")
     t = session.get(Track, t.id)
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
+    t.locked_fields = ["title"]
+    set_field(session, t, "year", "2019", origin="manual", lock=False)
     session.commit()
     job_fill_data(_Ctx(), [t.id])
     t, state = _state(session, t.id)
-    assert (t.title, t.artist, t.hinted_fields, state[0]) == ("Red Lotus", "lisa", [], "")
+    assert (t.title, t.artist, t.hinted_fields, state[0]) == ("Red Lotus", "lisa", ["year"], "")
+    assert t.year == "2019"  # only an entry has a year: the one you gave stays
     # "Not in DB" + a hint is "Check DB"; with the hint overwritten it is "Not in DB" again
     t.db_status = "not_found"
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
@@ -443,19 +465,19 @@ def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_son
     assert t.db_dirty
     job_fill_data(_Ctx(), [t.id])
     t, state = _state(session, t.id)
-    assert (t.artist, t.hinted_fields, t.db_dirty) == ("lisa", [], False)
+    assert (t.artist, t.hinted_fields, t.db_dirty) == ("lisa", ["year"], False)
 
 
 def test_reset_song_is_like_a_fresh_import(matched_song, session):
     from music_organizer.app import job_reset
-    matched_song.cover_source, matched_song.locked, matched_song.user_approved = "manual", True, True
+    matched_song.cover_source, matched_song.locked_fields, matched_song.user_approved = "manual", ["year"], True
     session.add(matched_song)
     session.commit()
     job_reset(_Ctx(), [matched_song.id])
     t, state = _state(session, matched_song.id)
     assert state == ("", "", False, "", False, "youtube")
     assert (t.title, t.artist, t.series) == ("gurenge", "lisa", "")
-    assert (t.db_rejected, t.hinted_fields, t.locked_fields, t.locked, t.year) == ([], [], [], False, "")
+    assert (t.db_rejected, t.hinted_fields, t.locked_fields, t.year) == ([], [], [], "")
     with TestClient(app) as client:
         html = client.get("/").text
         for label in ("</svg> Reset Song", "</svg> Add own DB Entry", "</svg> Remove DB Entry", "</svg> Forget wrong DB Entries",
@@ -865,3 +887,12 @@ def test_song_jobs_skip_a_song_deleted_while_they_waited(env, session):
     job_id = jobs.submit_tracks("download", "Download", app_module.job_download, [12345])
     jobs.wait_idle()
     assert session.get(Job, job_id).status == "done"
+
+
+def test_bulk_edit_says_why_it_did_nothing(matched_song, session):
+    with TestClient(app) as client:
+        r = client.post("/tracks/bulk", data={"ids": [matched_song.id], "action": "set:variant",
+                                              "value_variant": "no such variant", "back": "q=gur"})
+        assert r.status_code == 200 and "Unknown variant" in r.text and "?q=gur&amp;error=" not in r.text
+    session.expire_all()
+    assert session.get(Track, matched_song.id).variant == "original"

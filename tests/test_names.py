@@ -30,7 +30,7 @@ def test_detect_uses_aliases_cleans_artists_and_playlist_category(env, session):
 
 @pytest.fixture
 def jp_track(session):
-    t = Track(title="Zenryoku Summer!", artist="angela", needs_review=True)
+    t = Track(title="Zenryoku Summer!", artist="angela")
     session.add(t)
     session.flush()
     s = Source(track_id=t.id, external_id="x", url="u", title="angela - 全力☆Summer!", duration=234)
@@ -63,7 +63,7 @@ def test_japanese_store_match_keeps_romaji_and_learns_names(env, session, jp_tra
 
 
 def test_match_rebuilds_artist_list_keeping_featured(env, session, monkeypatch):
-    t = Track(title="Flashback", artist="Camellia, Reol", needs_review=True)
+    t = Track(title="Flashback", artist="Camellia, Reol")
     session.add(t)
     session.commit()
     monkeypatch.setattr(musicdb, "PROVIDERS", [lambda ti, a: [DbCandidate("Deezer", "d:1", "u", "FLASHBACK", "Camellia")]])
@@ -107,10 +107,25 @@ def test_startup_cleans_up_old_artist_fields(env, session):
     assert (t.artist, t.title) == ("A, B, Hentai Dude", "Senpai")
 
 
+def test_artist_cleanup_changes_a_locked_artist_and_keeps_the_lock(env, session):
+    from music_organizer import app as app_module
+    t = Track(title="Song", artist="A ft. B", locked_fields=["artist"])
+    session.add(t)
+    session.commit()
+
+    class FakeCtx:
+        def progress(self, *a):
+            pass
+    app_module.job_artist_cleanup(FakeCtx(), [t.id])
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert (t.artist, t.locked_fields, t.db_dirty) == ("A, B", ["artist"], False)
+
+
 def test_same_artist_two_spellings_is_listed_once_in_library_spelling(env, session, monkeypatch):
     aliases.add(session, "artist", "Reol", ["REOL"])
-    t = Track(title="New Type Tokyo", artist="Reol", needs_review=True)
-    t2 = Track(title="LIFE", artist="Rude-alpha", needs_review=True)
+    t = Track(title="New Type Tokyo", artist="Reol")
+    t2 = Track(title="LIFE", artist="Rude-alpha")
     session.add_all([t, t2])
     session.commit()
     results = {"New Type Tokyo": [DbCandidate("iTunes", "i:1", "u", "New Type Tokyo", "REOL")],
@@ -139,8 +154,8 @@ def test_artist_junk_removed():
 
 def test_guess_is_corrected_by_database_but_lock_is_not(env, session, monkeypatch):
     from music_organizer.services.edits import set_field
-    t = Track(title="Gurenge", artist="", needs_review=True)
-    t2 = Track(title="Homura", artist="", needs_review=True)
+    t = Track(title="Gurenge", artist="")
+    t2 = Track(title="Homura", artist="")
     session.add_all([t, t2])
     session.commit()
     set_field(session, t, "artist", "Lisa", lock=False)   # typed as a guess

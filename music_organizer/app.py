@@ -11,7 +11,7 @@ import sys
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
-from dataclasses import asdict, fields
+from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated
@@ -45,20 +45,20 @@ from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
 from music_organizer.services import duplicates, history, jobs, library_dir, search, tools, untracked, videos
-from music_organizer.services.edits import EditError, set_field, set_lock
+from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
     names_source, playlist_tracks, playlists_of, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
-    approve, check_track, forget_wrong_entries, forget_wrong_entry, has_entry, judge_unjudged, mark_not_found, might_be_found_now,
+    approve, check_track, forget_wrong_entries, has_entry, judge_unjudged, mark_not_found, might_be_found_now,
     redetect_cover,
     remove_cover, remove_entry, unapprove, use_thumbnail,
 )
 from music_organizer.services import aliases as alias_service
 from music_organizer.services.naming import (
-    NAME_FIELDS, apply_playlist_category, redetect_track, reset_field, restore,
+    NAME_FIELDS, apply_playlist_category, reset_field, restore,
     start_from_video, tidy_series_aliases,
 )
 from music_organizer.sources import youtube_account
@@ -225,12 +225,34 @@ def _question(texts: tuple) -> dict:
 SIGN_IN_FIRST = "sign in to YouTube first: Settings, This computer"
 
 
+@dataclass(frozen=True)
+class YouTubeAccess:
+    """Can LibSync change your YouTube playlists? Every option to act on YouTube is shown; without a working sign-in
+    it is greyed out with `why` (or, for one playlist, for_playlist)."""
+    why: str = ""
+    foreign: frozenset[str] = frozenset()  # imported playlists of another channel than the one signed in
+
+    def for_playlist(self, pl: Playlist) -> str:
+        if self.why or pl.name not in self.foreign:
+            return self.why
+        return "it isn't a playlist of the channel you signed in with"
+
+
+def youtube_access(c: Config) -> YouTubeAccess:
+    who = youtube_account.account(c)
+    if who is None:
+        return YouTubeAccess(SIGN_IN_FIRST)
+    if who.get("problem"):
+        return YouTubeAccess("the YouTube sign-in doesn't work: see Settings, This computer")
+    return YouTubeAccess("", frozenset(who.get("foreign") or ()))
+
+
 def confirm_option(name: str, label: str, ticked: bool = False, why_not: str = "") -> dict:
     """A tick box of the confirmation window, sent as name=true/false. why_not: it can't be changed, and why."""
     return {"name": name, "label": label, "ticked": ticked, "why_not": why_not}
 
 
-def playlist_question(pl: Playlist, what: str, add: bool, signed_in: bool, r: dict | None = None,
+def playlist_question(pl: Playlist, what: str, add: bool, yt: YouTubeAccess, r: dict | None = None,
                       many: bool = False) -> tuple | None:
     """What the confirmation window asks before songs go into a playlist or out of it: (title, text, note, button,
     tick boxes), for confirm_attrs. Only in LibSync, or on YouTube too? what: "“Title”" or "The selected songs" (many);
@@ -239,7 +261,7 @@ def playlist_question(pl: Playlist, what: str, add: bool, signed_in: bool, r: di
     if add:
         if not pl.origin_url or (r and pl.id in r["video_in"]):
             return None
-        why = "" if signed_in else SIGN_IN_FIRST
+        why = yt.for_playlist(pl)
         if r and (r["src"] is None or r["src"].platform != "youtube"):
             why = "the song has no YouTube video"
         elif r and r["dead"]:
@@ -251,32 +273,32 @@ def playlist_question(pl: Playlist, what: str, add: bool, signed_in: bool, r: di
         return ("Remove from playlist?", f"{what} {are} taken out of “{pl.name}”.", note, "Remove", [])
     note += " What stays in the YouTube playlist is listed on the Import page. There is no undo on YouTube."
     return ("Remove from playlist?", f"{what} {are} taken out of “{pl.name}”.", note, "Remove",
-            [confirm_option("youtube", f"Also remove {it} from the YouTube playlist", why_not="" if signed_in else SIGN_IN_FIRST)])
+            [confirm_option("youtube", f"Also remove {it} from the YouTube playlist", why_not=yt.for_playlist(pl))])
 
 
-def ask_playlist(pl: Playlist, add: bool, signed_in: bool, r: dict | None = None) -> Markup:
+def ask_playlist(pl: Playlist, add: bool, yt: YouTubeAccess, r: dict | None = None) -> Markup:
     """playlist_question on a button that adds or removes. r: the song (track_view), None: the selected songs."""
-    question, one = _playlist_questions(pl, add, signed_in, r)
+    question, one = _playlist_questions(pl, add, yt, r)
     return confirm_attrs(*question, one=one) + (Markup(" data-confirm-adds") if add else "") if question else Markup("")
 
 
-def ask_playlist_box(pl: Playlist, signed_in: bool, r: dict | None = None) -> Markup:
+def ask_playlist_box(pl: Playlist, yt: YouTubeAccess, r: dict | None = None) -> Markup:
     """playlist_question on a tick box: unticking it removes, ticking it adds (data-confirm-tick)."""
-    attrs, (add, one) = ask_playlist(pl, False, signed_in, r), _playlist_questions(pl, True, signed_in, r)
+    attrs, (add, one) = ask_playlist(pl, False, yt, r), _playlist_questions(pl, True, yt, r)
     if add:
         attrs += Markup(' data-confirm-tick="{}"').format(json.dumps(_question(add) | ({"one": _question(one)} if one else {})))
     return attrs
 
 
-def _playlist_questions(pl: Playlist, add: bool, signed_in: bool, r: dict | None) -> tuple[tuple | None, tuple | None]:
+def _playlist_questions(pl: Playlist, add: bool, yt: YouTubeAccess, r: dict | None) -> tuple[tuple | None, tuple | None]:
     """(the question, the one for a single selected song)."""
     if r is not None:
-        return playlist_question(pl, f"“{r['t'].title}”", add, signed_in, r), None
-    return (playlist_question(pl, "The selected songs", add, signed_in, many=True),
-            playlist_question(pl, "The selected song", add, signed_in))
+        return playlist_question(pl, f"“{r['t'].title}”", add, yt, r), None
+    return (playlist_question(pl, "The selected songs", add, yt, many=True),
+            playlist_question(pl, "The selected song", add, yt))
 
 
-def ask_delete_song(signed_in: bool, r: dict | None = None) -> Markup:
+def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
     """Delete Song asks what to keep: the file, the video in the YouTube playlist (only what the song has).
     r: the song (track_view), None: the selected songs."""
     def question(many: bool) -> tuple:
@@ -286,7 +308,7 @@ def ask_delete_song(signed_in: bool, r: dict | None = None) -> Markup:
         if r is None or r["on_youtube"]:
             lists = "s" if many or (r and len(r["on_youtube"]) > 1) else ""
             options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}", True,
-                                          "" if signed_in else SIGN_IN_FIRST))
+                                          yt.why))
         note = (f"What you keep is listed under Untracked songs on the Import page. {'Deleted files go' if many else 'A deleted file goes'} "
                 "to the Recycle Bin; there is no undo on YouTube.") if options else ""
         text = (f"They leave the library and their playlists. {its} names, hints, history and covers are lost." if many else
@@ -295,13 +317,13 @@ def ask_delete_song(signed_in: bool, r: dict | None = None) -> Markup:
     return confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
 
 
-def ask_merge(r: dict, o: dict, signed_in: bool) -> Markup:
+def ask_merge(r: dict, o: dict, yt: YouTubeAccess) -> Markup:
     """Merge into this song: r this song, o the other one (track_view)."""
     options = []
     if r["has_file"] and o["has_file"]:
         options.append(confirm_option("use_other_file", "Use the other song's file instead of this one's"))
     if r["on_youtube"] & o["on_youtube"]:
-        options.append(confirm_option("unlist", "Also remove the other video from the YouTube playlist that has both", why_not="" if signed_in else SIGN_IN_FIRST))
+        options.append(confirm_option("unlist", "Also remove the other video from the YouTube playlist that has both", why_not=yt.why))
     note = "The names, hints, history and cover of the other song are lost. There is no undo."
     if r["has_file"] and o["has_file"]:
         note += " The file that isn't used goes to the Recycle Bin."
@@ -363,7 +385,7 @@ templates.env.filters["ago"] = ago
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
     c = cfg()
     return templates.TemplateResponse(request, name, {"cfg": c, "db_conflict": db_conflict(),
-                                                      "signed_in": youtube_account.account(c) is not None, **ctx})
+                                                      "yt": youtube_access(c), **ctx})
 
 
 def db_conflict() -> dict | None:
@@ -637,7 +659,7 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     had_entry = has_entry(track)
     entry_before = {f: getattr(track, f) for f in ("db_status", "db_source", "db_id", "db_url", "db_note",
                                                    "db_cover_url", "data_status", "data_note", "data_approved",
-                                                   "needs_review", "db_dirty", "db_checked_at")}
+                                                   "db_dirty", "db_checked_at")}
     before = start_from_video(s, track, c)
     status = check_track(s, track, c, accept=chosen, own=entry)
     if yours and chosen and status == "matched" and track.db_id == chosen:
@@ -687,12 +709,20 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    if unread:
-        return "Couldn't read the database entry: " + " | ".join(unread[:5])
-    return (f"Checked {len(track_ids)}: {counts.get('matched', 0)} found in a database, "
-            f"{counts.get('doubt', 0)} found but unsure (see note), "
+    unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
+    if unread and not counts:
+        return unread_note
+    return (f"Checked {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
+            f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found, {counts.get('unavailable', 0)} databases unreachable"
-            + (f", {counts['approved']} skipped (approved without DB entry)." if counts.get("approved") else "."))
+            + (f", {counts['approved']} skipped (approved without DB entry)" if counts.get("approved") else "")
+            + (f". {unread_note}" if unread else "."))
+
+
+def _fetch_own_entry(track: Track) -> musicdb.DbCandidate | None:
+    """The song's entry read again by its id, from the iTunes store it was found in ("iTunes JP")."""
+    return musicdb.fetch_entry(track.db_id, track.db_source.rpartition(" ")[2]
+                               if track.db_source.startswith("iTunes ") else "US")
 
 
 def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unread: list[str]) -> str:
@@ -714,8 +744,7 @@ def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unre
         track.db_rejected = [x for x in (track.db_rejected or []) if x != entry.id]
     elif chosen:
         try:  # exactly that entry, read by its id (a new search might not find it again)
-            entry = musicdb.fetch_entry(chosen, track.db_source.rpartition(" ")[2]
-                                        if track.db_source.startswith("iTunes ") else "US")
+            entry = _fetch_own_entry(track)
         except Exception:  # noqa: BLE001 - unreachable: the search below may still find it
             entry = None
     return run_check(s, track, c, chosen, entry)
@@ -745,21 +774,22 @@ def job_covers(ctx: jobs.JobContext, track_ids: list[int], what: str) -> str:
 def fill_data(s: Session, track: Track, c: Config) -> str:
     """"Fill in Data automatically": the names as the app itself would write them. With a database entry: the
     entry's names (the entry is read again by its id; nothing is searched). Without one: what an import of the
-    video gives. Your hints are overwritten, locked fields stay. Returns '' or why nothing was done."""
+    video gives. Your hints are overwritten, locked fields stay; a year you gave stays without an entry (only an
+    entry has one). Returns '' or why nothing was done."""
     entry = None
     if track.db_id:
         try:
-            entry = musicdb.fetch_entry(track.db_id, track.db_source.rpartition(" ")[2]
-                                        if track.db_source.startswith("iTunes ") else "US")
+            entry = _fetch_own_entry(track)
         except Exception as e:  # noqa: BLE001
             return f"{track.title}: the database entry couldn't be read ({str(e)[:80]})"
         if entry is None:
             return f"{track.title}: {track.db_source or 'the database'} no longer has the entry"
     names_before = {f: getattr(track, f) for f in NAME_FIELDS}
     edited = track.db_edited
-    if track.is_hinted("year"):
+    year_hint = track.is_hinted("year")
+    if year_hint and entry is not None:
         track.year = ""  # the entry's year, if it has one
-    track.hinted_fields = []
+    track.hinted_fields = ["year"] if year_hint and entry is None else []
     track.db_edited = False
     if entry is not None:
         note, matched = track.db_note, track.db_status == "matched"
@@ -821,27 +851,6 @@ def changed_track_ids(session: Session) -> list[int]:
     return list(session.exec(select(Track.id).where(Track.db_edited == True)))  # noqa: E712
 
 
-def job_redetect(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    c, batch = cfg(), history.new_batch()
-    changed = 0
-    for i, tid in enumerate(track_ids, start=1):
-        with _session() as s, jobs.track_scope("redetect", tid, ctx):
-            track = s.get(Track, tid)
-            if track is None:
-                continue
-            ctx.progress(i - 1, len(track_ids), track.title)
-            with history.action(s, track, "redetect", batch=batch):
-                renamed = redetect_track(s, track, c)
-            if renamed:
-                changed += 1
-                sync_track_file(s, track, c)
-            s.commit()
-    ctx.progress(len(track_ids), len(track_ids), "")
-    request_export()
-    return (f"{changed} of {len(track_ids)} songs got new names (now in Review). "
-            "Locked fields were left alone.")
-
-
 def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Check Video": ask YouTube about each song's uploads (one call each). A video that is gone and was never seen
     alive gets its details from the Wayback Machine, and the song its names from them."""
@@ -877,9 +886,6 @@ def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                             else:
                                 start_from_video(s, track, c)
                         sync_track_file(s, track, c)
-            if videos.dead_now(s, track):
-                track.needs_review = True
-                s.add(track)
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
@@ -973,7 +979,7 @@ def job_compare_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                 with _session() as s:
                     src = s.get(Source, source_id)
                     if src is not None:  # (discarded when you chose another one)
-                        src.sound_match, src.unavailable_reason = sound, note
+                        src.sound_match, src.sound_note = sound, note
                         s.add(src)
                         s.commit()
                         compared += sound is not None
@@ -1121,14 +1127,15 @@ def library_rows(session: Session, c: Config, q: str, playlist: int | None, stat
 
 @app.get("/", response_class=HTMLResponse)
 def library(request: Request, session: SessionDep, q: str = "", playlist: int | None = None, status: str = "",
-            sort: str = "", dir: str = "asc"):
+            sort: str = "", dir: str = "asc", error: str = ""):
     c = cfg()
     if status in ("check", "review"):  # old links
         status = "fix"
     rows, tabs = library_rows(session, c, q, playlist, status, sort, dir)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
-                  tabs=tabs, back=request.url.query, labels=labels_found(session, c), sort=sort, dir=dir,
+                  tabs=tabs, back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
+                  labels=labels_found(session, c), sort=sort, dir=dir, error=error,
                   changed_count=len(changed_track_ids(session)),
                   tools=tools.status(c), tool_job=tool_job_running())
 
@@ -1262,7 +1269,6 @@ def reset_song(session: Session, track: Track) -> None:
     """"Reset Song": as if it had just been imported and never checked. The imported video, no uploads found or
     added since, no database entry, no "wrong" marks, no hints, locks or approvals; names from the video, cover =
     the video's thumbnail (also instead of your own). The History stays, and Undo brings it all back."""
-    track.locked = False
     track.locked_fields, track.hinted_fields, track.db_rejected = [], [], []
     videos.reset_uploads(session, track)  # the imported video again; uploads found or added since are forgotten
     session.flush()
@@ -1277,7 +1283,7 @@ def job_reset(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Reset Song". In the background: the video's names may need the anime databases."""
     c, batch = cfg(), history.new_batch()
     for i, tid in enumerate(track_ids, start=1):
-        with _session() as s, jobs.track_scope("redetect", tid, ctx):
+        with _session() as s, jobs.track_scope("reset", tid, ctx):
             track = s.get(Track, tid)
             if track is None:
                 continue
@@ -1460,7 +1466,6 @@ def row_action(request: Request, track_id: int, action: str, session: SessionDep
     track = session.get(Track, track_id) or _404()
     if action not in ROW_ACTIONS:
         _404()
-    extra: dict = {}
     headers: dict = {}
     with history.action(session, track, ROW_KEYS.get(action, action)):
         if action == "approve":
@@ -1516,7 +1521,7 @@ def row_action(request: Request, track_id: int, action: str, session: SessionDep
     session.commit()
     if action in ("approve", "db-notfound", "db-remove", "cover-auto", "cover-thumbnail", "cover-none"):
         after_track_change(session, track)  # rename / re-embed the cover in the file
-    response = render_row(request, session, track, **extra)
+    response = render_row(request, session, track)
     response.headers.update(headers)
     return response
 
@@ -1570,7 +1575,7 @@ def detail_forget_entry(track_id: int, session: SessionDep, entry: Annotated[str
     """Song page: one wrong DB entry may be found again."""
     track = session.get(Track, track_id) or _404()
     with history.action(session, track, "db_forget"):
-        forget_wrong_entry(session, track, entry)
+        forget_wrong_entries(session, track, entry)
     after_track_change(session, track)
     return _back(track_id)
 
@@ -1663,7 +1668,7 @@ def apply_mark(session: Session, track: Track, field: str, value: str, mark: str
 def job_reset_fields(ctx: jobs.JobContext, track_ids: list[int], field_names: list[str]) -> str:
     c, batch = cfg(), history.new_batch()
     for i, tid in enumerate(track_ids, start=1):
-        with _session() as s, jobs.track_scope("redetect", tid, ctx):
+        with _session() as s, jobs.track_scope("reset", tid, ctx):
             track = s.get(Track, tid)
             if track is None:
                 continue
@@ -1730,9 +1735,6 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         jobs.submit_tracks("videos", f"Find other uploads of {len(tracks)} songs", job_find_uploads,
                            [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
-    if action == "redetect":
-        jobs.submit_tracks("redetect", f"Re-detect names of {len(tracks)} songs", job_redetect, [t.id for t in tracks])
-        return RedirectResponse(back_url, status_code=303)
     if action == "accept":  # bulk "Use found DB Entry" (songs with a doubtful one)
         ids_ = [t.id for t in tracks if t.db_status == "doubt" and t.db_id]
         if ids_:
@@ -1751,7 +1753,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             jobs.submit_tracks("entry", label, job_bulk_entries, ids_, how)
         return RedirectResponse(back_url, status_code=303)
     if action == "reset-song":
-        jobs.submit_tracks("redetect", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
+        jobs.submit_tracks("reset", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
         return RedirectResponse(back_url, status_code=303)
     if action == "delete-song":
         if len(tracks) > 1:  # files tagged or recycled one by one: in the jobs panel
@@ -1789,7 +1791,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
                     session.add(t)
         session.commit()
         return RedirectResponse(back_url, status_code=303)
-    if action in ("approve", "checked"):
+    if action == "approve":
         entry = [t for t in tracks if has_entry(t)]  # their entry is removed first: names from the video (online)
         for t in tracks:
             if t not in entry:
@@ -1811,7 +1813,7 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             with history.action(session, t, "playlist_remove", batch=batch):
                 remove_from_playlist(session, int(arg), t.id)
     elif kind == "reset" and arg in EDITABLE_FIELDS:  # 🗑 on one bulk line
-        jobs.submit_tracks("redetect", f"Reset {arg} of {len(tracks)} songs", job_reset_fields,
+        jobs.submit_tracks("reset", f"Reset {arg} of {len(tracks)} songs", job_reset_fields,
                            [t.id for t in tracks], [arg])
         return RedirectResponse(back_url, status_code=303)
     elif kind in ("set", "setlock"):
@@ -1821,9 +1823,10 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             for t in tracks:
                 with history.action(session, t, "edit", batch=batch):
                     set_field(session, t, arg, values[arg], origin="manual", lock=kind == "setlock")
-        except EditError:
+        except EditError as e:
             session.rollback()
-            return RedirectResponse(back_url, status_code=303)
+            return RedirectResponse(back_url + ("&" if "?" in back_url else "?") + "error=" + quote(str(e)),
+                                    status_code=303)
     session.commit()
     sync_files_later(tracks)  # renamed / tagged in the background
     return RedirectResponse(back_url, status_code=303)
@@ -1896,16 +1899,6 @@ def entry_preview(track_id: int, session: SessionDep, entry: str):
     return HTMLResponse(html.escape(text))
 
 
-@app.post("/tracks/{track_id}/lock")
-def toggle_lock(track_id: int, session: SessionDep, field: Annotated[str, Form()] = "",
-                locked: Annotated[bool, Form()] = False):
-    track = session.get(Track, track_id) or _404()
-    with history.action(session, track, "lock"):
-        set_lock(session, track, field or None, locked)
-    session.commit()
-    return _back(track_id)
-
-
 @app.post("/tracks/{track_id}/reviewed")
 def mark_reviewed(track_id: int, session: SessionDep, value: Annotated[bool, Form()] = True):
     track = session.get(Track, track_id) or _404()
@@ -1930,14 +1923,14 @@ UNDO_SEARCH_NOTE = ("The next search may find the same entry again. To keep it f
                     f"{ACTIONS['db_wrong'][1]}, or lock the names you want to keep.")
 
 
-def ask_undo(e: dict, signed_in: bool) -> Markup:
+def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     """The Undo of a History entry with YouTube steps asks first: also on YouTube? (unticked, like the other YouTube
     tick boxes: it costs quota, and a video may be gone)."""
     if not e["youtube"]:
         return Markup("")
     n = len(e["youtube"])
     option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
-                            why_not="" if signed_in else "Sign in to YouTube first (Settings, This computer).")
+                            why_not=yt.why)
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
                          "LibSync goes back to how the song was before.",
                          "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. YouTube "
@@ -2162,8 +2155,7 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
     if found and not searching and videos.comparable(session, track, c) and any(map(videos.uncompared, found)):
         _compare_uploads([track.id])  # uploads it already had, a link of yours
     swap_in = [p.name for p, _old in untracked.replaceable(session, track)]
-    no_swap = (NOT_IN_PLAYLIST if not swap_in else "" if youtube_account.account(c) else
-               "Sign in to YouTube first (Settings, This computer, YouTube playlists): only you can change your playlists.")
+    no_swap = NOT_IN_PLAYLIST if not swap_in else youtube_access(c).why
     return render(request, "_picker.html", t=track, has_file=file_exists(c, audio_file_for(session, track.id)), swap_in=swap_in, no_swap=no_swap,
                   best=best, more=len(found) - at - 1, after=found[at + 1] if at + 1 < len(found) else None,
                   before=found[at - 1] if at else None, skipped=None if at else videos.last_skipped(session, track),
@@ -2373,7 +2365,7 @@ async def upload_cover(track_id: int, session: SessionDep, image: UploadFile, ba
         return _back(track_id, "That file isn't an image I can read")
     with history.action(session, track, "cover_upload"):
         track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
-        track.cover_source = "manual"
+        track.cover_source, track.updated_at = "manual", utcnow()
         session.add(track)
     after_track_change(session, track)
     if back:  # uploaded from the library row menu
@@ -2556,7 +2548,7 @@ def untracked_view(session: Session) -> dict:
     items = untracked.listed(session, cfg())
     return {"videos": [i for i in items if i.row.kind == "video"], "files": [i for i in items if i.row.kind == "file"],
             "importing": importing, "checking": checking, "deleting": deleting,
-            "signed_in": youtube_account.account(cfg()) is not None, "files_checked": last, "playlists": playlists,
+            "yt": youtube_access(cfg()), "files_checked": last, "playlists": playlists,
             "from_youtube": bool(read), "videos_checked": min(read) if read and all(read) else None}
 
 
@@ -2897,9 +2889,7 @@ def app_restart(request: Request):
     if not server.under_launcher():
         raise HTTPException(400, "LibSync was not started by its launcher (python -m music_organizer): "
                                  "it can quit, not restart.")
-    return templates.TemplateResponse(request, "app_closed.html",
-                                      {"restart": True, "old_pid": os.getpid(), "back": _back_path(request)},
-                                      background=BackgroundTask(server.request_exit, EXIT_RESTART))
+    return _restart_into(request, _back_path(request))
 
 
 # ---------------- alternative names ----------------
@@ -2996,10 +2986,7 @@ def names_add(request: Request, session: SessionDep, kind: Annotated[str, Form()
             _names_changed(session, alias_service.merge(session, kind, other, canonical))
             return _back_to_names(request, kind)
         if other:
-            for a in session.exec(select(Alias).where(Alias.kind == kind,
-                                                      Alias.name_key == alias_service.key(name))):
-                session.delete(a)
-            session.flush()
+            alias_service.leave_group(session, kind, name)
         alias_service.add(session, kind, canonical, [name], "manual")
         session.commit()
     return _back_to_names(request, kind)
@@ -3117,20 +3104,13 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                 artist, title = finalize(t.artist, t.title, t.variant)
                 if title != t.title and not t.is_locked("title"):
                     set_field(s, t, "title", title, origin="cleanup")
-                if artist != t.artist:  # format-only change: applied even to hand-edited artists
-                    if t.is_locked("artist"):  # still locked; not an edit by you, nothing to check again
-                        t.artist = artist
-                        rec.origins["artist"] = "cleanup"
-                        s.add(t)
-                    else:
-                        set_field(s, t, "artist", artist, origin="cleanup")
+                # format-only change: applied even to a locked artist (it stays locked; nothing to check again)
+                set_field(s, t, "artist", artist, origin="cleanup", force=True)
             sync_track_file(s, t, c)
             s.commit()
     request_export()
     return f"Cleaned up {len(track_ids)} artist fields (comma lists, featured artists and remixers added)."
 
-
-# ---------------- settings ----------------
 
 # ---------------- your YouTube account (Settings → This computer) ----------------
 
@@ -3151,9 +3131,8 @@ def youtube_connect():
 def youtube_callback(code: str = "", state: str = "", error: str = ""):
     """Google sends your browser back here."""
     try:
-        who = youtube_account.finish(cfg(), code, state, error)
         with _session() as s:
-            who = youtube_account.refresh_account(cfg(), _imported_playlists(s))
+            who = youtube_account.finish(cfg(), code, state, error, _imported_playlists(s))
     except youtube_account.AccountError as e:
         return _browser_note("The sign-in didn't work", str(e))
     if who["problem"]:
@@ -3280,6 +3259,5 @@ def _404():
 
 
 def _back(track_id: int, error: str = "", note: str = "") -> RedirectResponse:
-    from urllib.parse import quote
     url = f"/tracks/{track_id}" + (f"?error={quote(error)}" if error else f"?note={quote(note)}" if note else "")
     return RedirectResponse(url, status_code=303)

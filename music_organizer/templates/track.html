@@ -54,7 +54,7 @@
       <form method="post" action="/tracks/{{ t.id }}/delete" onsubmit="this.elements.back.value = localStorage.getItem('libraryView') || ''">
         <input type="hidden" name="back">
         <button class="danger" title="Take the song out of the library (the database). You choose whether its file and YouTube video stay."
-                {{ ask_delete_song(signed_in, r) }}>{{ L.song_delete }}</button></form>
+                {{ ask_delete_song(yt, r) }}>{{ L.song_delete }}</button></form>
     </div>
 
     {% if aka.values()|select|list %}
@@ -135,7 +135,7 @@
       <form method="post" action="/tracks/{{ t.id }}/playlists">
         <input type="hidden" name="playlist_id" value="{{ p.id }}">
         <input type="hidden" name="member" value="{{ 'false' if p.id in member_ids else 'true' }}">
-        <button class="chip {% if p.id in member_ids %}on{% endif %}" {{ ask_playlist(p, p.id not in member_ids, signed_in, r) }}>{{ p.name }}</button>
+        <button class="chip {% if p.id in member_ids %}on{% endif %}" {{ ask_playlist(p, p.id not in member_ids, yt, r) }}>{{ p.name }}</button>
       </form>
       {% else %}<span class="muted">No playlists yet.</span>{% endfor %}
     </div>
@@ -220,7 +220,7 @@
       {% for o, d in others %}
       <tr>{{ duprow(o, d.why) }}
         <td><div class="row">
-          <form method="post" action="/tracks/{{ t.id }}/merge/{{ o.t.id }}"><button {{ ask_merge(r, o, signed_in) }} title="One song with both uploads and all playlists: this one stays">{{ L.dup_merge }}</button></form>
+          <form method="post" action="/tracks/{{ t.id }}/merge/{{ o.t.id }}"><button {{ ask_merge(r, o, yt) }} title="One song with both uploads and all playlists: this one stays">{{ L.dup_merge }}</button></form>
           <form method="post" action="/tracks/{{ t.id }}/duplicate/{{ o.t.id }}/different"><button title="They are two songs: the hint goes away on both">{{ L.dup_different }}</button></form>
         </div></td></tr>
       {% endfor %}
@@ -246,7 +246,7 @@
           <form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">
             {% set redo = e.a.undo_of and e.a.key != 'redo' %}
             <button {% if not e.can_undo %}disabled{% endif %} title="{{ e.why_not or ('Do it again' if redo else 'Back to how the song was before') }}"
-              {{ ask_undo(e, signed_in) }}>{{ L.history_redo if redo else L.history_undo }}</button>
+              {{ ask_undo(e, yt) }}>{{ L.history_redo if redo else L.history_undo }}</button>
           </form>
           {% if e.batch and e.can_undo %}<form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">
             <input type="hidden" name="every" value="true">

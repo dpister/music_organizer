@@ -53,8 +53,15 @@
   const tickedRows = list => [...list.querySelectorAll('[name=ids]:checked')].map(b => b.closest('tr'));
   const selected = () => {
     const list = document.getElementById('untracked'), rows = tickedRows(list), busy = list.hasAttribute('data-busy');
-    const can = {import: rows.some(r => r.hasAttribute('data-import')), delete: rows.length > 0};
-    list.querySelectorAll('[data-selected]').forEach(b => { b.disabled = busy || !can[b.dataset.selected]; });
+    // Videos leave your YouTube playlists only with a working sign-in: Delete is greyed out while one is ticked
+    const videosLocked = !list.hasAttribute('data-signedin') && rows.some(r => r.dataset.kind === 'video');
+    const can = {import: rows.some(r => r.hasAttribute('data-import')), delete: rows.length > 0 && !videosLocked};
+    list.querySelectorAll('[data-selected]').forEach(b => {
+      b.disabled = busy || !can[b.dataset.selected];
+      if (b.dataset.selected !== 'delete') return;
+      b.dataset.tip ??= b.title;
+      b.title = videosLocked ? `Not possible now: ${list.dataset.ytWhy}. Untick the videos to delete only the files.` : b.dataset.tip;
+    });
     const count = list.querySelector('[data-count]');
     if (count) count.textContent = rows.length ? `${rows.length} selected` : 'Tick songs to use these buttons';
   };

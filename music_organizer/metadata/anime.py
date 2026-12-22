@@ -620,15 +620,6 @@ def series_info(name: str, language: str = "romaji", anilist_id: int | None = No
 
 # ---------------- public ----------------
 
-def anime_name(query: str, language: str = "romaji") -> tuple[str, list[str]] | None:
-    """(official name, all other names) if `query` is an anime (AniList), else None. Never raises."""
-    try:
-        names = _anilist(query.strip())
-    except Exception:  # noqa: BLE001
-        return None
-    return (title_case(_preferred_name(names, language)), _all_names(names)) if names else None
-
-
 THEME_PROVIDERS = (_anisongdb, _animethemes, _ann, _jikan)
 
 

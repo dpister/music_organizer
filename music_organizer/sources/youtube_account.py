@@ -80,8 +80,9 @@ def auth_url(cfg: Config) -> str:
         "access_type": "offline", "prompt": "consent"})  # consent: else a second sign-in gives no refresh token
 
 
-def finish(cfg: Config, code: str, state: str, error: str = "") -> dict:
-    """Google sent the browser back. Returns the account; raises AccountError."""
+def finish(cfg: Config, code: str, state: str, error: str = "", playlists: list[tuple[str, str]] = ()) -> dict:
+    """Google sent the browser back. Returns the account, with which of `playlists` it may change (refresh_account);
+    raises AccountError."""
     with _lock:
         verifier, at = _waiting.pop(state, ("", 0.0))
     if not verifier or time.time() - at > SIGN_IN_MINUTES * 60:
@@ -96,7 +97,7 @@ def finish(cfg: Config, code: str, state: str, error: str = "") -> dict:
     if SCOPE not in (tokens.get("scope") or SCOPE).split():
         raise AccountError("The permission to manage your YouTube account wasn't ticked on Google's page.")
     _save({"client_id": cfg.google_client_id.strip(), "refresh_token": tokens["refresh_token"]})
-    return refresh_account(cfg, [])
+    return refresh_account(cfg, list(playlists))
 
 
 def disconnect(cfg: Config) -> None:

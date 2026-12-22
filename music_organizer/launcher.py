@@ -126,6 +126,10 @@ def server_env() -> dict[str, str]:
     return env
 
 
+# How often the tray asks the server about its job (seconds)
+WATCH_EVERY = 1.5
+
+
 class Launcher:
     def __init__(self, argv: list[str], ui: ModuleType | None = None):
         if ui is None:
@@ -330,7 +334,7 @@ class Launcher:
 
     def _watch(self) -> None:
         """While the tray icon shows: keep its tooltip current; when finishing and the job is done: quit."""
-        while not self.done.wait(1.5):
+        while not self.done.wait(WATCH_EVERY):
             if not self.tray.visible:
                 continue
             status = health()

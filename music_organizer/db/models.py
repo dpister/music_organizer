@@ -42,8 +42,6 @@ class Track(SQLModel, table=True):
     # value stays a hint). Every other field is automatic and is rebuilt from the video on each database check.
     # None = not migrated yet (db/session.py fills it once from the change history).
     hinted_fields: list[str] | None = Field(default=None, sa_column=Column(JSON))
-    locked: bool = False  # freeze the whole track
-    needs_review: bool = False
     # Where the name came from: "YouTube title", "AnimeThemes", "MyAnimeList", "AniList", "manual", ...
     name_source: str = ""
     name_source_url: str = ""  # the entry's page there (anime databases), for the link "name found in ..."
@@ -67,7 +65,7 @@ class Track(SQLModel, table=True):
     # What the entries above and the found entry are, in words ('Title · Artist · Album (2019) · 4:12'), by entry
     # id: shown on the song page. Kept at each search; read from the database once for older entries.
     db_previews: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
-    # Explicit approval by the user. needs_review = not (database match or user_approved).
+    # You said the names are right without a database entry ("Approve without DB Entry").
     user_approved: bool = False
     # How far the text data (title, artist, series, Info) can be trusted, judged at each database check:
     # "" (not judged) | confident (a match that fits the video) | conflict (see data_note) | unverified (no match)
@@ -82,7 +80,7 @@ class Track(SQLModel, table=True):
     updated_at: datetime = Field(default_factory=utcnow)
 
     def is_locked(self, field_name: str) -> bool:
-        return self.locked or field_name in (self.locked_fields or [])
+        return field_name in (self.locked_fields or [])
 
     def is_hinted(self, field_name: str) -> bool:
         return not self.is_locked(field_name) and field_name in (self.hinted_fields or [])
@@ -128,7 +126,7 @@ class Source(SQLModel, table=True):
     best_abr: float | None = None
     best_acodec: str = ""
     alive: bool = True  # LibSync can use this upload (False: gone, blocked here, members only)
-    unavailable_reason: str = ""
+    unavailable_reason: str = ""  # why it can't be used (or why it is 18+), with the Wayback Machine's notes
     # Why it can't be used, or 18+ (alive, needs cookies): "" | gone | blocked | members | age (sources/ytdlp.classify)
     video_state: str = ""
     rejected: bool = False  # user said "wrong song": never suggest again
@@ -141,6 +139,7 @@ class Source(SQLModel, table=True):
     # Reset Song keeps only the imported ones.
     origin: str = ""
     sound_match: float | None = None  # fingerprint similarity to the song's file (1.0 = the same sound)
+    sound_note: str = ""  # why its sound couldn't be compared (videos.compare_sound); tried again later
     last_checked: datetime | None = None
     created_at: datetime = Field(default_factory=utcnow)
 

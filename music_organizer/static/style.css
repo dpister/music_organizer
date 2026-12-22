@@ -327,6 +327,9 @@ table.dups button { width: 100%; white-space: nowrap; }
 #confirm-dialog .options { margin: 12px 0; }
 #confirm-dialog .options label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
 #confirm-dialog .options label.muted { cursor: default; }
+#confirm-dialog .options label.off { display: block; cursor: not-allowed; }
+#confirm-dialog .options label.off span { text-decoration: line-through; }
+#confirm-dialog .options label.off input { opacity: .35; cursor: not-allowed; margin-right: 8px; vertical-align: -2px; }
 dialog.dialog .row.end { margin-top: 18px; gap: 10px; }
 dialog.dialog .row.end button { padding: 8px 16px; font-size: 14px; }
 dialog.dialog button.danger-solid { padding: 8px 22px; font-weight: 600; }

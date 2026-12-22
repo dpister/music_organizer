@@ -48,7 +48,7 @@
     <td class="pipeline">{% include "_state_flags.html" %}</td>
     <td class="rowbtns">
       <form method="post" action="/playlists/{{ pl.id }}/tracks/{{ t.id }}/remove"><button title="Remove from playlist"
-        {{ ask_playlist(pl, false, signed_in, r) }}>{{ icon('x') }}</button></form>
+        {{ ask_playlist(pl, false, yt, r) }}>{{ icon('x') }}</button></form>
     </td>
   </tr>
   {% else %}<tr><td class="muted">Empty playlist.</td></tr>{% endfor %}

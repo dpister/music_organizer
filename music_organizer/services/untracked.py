@@ -122,7 +122,6 @@ def refresh_tags(session: Session, cfg: Config, f: AudioFile) -> bool:
 
 @dataclass
 class PlaylistsReport:
-    playlists: int = 0
     newly_dead: list[str] = field(default_factory=list)
     unread: list[str] = field(default_factory=list)
     gone: list[str] = field(default_factory=list)  # private or deleted
@@ -152,7 +151,6 @@ def check_playlists(session: Session, cfg: Config, progress: Progress = lambda *
         report.newly_dead += compare(session, pl, entries)
         pl.gone = gone
         session.commit()
-        report.playlists += 1
     return report
 
 

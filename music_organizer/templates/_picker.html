@@ -2,7 +2,7 @@
    Show next (the last one: Find something else) or Previous upload. Shown in #picker-dialog (base.html); every answer replaces this content.
    Needs t, best, more, searching, own, current, length, note, error, search_url, before and after (the uploads next to this
    one), skipped (the wrong source "Previous upload" takes back), swap_in (YouTube playlists with the old video), no_swap (why it can't be swapped) (app.picker_view). #}
-{% set youtube_help = no_swap or 'On YouTube, this video takes the place of the old one in “' ~ swap_in|join('”, “') ~ '”, and the old one is removed from it. It becomes the song\'s video in LibSync too. Undo in the History only changes LibSync, not YouTube' %}
+{% set youtube_help = no_swap or 'On YouTube, this video takes the place of the old one in “' ~ swap_in|join('”, “') ~ '”, and the old one is removed from it. It becomes the song\'s video in LibSync too. Undo in the History can take it back on YouTube too' %}
 {% set local_help = 'Only LibSync uses this video as the song\'s video; your YouTube playlist stays as it is. The old video is then listed under Untracked songs (Import) while it is in the playlist. Undo in the History' %}
 {% macro back() %}{% if before %}<button type="button" class="back" hx-get="/tracks/{{ t.id }}/picker/{{ before.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_back }}</button>
     {% elif skipped %}<button type="button" class="back" hx-post="/tracks/{{ t.id }}/picker/{{ skipped.id }}/back" hx-target="#picker-body" hx-disabled-elt="#picker-body button"

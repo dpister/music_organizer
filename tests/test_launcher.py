@@ -156,6 +156,7 @@ def setup(monkeypatch, tmp_path, env):
     monkeypatch.setattr(launcher, "post_quit", server.quit)
     monkeypatch.setattr(launcher.procs, "popen", server.popen)
     monkeypatch.setattr(launcher.webbrowser, "open", opened.append)
+    monkeypatch.setattr(launcher, "WATCH_EVERY", 0.05)
     return server, ui, opened
 
 
@@ -211,7 +212,7 @@ def test_tray_open_brings_the_window_back(setup):
     owner.open_window()  # tray "Open LibSync"
     assert owner.window.visible and not owner.tray.visible and not owner.finishing
     server.job = None
-    time.sleep(1.8)  # the job ends: with the window open, LibSync keeps running
+    time.sleep(0.3)  # the job ends (several tray checks): with the window open, LibSync keeps running
     assert t.is_alive()
     assert owner.window.user_closes()
     finished(t, result)

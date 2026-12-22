@@ -76,6 +76,8 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
   is given up and another is asked (`ytdlp.download`).
 - **In the background** (`app.job_compare_uploads`): the first upload's audio is fetched once the search is done,
   window open or not; with a file it is compared, then the others. Without a file the others are fetched when shown.
+  An upload that couldn't be compared says why (`Source.sound_note`, not its video's reason) and is tried again the
+  next time the window opens; an 18+ upload is compared like any other.
 - No uploads yet: YouTube is searched first; the window can be closed meanwhile. Nothing found: YouTube search in the
   browser and a field for a link.
 - **Keep my file / Overwrite it with the upload's audio** (only with a file; default keep) applies to both Replace

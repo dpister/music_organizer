@@ -17,7 +17,6 @@ from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.services import history, jobs
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
 from music_organizer.sources.ytdlp import (
-    DEAD_STATES,
     download,
     best_audio,
     classify_error,
@@ -124,8 +123,6 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
         state, reason = classify_error(msg)
         if state:
             set_video_state(src, state, reason)
-            if state in DEAD_STATES:
-                track.needs_review = True
             session.add_all([src, track])
             session.commit()
         if state == "age":

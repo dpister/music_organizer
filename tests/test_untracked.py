@@ -20,7 +20,7 @@ from music_organizer.services import history
 from music_organizer.importers import files, youtube_playlist
 from music_organizer.importers.youtube_playlist import ImportReport, import_entries
 from music_organizer.metadata.tagger import read_tags
-from music_organizer.services import file_info, jobs, untracked
+from music_organizer.services import file_info, jobs, untracked, videos
 from music_organizer.services.library import audio_file_for, create_playlist, delete_song, names_source, playlist_names_for
 from music_organizer.sources import youtube_account
 
@@ -224,7 +224,7 @@ def test_check_playlists_lists_new_videos_and_imports_them(env, session, monkeyp
     assert playlist_names_for(session, new.id) == ["Mine", "Second"]
     listing[:] = [entry(A, "LiSA - Gurenge"), entry(B, "Aimer - Brave Shine")]  # C left the playlist, A is back
     r = untracked.check_playlists(session, env)
-    assert r.playlists == 1 and untracked.listed(session, env) == []
+    assert untracked.listed(session, env) == []
     session.refresh(t)
     assert session.exec(select(Source).where(Source.external_id == A)).one().alive
 
@@ -517,6 +517,31 @@ def signed_in(env, monkeypatch):
     monkeypatch.setattr(youtube_account, "_access", ("AT", 9e12))
 
 
+def test_youtube_options_are_greyed_out_without_a_working_sign_in(env, session, gone, monkeypatch):
+    """Every option to act on YouTube is shown; it can only be used with a sign-in that works, and only for a
+    playlist of the channel signed in."""
+    t, found, yt = gone
+    pl = session.exec(select(Playlist)).one()
+    c = load_config()
+    assert app_module.youtube_access(c).why == app_module.SIGN_IN_FIRST
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/picker/{found.id}/local")
+        jobs.wait_idle()
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert 'title="Not possible now: sign in to YouTube first' in row  # the Video menu's Replace song on Youtube
+    signed_in(env, monkeypatch)
+    c = load_config()
+    access = app_module.youtube_access(c)
+    assert access.why == "" and access.for_playlist(pl) == ""
+    youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "Google said no", "foreign": []})
+    assert "doesn't work" in app_module.youtube_access(c).why
+    youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "", "foreign": [pl.name]})
+    access = app_module.youtube_access(c)
+    assert access.why == "" and "isn't a playlist of the channel" in access.for_playlist(pl)
+    question = app_module.playlist_question(pl, "It", False, access, app_module.track_view(session, c, t))
+    assert question is None or all(o["why_not"] for o in question[4])
+
+
 def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
     """Locally: the song says that its video isn't in the playlist, the old one is untracked. The Video menu can
     still swap it on YouTube later."""
@@ -524,7 +549,7 @@ def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
     assert untracked.listed(session, env) == []
     with TestClient(app) as client:
         window = client.post(f"/tracks/{t.id}/picker").text
-        assert "Replace song locally" in window and "isn't possible: Sign in to YouTube first" in window
+        assert "Replace song locally" in window and "isn't possible: sign in to YouTube first" in window
         assert client.post(f"/tracks/{t.id}/picker/{found.id}/local").headers["HX-Refresh"] == "true"
         jobs.wait_idle()
         session.expire_all()
@@ -953,7 +978,7 @@ def replaced_song(session, env):
     t.title, t.artist, t.series, t.theme, t.year = "Gurenge 紅蓮華", "LiSA", "Kimetsu no Yaiba", "OP1", "2019"
     t.locked_fields, t.hinted_fields, t.data_approved = ["title"], ["artist"], True
     t.db_status, t.db_source, t.db_id, t.db_url = "matched", "Deezer", "deezer:1", "https://www.deezer.com/track/1"
-    t.db_rejected, t.needs_review, t.data_status = ["itunes:9"], False, "confident"
+    t.db_rejected, t.data_status = ["itunes:9"], "confident"
     untracked.sync_track_file(session, t, env)
     session.commit()
     return t
@@ -1037,6 +1062,16 @@ def test_a_song_that_is_there_stays_as_it_is(env, session, tmp_path):
     assert session.exec(select(Source).where(Source.external_id == B)).one().track_id == mine.id  # known now
 
 
+def test_old_whole_song_lock_in_a_file_locks_every_field(env, session, tmp_path):
+    from music_organizer.db.models import EDITABLE_FIELDS
+    path = tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu")
+    tags = ID3(path)
+    tags.add(TXXX(encoding=3, desc="LIBSYNC", text='{"v":1,"song":{"locked":true,"needs_review":true}}'))
+    tags.save(path)
+    t = files.import_file(session, env, path, ImportReport())
+    assert t.locked_fields == list(EDITABLE_FIELDS)
+
+
 @pytest.mark.parametrize("text", ["", "x", "[]", '{"v":1}', '{"v":1,"song":5,"uploads":{"a":1},"audio":3}',
     '{"v":1,"song":{"locked_fields":["id","title",4],"db_url":"javascript:x","locked":"yes","series_id":"1","theme":7},'
     '"uploads":[1,{"id":5},{"id":"web:1","url":"file:///c"},{"id":"youtube:ddddddddddd","length":"long","title":[]}]}'])
@@ -1047,7 +1082,7 @@ def test_notes_nobody_can_trust(env, session, tmp_path, text):
     tags.save(path)
     t = files.import_file(session, env, path, ImportReport())
     session.commit()
-    assert (t.title, t.artist, t.locked, t.db_url, t.series_id, t.theme) == ("Lemon", "Kenshi Yonezu", False, "", None, "")
+    assert (t.title, t.artist, t.db_url, t.series_id, t.theme) == ("Lemon", "Kenshi Yonezu", "", None, "")
     assert t.locked_fields == (["title"] if "locked_fields" in text else [])
     assert [s.external_id for s in session.exec(select(Source))] == (["ddddddddddd"] if "ddd" in text else [])
 
@@ -1224,7 +1259,7 @@ def test_check_with_account_sees_every_video(env, session, monkeypatch):
     session.expire_all()
     state = {s.external_id: (s.alive, s.video_state) for s in session.exec(select(Source)) if not s.suggested}
     assert state == {A: (True, ""), B: (False, "gone"), C: (False, "members"), D: (True, "age"), E: (True, "")}
-    assert session.get(Track, songs[B].id).needs_review and not videos.account_check_due()
+    assert videos.dead_now(session, session.get(Track, songs[B].id)) and not videos.account_check_due()
 
 
 def test_check_with_account_private_and_rejected(env, session, monkeypatch):
@@ -1255,7 +1290,7 @@ def test_untracked_check_asks_the_account_once_a_day(env, session, monkeypatch):
     app_module.job_check_untracked(NO_PANEL, False)  # "Check now": always
     assert len(asked) == 2
     session.expire_all()
-    assert session.get(Track, t.id).needs_review
+    assert videos.dead_now(session, session.get(Track, t.id))
 
 
 def test_untracked_check_account_refused_changes_nothing(env, session, monkeypatch):

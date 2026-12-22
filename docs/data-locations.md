@@ -9,7 +9,8 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
   `name_rules_version` runs one-off setting migrations.
-- New model fields are added as columns on startup (`db/session.py`), plus one-off data migrations there.
+- New model fields are added as columns on startup (`db/session.py`), plus one-off data migrations there. Columns
+  removed from the model are dropped (`session.REMOVED`; the old whole-song lock becomes a lock on every field).
 - **Overrides:** `LIBSYNC_LOCAL` (tests) replaces `local_dir()`; `MUSIC_ORGANIZER_DATA` (trial run on a database copy)
   replaces `get_data_dir()` and puts computer settings in its `local` folder, never the real library.
 
