@@ -18,7 +18,8 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   Database actions, field reset, Wrong song and Forget don't ask: they can be taken back.
 - **Options that act on YouTube are always shown.** Without a working sign-in they are greyed out with the reason
   (`app.youtube_access`, `yt` in every template: `yt.why`, `yt.for_playlist(pl)` for a playlist of another channel):
-  tick boxes via `confirm_option(..., why_not=...)` (dimmed, text struck through, the reason after it), buttons
+  tick boxes via `confirm_option(..., why_not=...)` (dimmed, the reason after it; an unticked one also
+  struck through), buttons
   `disabled` with "Not possible now: ..." on hover, and a line on the page where a whole list depends on it.
 - **Links to other sites** get `target="_blank"` (open in the browser, not the app window).
 - **Forms that reload** keep the scroll position; redirect back to the page with its query (`app._back_to_names`), never a bare URL.

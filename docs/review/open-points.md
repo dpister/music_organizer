@@ -63,5 +63,5 @@ Last update: 2026-12-22.
 - 5.1: the old Review link and the assertions about removed UI are gone, and the long page test is three tests.
   5.3: the tray tests no longer wait 1.8 s.
 - YouTube options are always shown and greyed out without a working sign-in, with the reason
-  (`app.youtube_access`); in the confirmation window the box is dimmed and its text struck through, and the Import
+  (`app.youtube_access`); in the confirmation window the box is dimmed (an unticked one struck through), and the Import
   page says above its videos why they can't be removed. Screenshots: `youtube-greyed-*.png` in this folder.
