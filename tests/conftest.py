@@ -42,6 +42,10 @@ def env(tmp_path, monkeypatch):
     # Background jobs a test started (an export after an edit) finish here, in this test's database: otherwise
     # they run during the next test, while its database is being created ("no such table").
     jobs.wait_idle()
+    # songs marked as worked on by jobs a test faked (jobs.submit monkeypatched: they never run): the next test's
+    # songs have the same ids
+    with jobs._pending_lock:
+        jobs._pending.clear()
     db_session.reset_engine()
 
 

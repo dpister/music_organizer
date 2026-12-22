@@ -33,7 +33,7 @@ from music_organizer.config import (
     windows_country,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
-from music_organizer.db.models import EDITABLE_FIELDS, Alias, AudioFile, ChangeLog, Job, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import EDITABLE_FIELDS, Action, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
@@ -44,8 +44,8 @@ from music_organizer.metadata import http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import duplicates, jobs, library_dir, search, tools, untracked, videos
-from music_organizer.services.edits import EditError, history, set_field, set_lock, undo_change
+from music_organizer.services import duplicates, history, jobs, library_dir, search, tools, untracked, videos
+from music_organizer.services.edits import EditError, set_field, set_lock
 from music_organizer.services.library import (
     PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
     names_source, playlist_tracks, playlists_of, preferred_source, remove_from_playlist, reorder_playlist,
@@ -58,7 +58,7 @@ from music_organizer.services.matching import (
 )
 from music_organizer.services import aliases as alias_service
 from music_organizer.services.naming import (
-    NAME_FIELDS, apply_playlist_category, last_log_id, log_net_changes, redetect_track, reset_field, restore,
+    NAME_FIELDS, apply_playlist_category, redetect_track, reset_field, restore,
     start_from_video, tidy_series_aliases,
 )
 from music_organizer.sources import youtube_account
@@ -192,7 +192,11 @@ ACTIONS = {
     "youtube_sign_out": ("x", "Sign out"),
     "youtube_test": ("refresh-cw", "Test again"),
     "tool_update": ("refresh-cw", "Download the latest version"),
+    "history_undo": ("undo-2", "Undo"),
+    "history_redo": ("redo-2", "Redo"),
+    "history_undo_all": ("undo-2", "Undo for all"),
 }
+history.NAMES.update({k: name for k, (_icon, name) in ACTIONS.items()})
 # What the confirmation window (templates/base.html) says before an action deletes something:
 # title, text, note, the name of its button. C.<key> renders the attributes: <button … {{ C.cover_none }}>; a text of
 # its own: {{ confirm("Title?", "Text", "Note", "OK") }}.
@@ -422,7 +426,8 @@ def after_import(r: ImportReport) -> str:
                            r.dead_track_ids)
     new_alive = [t for t in r.new_track_ids if t not in {*r.dead_track_ids, *r.restored_ids}]
     if new_alive and cfg().music_db_lookup:
-        jobs.submit_tracks("check", f"Check {len(new_alive)} new songs against databases", job_check_db, new_alive)
+        jobs.submit_tracks("check", f"Check {len(new_alive)} new songs against databases", job_check_db, new_alive,
+                           False, "", "auto")
         msg += " Checking the new songs against music databases next."
     if r.new_video_ids:
         jobs.submit_tracks("check", f"Look up {len(r.new_video_ids)} songs with their new video", job_after_pick,
@@ -626,10 +631,9 @@ def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) 
 
 def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musicdb.DbCandidate | None = None,
               yours: bool = True) -> str:
-    """One database search of one song, with everything that goes with it: the names start from the video, the
-    history gets one entry per changed field, and a database cover leaves with its entry. Returns the db_status."""
+    """One database search of one song, with everything that goes with it: the names start from the video, and a
+    database cover leaves with its entry. (The History: the action it is part of.) Returns the db_status."""
     # Start from what the video says (hints and locked fields stay), never from the last answer.
-    first_log = last_log_id(s)
     had_entry = has_entry(track)
     entry_before = {f: getattr(track, f) for f in ("db_status", "db_source", "db_id", "db_url", "db_note",
                                                    "db_cover_url", "data_status", "data_note", "data_approved",
@@ -646,7 +650,6 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     elif before["series"] and not track.series and http.is_down("anisongdb"):
         # the song search ('which anime is this song from?') was unreachable: keep the anime found before
         track.series, track.theme = before["series"], before["theme"]
-    log_net_changes(s, track, before, first_log)
     if status != "unavailable":
         track.db_edited = False  # your edits have been searched with
     if status not in ("matched", "unavailable") and track.cover_source == "database":
@@ -654,10 +657,12 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     return status
 
 
-def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = False, own: str = "") -> str:
+def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = False, own: str = "", by: str = "you") -> str:
     """accept: use the doubtful entry each song has ("Use found DB Entry"), as if it had matched.
-    own: "<entry id>|<store country>" of the entry you gave ("Add own DB Entry"): only that entry is judged."""
-    c = cfg()
+    own: "<entry id>|<store country>" of the entry you gave ("Add own DB Entry"): only that entry is judged.
+    by: you | auto (LibSync searched on its own: after an import), for the History."""
+    c, batch = cfg(), history.new_batch()
+    key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
         return "Database check is turned off in Settings."
     counts: dict[str, int] = {}
@@ -674,29 +679,10 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
                 s.commit()
                 counts["approved"] = counts.get("approved", 0) + 1
                 continue
-            chosen = track.db_id if accept and track.db_status == "doubt" else ""
-            entry = None
-            if own:
-                own_id, _, country = own.partition("|")
-                try:
-                    entry = musicdb.fetch_entry(own_id, country or "US")
-                except Exception as e:  # noqa: BLE001
-                    unread.append(f"{own_id}: {str(e)[:120]}")
-                    continue
-                if entry is None:
-                    unread.append(f"{own_id}: the database has no such entry")
-                    continue
-                # your entry replaces whatever the song had: an approval without entry, a "wrong" mark on it
-                track.user_approved = False
-                track.db_rejected = [x for x in (track.db_rejected or []) if x != entry.id]
-            elif chosen:
-                try:  # exactly that entry, read by its id (a new search might not find it again)
-                    entry = musicdb.fetch_entry(chosen, track.db_source.rpartition(" ")[2]
-                                                if track.db_source.startswith("iTunes ") else "US")
-                except Exception:  # noqa: BLE001 - unreachable: the search below may still find it
-                    entry = None
-            status = run_check(s, track, c, chosen, entry)
-            counts[status] = counts.get(status, 0) + 1
+            with history.action(s, track, key, batch=batch, origin=by):
+                status = _check_one(s, track, c, accept, own, unread)
+            if status:
+                counts[status] = counts.get(status, 0) + 1
             sync_track_file(s, track, c)
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -709,9 +695,35 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
             + (f", {counts['approved']} skipped (approved without DB entry)." if counts.get("approved") else "."))
 
 
+def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unread: list[str]) -> str:
+    """job_check_db for one song: its db_status, "" if your entry couldn't be read (in `unread`)."""
+    chosen = track.db_id if accept and track.db_status == "doubt" else ""
+    entry = None
+    if own:
+        own_id, _, country = own.partition("|")
+        try:
+            entry = musicdb.fetch_entry(own_id, country or "US")
+        except Exception as e:  # noqa: BLE001
+            unread.append(f"{own_id}: {str(e)[:120]}")
+            return ""
+        if entry is None:
+            unread.append(f"{own_id}: the database has no such entry")
+            return ""
+        # your entry replaces whatever the song had: an approval without entry, a "wrong" mark on it
+        track.user_approved = False
+        track.db_rejected = [x for x in (track.db_rejected or []) if x != entry.id]
+    elif chosen:
+        try:  # exactly that entry, read by its id (a new search might not find it again)
+            entry = musicdb.fetch_entry(chosen, track.db_source.rpartition(" ")[2]
+                                        if track.db_source.startswith("iTunes ") else "US")
+        except Exception:  # noqa: BLE001 - unreachable: the search below may still find it
+            entry = None
+    return run_check(s, track, c, chosen, entry)
+
+
 def job_covers(ctx: jobs.JobContext, track_ids: list[int], what: str) -> str:
     """Bulk cover actions. what: auto ("Automatic Cover") | thumbnail ("Use YouTube thumbnail")."""
-    c = cfg()
+    c, batch = cfg(), history.new_batch()
     done = 0
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("covers", tid, ctx):
@@ -719,10 +731,11 @@ def job_covers(ctx: jobs.JobContext, track_ids: list[int], what: str) -> str:
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            if what == "auto":
-                done += redetect_cover(s, track, force=True) != "none"
-            else:
-                done += bool(use_thumbnail(s, track))
+            with history.action(s, track, f"cover_{what}", batch=batch):
+                if what == "auto":
+                    done += redetect_cover(s, track, force=True) != "none"
+                else:
+                    done += bool(use_thumbnail(s, track))
             sync_track_file(s, track, c)
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -754,9 +767,7 @@ def fill_data(s: Session, track: Track, c: Config) -> str:
         if matched and status == "matched":
             track.db_note = note  # the same entry as before: how it was found still holds
     else:
-        first = last_log_id(s)
-        before = start_from_video(s, track, c, force=True)
-        log_net_changes(s, track, before, first)
+        start_from_video(s, track, c, force=True)
         if any(getattr(track, f) != names_before[f] for f in NAME_FIELDS):
             track.data_approved = False  # the approval was for other names
         if edited and track.db_status == "not_found" and not track.db_stale:
@@ -766,7 +777,7 @@ def fill_data(s: Session, track: Track, c: Config) -> str:
 
 
 def job_fill_data(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    c = cfg()
+    c, batch = cfg(), history.new_batch()
     problems = []
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("check", tid, ctx):
@@ -774,7 +785,8 @@ def job_fill_data(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            problem = fill_data(s, track, c)
+            with history.action(s, track, "data_auto", batch=batch):
+                problem = fill_data(s, track, c)
             if problem:
                 problems.append(problem)
                 s.rollback()
@@ -795,8 +807,10 @@ def job_rename_all(ctx: jobs.JobContext) -> str:
     for i, tid in enumerate(ids, start=1):
         with _session() as s:
             ctx.progress(i - 1, len(ids), "")
-            sync_track_file(s, s.get(Track, tid), c)
-            s.commit()
+            track = s.get(Track, tid)
+            if track is not None:  # (deleted meanwhile)
+                sync_track_file(s, track, c)
+                s.commit()
     request_export()
     return f"Renamed {len(ids)} files to the new naming."
 
@@ -808,13 +822,17 @@ def changed_track_ids(session: Session) -> list[int]:
 
 
 def job_redetect(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    c = cfg()
+    c, batch = cfg(), history.new_batch()
     changed = 0
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("redetect", tid, ctx):
             track = s.get(Track, tid)
+            if track is None:
+                continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            if redetect_track(s, track, c):
+            with history.action(s, track, "redetect", batch=batch):
+                renamed = redetect_track(s, track, c)
+            if renamed:
                 changed += 1
                 sync_track_file(s, track, c)
             s.commit()
@@ -853,12 +871,11 @@ def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                     if found and videos.is_placeholder(track):
                         s.commit()
                         ctx.progress(i - 1, len(track_ids), f"{src.title}: searching the databases for its names…")
-                        if c.music_db_lookup:
-                            run_check(s, track, c)  # names from the recovered title, then the databases
-                        else:
-                            first_log = last_log_id(s)
-                            before = start_from_video(s, track, c)
-                            log_net_changes(s, track, before, first_log)
+                        with history.action(s, track, "video_check"):
+                            if c.music_db_lookup:
+                                run_check(s, track, c)  # names from the recovered title, then the databases
+                            else:
+                                start_from_video(s, track, c)
                         sync_track_file(s, track, c)
             if videos.dead_now(s, track):
                 track.needs_review = True
@@ -970,11 +987,15 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("download", tid, ctx):
             track = s.get(Track, tid)
+            if track is None:  # deleted while the job waited
+                continue
             ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}")
             try:
-                download_track(s, track, c)
-                if c.acoustid_api_key.strip() and might_be_found_now(s, track):
-                    s.commit()  # "Not in DB" by its name: the next search can listen to the file
+                with history.action(s, track, "download"):
+                    download_track(s, track, c)
+                    if c.acoustid_api_key.strip():
+                        might_be_found_now(s, track)  # "Not in DB" by its name: the next search can listen to the file
+                s.commit()
                 ok += 1
             except Exception as e:  # noqa: BLE001
                 failed.append(f"{track.title}: {str(e)[:120]}")
@@ -1139,16 +1160,19 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
     }
 
 
+# The History name of each (app.ACTIONS key); the others start a job, which has its own entry, or change nothing.
+ROW_KEYS = {"approve": "db_approve", "unapprove": "db_unapprove", "db-remove": "db_remove", "db-notfound": "db_wrong",
+            "db-forget": "db_forget", "cover-auto": "cover_auto", "cover-thumbnail": "cover_thumbnail",
+            "cover-none": "cover_none", "data-approve": "data_approve", "data-unapprove": "data_unapprove",
+            "video-add": "video_add", "video-youtube": "video_youtube"}
 ROW_ACTIONS = ("approve", "unapprove", "db-search", "db-accept", "db-own", "db-remove", "db-notfound", "db-forget",
                "cover-auto", "cover-thumbnail", "cover-none", "data-auto", "data-approve", "data-unapprove", "reveal",
                "video-check", "video-add", "video-youtube")
 
 
 def _names_from_video(session: Session, track: Track) -> None:
-    """Automatic names back to what the video says (hints and locked fields stay), as one history entry per field."""
-    first = last_log_id(session)
-    before = start_from_video(session, track, cfg())
-    log_net_changes(session, track, before, first)
+    """Automatic names back to what the video says (hints and locked fields stay)."""
+    start_from_video(session, track, cfg())
 
 
 def _forget_year(session: Session, track: Track) -> None:
@@ -1205,15 +1229,17 @@ def sync_files_later(tracks: list) -> None:
 def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> str:
     """Bulk "Remove DB Entry" (remove), "Mark wrong DB Entry" (wrong) and "Approve without DB Entry" (approve):
     the names go back to what the video says, which may ask the anime databases."""
-    c, done = cfg(), 0
+    c, done, batch = cfg(), 0, history.new_batch()
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("entry", tid, ctx):
             track = s.get(Track, tid)
             if track is None or (how != "approve" and not has_entry(track)):
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            {"remove": drop_entry, "wrong": reject_entry, "approve": approve_song}[how](s, track)
-            s.add(track)
+            with history.action(s, track, {"remove": "db_remove", "wrong": "db_wrong", "approve": "db_approve"}[how],
+                                batch=batch):
+                {"remove": drop_entry, "wrong": reject_entry, "approve": approve_song}[how](s, track)
+                s.add(track)
             s.commit()
             sync_track_file(s, track, c)  # names, and a database cover that left
             s.commit()
@@ -1235,7 +1261,7 @@ def approve_song(session: Session, track: Track) -> None:
 def reset_song(session: Session, track: Track) -> None:
     """"Reset Song": as if it had just been imported and never checked. The imported video, no uploads found or
     added since, no database entry, no "wrong" marks, no hints, locks or approvals; names from the video, cover =
-    the video's thumbnail (also instead of your own). The History stays (the change of video is in it)."""
+    the video's thumbnail (also instead of your own). The History stays, and Undo brings it all back."""
     track.locked = False
     track.locked_fields, track.hinted_fields, track.db_rejected = [], [], []
     videos.reset_uploads(session, track)  # the imported video again; uploads found or added since are forgotten
@@ -1249,14 +1275,15 @@ def reset_song(session: Session, track: Track) -> None:
 
 def job_reset(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Reset Song". In the background: the video's names may need the anime databases."""
-    c = cfg()
+    c, batch = cfg(), history.new_batch()
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("redetect", tid, ctx):
             track = s.get(Track, tid)
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            reset_song(s, track)
+            with history.action(s, track, "reset_song", batch=batch):
+                reset_song(s, track)
             sync_track_file(s, track, c)
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -1336,25 +1363,35 @@ def change_playlist(session: Session, tracks: list[Track], playlist_id: int, add
     """Songs into a playlist or out of it; youtube: in the YouTube playlist it comes from too (in the background; what
     YouTube refuses shows as a mismatch in the Video state)."""
     pl = session.get(Playlist, playlist_id) or _404()
+    batch, done = history.new_batch(), {}
     for t in tracks:
-        (add_to_playlist if add else remove_from_playlist)(session, playlist_id, t.id)
+        with history.action(session, t, "playlist_add" if add else "playlist_remove", batch=batch) as rec:
+            (add_to_playlist if add else remove_from_playlist)(session, playlist_id, t.id)
+            if youtube and pl.origin_url:
+                done[t.id] = rec.action_id()  # the YouTube steps are part of this entry
     session.commit()
     request_export()
     if not youtube or not pl.origin_url:
         return
+    steps: dict[str, tuple[int, int]] = {}  # video id: (song, its History entry)
     if add:  # the video in use
-        found = [preferred_source(session, t) for t in tracks]
-        ids = [s.external_id for s in found if s is not None and s.platform == "youtube" and s.alive]
+        for t in tracks:
+            s = preferred_source(session, t)
+            if s is not None and s.platform == "youtube" and s.alive:
+                steps[s.external_id] = (t.id, done[t.id])
     else:  # every video of the song: the one in use, and an old one that is still there
-        ids = [v for t in tracks for v in untracked.own_videos(session, t)]
-    if ids:
+        steps = {v: (t.id, done[t.id]) for t in tracks for v in untracked.own_videos(session, t)}
+    if steps:
         songs = f"“{tracks[0].title}”" if len(tracks) == 1 else f"{len(tracks)} songs"
         label = f"{'Add' if add else 'Remove'} {songs} {'to' if add else 'from'} “{pl.name}” on YouTube"
-        jobs.submit_tracks("youtube", label, job_change_youtube, [t.id for t in tracks], add, {pl.id: ids})
+        jobs.submit_tracks("youtube", label, job_change_youtube, [t.id for t in tracks], add, {pl.id: list(steps)},
+                           steps)
 
 
-def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, changes: dict[int, list[str]]) -> str:
-    """Videos into YouTube playlists or out of them: {playlist id: [video ids]}."""
+def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, changes: dict[int, list[str]],
+                       steps: dict[str, tuple[int, int]] | None = None) -> str:
+    """Videos into YouTube playlists or out of them: {playlist id: [video ids]}. steps: {video id: (song, History
+    entry)}: each change is noted in that entry, for its Undo."""
     c, done, at, failed = cfg(), 0, 0, []
     total = sum(map(len, changes.values()))
     for playlist_id, video_ids in changes.items():
@@ -1373,14 +1410,22 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
                 ctx.progress(at, total, name)
                 at += 1
                 had = video_id in places
+                at = min((p for _id, p in places.get(video_id, [])), default=None)
+                error = reason = ""
                 try:
                     untracked.change_on_youtube(s, c, pl, video_id, add, places)
                     done += had != add
                 except youtube_account.AccountError as e:
                     s.rollback()
+                    error, reason = str(e), e.reason
                     failed.append(f"{name}, {watch_url(video_id)}: {e}")
-                    if e.reason != "videoNotFound":
-                        break  # it would refuse the others too
+                if steps and video_id in steps and (had != add or error):
+                    track_id, action_id = steps[video_id]
+                    history.youtube_step(s, track_id, pl.id, video_id, "insert" if add else "remove", at, error,
+                                         action_id=action_id)
+                    s.commit()
+                if error and reason != "videoNotFound":
+                    break  # it would refuse the others too
     ctx.progress(total, total, "")
     text = f"{done} video{'' if done == 1 else 's'} {'added to' if add else 'removed from'} your YouTube playlists."
     return text + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
@@ -1417,55 +1462,56 @@ def row_action(request: Request, track_id: int, action: str, session: SessionDep
         _404()
     extra: dict = {}
     headers: dict = {}
-    if action == "approve":
-        approve_song(session, track)
-    elif action == "unapprove":
-        unapprove(track)
-    elif action == "data-approve":
-        track.data_approved = True
-    elif action == "data-unapprove":
-        track.data_approved = False
-    elif action == "data-auto":
-        jobs.submit_tracks("check", f"Fill in the data of {track.title}", job_fill_data, [track_id])
-    elif action == "cover-auto":
-        redetect_cover(session, track, force=True)
-    elif action == "db-own":
-        error = submit_own_entry(track, unquote(request.headers.get("HX-Prompt", "")))
-        if error:  # shown by the page (library.html listens for it)
-            headers["HX-Trigger"] = json.dumps({"app-alert": error})
-    elif action == "db-remove":
-        drop_entry(session, track)
-    elif action == "video-check":
-        jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
-    elif action == "video-youtube":
-        done, problems = untracked.replace_on_youtube(session, cfg(), track, preferred_source(session, track) or _404())
-        if problems or not done:
-            headers["HX-Trigger"] = json.dumps({"app-alert": " | ".join(problems) or NOT_IN_PLAYLIST})
-    elif action == "video-add":
-        error = add_upload(session, track, unquote(request.headers.get("HX-Prompt", "")))
-        if error:
-            headers["HX-Trigger"] = json.dumps({"app-alert": error})
-        else:
-            after_track_change(session, track)
-    elif action == "db-forget":
-        forget_wrong_entries(session, track)
-    elif action == "reveal":
-        f = audio_file_for(session, track.id)
-        if file_exists(cfg(), f):
-            from music_organizer.services.library import absolute_path  # noqa: PLC0415
-            reveal_in_explorer(absolute_path(cfg(), f))
-        return Response(status_code=204)
-    elif action == "db-search":
-        if not track.user_approved:  # approved without DB entry: a search does nothing
-            jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
-    elif action == "db-accept":
-        jobs.submit_tracks("check", f"Use the entry for {track.title}", job_check_db, [track_id], True)
-    elif action == "db-notfound":
-        reject_entry(session, track)
-    elif action == "cover-thumbnail":
-        use_thumbnail(session, track)
-    elif action == "cover-none":
-        remove_cover(session, track)
+    with history.action(session, track, ROW_KEYS.get(action, action)):
+        if action == "approve":
+            approve_song(session, track)
+        elif action == "unapprove":
+            unapprove(track)
+        elif action == "data-approve":
+            track.data_approved = True
+        elif action == "data-unapprove":
+            track.data_approved = False
+        elif action == "data-auto":
+            jobs.submit_tracks("check", f"Fill in the data of {track.title}", job_fill_data, [track_id])
+        elif action == "cover-auto":
+            redetect_cover(session, track, force=True)
+        elif action == "db-own":
+            error = submit_own_entry(track, unquote(request.headers.get("HX-Prompt", "")))
+            if error:  # shown by the page (library.html listens for it)
+                headers["HX-Trigger"] = json.dumps({"app-alert": error})
+        elif action == "db-remove":
+            drop_entry(session, track)
+        elif action == "video-check":
+            jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
+        elif action == "video-youtube":
+            done, problems = untracked.replace_on_youtube(session, cfg(), track, preferred_source(session, track) or _404())
+            if problems or not done:
+                headers["HX-Trigger"] = json.dumps({"app-alert": " | ".join(problems) or NOT_IN_PLAYLIST})
+        elif action == "video-add":
+            error = add_upload(session, track, unquote(request.headers.get("HX-Prompt", "")))
+            if error:
+                headers["HX-Trigger"] = json.dumps({"app-alert": error})
+            else:
+                after_track_change(session, track)
+        elif action == "db-forget":
+            forget_wrong_entries(session, track)
+        elif action == "reveal":
+            f = audio_file_for(session, track.id)
+            if file_exists(cfg(), f):
+                from music_organizer.services.library import absolute_path  # noqa: PLC0415
+                reveal_in_explorer(absolute_path(cfg(), f))
+            return Response(status_code=204)
+        elif action == "db-search":
+            if not track.user_approved:  # approved without DB entry: a search does nothing
+                jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
+        elif action == "db-accept":
+            jobs.submit_tracks("check", f"Use the entry for {track.title}", job_check_db, [track_id], True)
+        elif action == "db-notfound":
+            reject_entry(session, track)
+        elif action == "cover-thumbnail":
+            use_thumbnail(session, track)
+        elif action == "cover-none":
+            remove_cover(session, track)
     session.add(track)
     session.commit()
     if action in ("approve", "db-notfound", "db-remove", "cover-auto", "cover-thumbnail", "cover-none"):
@@ -1513,6 +1559,8 @@ def detail_check(track_id: int, session: SessionDep):
     return _back(track_id)
 
 
+SONG_KEYS = {"remove": "db_remove", "wrong": "db_wrong", "forget": "db_forget", "reset-song": "reset_song",
+             "cover-auto": "cover_auto", "cover-thumbnail": "cover_thumbnail", "cover-none": "cover_none"}
 SONG_ACTIONS = {"video-check", "accept", "remove", "wrong", "forget", "fill-data", "reset-song", "cover-auto", "cover-thumbnail",
                 "cover-none"}
 
@@ -1521,7 +1569,8 @@ SONG_ACTIONS = {"video-check", "accept", "remove", "wrong", "forget", "fill-data
 def detail_forget_entry(track_id: int, session: SessionDep, entry: Annotated[str, Form()]):
     """Song page: one wrong DB entry may be found again."""
     track = session.get(Track, track_id) or _404()
-    forget_wrong_entry(session, track, entry)
+    with history.action(session, track, "db_forget"):
+        forget_wrong_entry(session, track, entry)
     after_track_change(session, track)
     return _back(track_id)
 
@@ -1542,21 +1591,22 @@ def detail_action(track_id: int, action: str, session: SessionDep):
     if action == "video-check":
         jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
         return _back(track_id)
-    if action == "remove" and has_entry(track):
-        drop_entry(session, track)
-    elif action == "wrong" and has_entry(track):
-        reject_entry(session, track)
-    elif action == "forget":
-        forget_wrong_entries(session, track)
-    elif action == "reset-song":
-        reset_song(session, track)
-    elif action == "cover-auto":
-        redetect_cover(session, track, force=True)
-    elif action == "cover-thumbnail":
-        use_thumbnail(session, track)
-    elif action == "cover-none":
-        remove_cover(session, track)
-    session.add(track)
+    with history.action(session, track, SONG_KEYS[action]):
+        if action == "remove" and has_entry(track):
+            drop_entry(session, track)
+        elif action == "wrong" and has_entry(track):
+            reject_entry(session, track)
+        elif action == "forget":
+            forget_wrong_entries(session, track)
+        elif action == "reset-song":
+            reset_song(session, track)
+        elif action == "cover-auto":
+            redetect_cover(session, track, force=True)
+        elif action == "cover-thumbnail":
+            use_thumbnail(session, track)
+        elif action == "cover-none":
+            remove_cover(session, track)
+        session.add(track)
     after_track_change(session, track)
     return _back(track_id)
 
@@ -1589,7 +1639,8 @@ def save_cell(request: Request, track_id: int, field: str, session: SessionDep, 
     if field not in EDITABLE_FIELDS:
         _404()
     try:
-        apply_mark(session, track, field, value, mark)
+        with history.action(session, track, "reset_field" if mark == "reset" else "edit"):
+            apply_mark(session, track, field, value, mark)
     except EditError as e:
         session.rollback()
         if page == "detail":
@@ -1610,15 +1661,16 @@ def apply_mark(session: Session, track: Track, field: str, value: str, mark: str
 
 
 def job_reset_fields(ctx: jobs.JobContext, track_ids: list[int], field_names: list[str]) -> str:
-    c = cfg()
+    c, batch = cfg(), history.new_batch()
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("redetect", tid, ctx):
             track = s.get(Track, tid)
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            for f in field_names:
-                reset_field(s, track, f, c)
+            with history.action(s, track, "reset_field", batch=batch):
+                for f in field_names:
+                    reset_field(s, track, f, c)
             sync_track_file(s, track, c)
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -1659,9 +1711,11 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         jobs.submit_tracks("covers", f"Covers of {len(tracks)} songs", job_covers, [t.id for t in tracks],
                            action.partition("-")[2])
         return RedirectResponse(back_url, status_code=303)
+    batch = history.new_batch()
     if action == "cover-none":
         for t in tracks:
-            remove_cover(session, t)
+            with history.action(session, t, "cover_none", batch=batch):
+                remove_cover(session, t)
         session.commit()
         sync_files_later(tracks)
         return RedirectResponse(back_url, status_code=303)
@@ -1712,30 +1766,35 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
         return RedirectResponse(back_url, status_code=303)
     if action == "forget-rejections":  # entries marked as wrong may be found again
         for t in tracks:
-            forget_wrong_entries(session, t)
+            with history.action(session, t, "db_forget", batch=batch):
+                forget_wrong_entries(session, t)
         session.commit()
         return RedirectResponse(back_url, status_code=303)
     if action in ("approve-data", "unapprove-data"):
         for t in tracks:
-            if action == "unapprove-data":
-                t.data_approved = False
-            elif t.data_conflict:  # only where there is something to approve (the Data state is orange)
-                t.data_approved = True
-            session.add(t)
+            with history.action(session, t, "data_unapprove" if action == "unapprove-data" else "data_approve",
+                                batch=batch):
+                if action == "unapprove-data":
+                    t.data_approved = False
+                elif t.data_conflict:  # only where there is something to approve (the Data state is orange)
+                    t.data_approved = True
+                session.add(t)
         session.commit()
         return RedirectResponse(back_url, status_code=303)
     if action == "unapprove":
         for t in tracks:
             if t.user_approved:
-                unapprove(t)
-                session.add(t)
+                with history.action(session, t, "db_unapprove", batch=batch):
+                    unapprove(t)
+                    session.add(t)
         session.commit()
         return RedirectResponse(back_url, status_code=303)
     if action in ("approve", "checked"):
         entry = [t for t in tracks if has_entry(t)]  # their entry is removed first: names from the video (online)
         for t in tracks:
             if t not in entry:
-                approve_song(session, t)
+                with history.action(session, t, "db_approve", batch=batch):
+                    approve_song(session, t)
         session.commit()
         if entry:
             jobs.submit_tracks("entry", f"Approve {_songs(len(entry))} without DB entry", job_bulk_entries,
@@ -1745,10 +1804,12 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
     kind, _, arg = action.partition(":")
     if action == "add-playlist" and playlist_id:
         for t in tracks:
-            add_to_playlist(session, playlist_id, t.id)
+            with history.action(session, t, "playlist_add", batch=batch):
+                add_to_playlist(session, playlist_id, t.id)
     elif kind == "remove-playlist" and arg.isdigit():
         for t in tracks:
-            remove_from_playlist(session, int(arg), t.id)
+            with history.action(session, t, "playlist_remove", batch=batch):
+                remove_from_playlist(session, int(arg), t.id)
     elif kind == "reset" and arg in EDITABLE_FIELDS:  # 🗑 on one bulk line
         jobs.submit_tracks("redetect", f"Reset {arg} of {len(tracks)} songs", job_reset_fields,
                            [t.id for t in tracks], [arg])
@@ -1758,7 +1819,8 @@ def bulk_edit(session: SessionDep, action: Annotated[str, Form()], ids: Annotate
             return RedirectResponse(back_url, status_code=303)
         try:
             for t in tracks:
-                set_field(session, t, arg, values[arg], origin="manual", lock=kind == "setlock")
+                with history.action(session, t, "edit", batch=batch):
+                    set_field(session, t, arg, values[arg], origin="manual", lock=kind == "setlock")
         except EditError:
             session.rollback()
             return RedirectResponse(back_url, status_code=303)
@@ -1778,7 +1840,7 @@ def track_delete(track_id: int, session: SessionDep, back: Annotated[str, Form()
 
 
 @app.get("/tracks/{track_id}", response_class=HTMLResponse)
-def track_detail(request: Request, track_id: int, session: SessionDep, error: str = ""):
+def track_detail(request: Request, track_id: int, session: SessionDep, error: str = "", note: str = ""):
     track = session.get(Track, track_id) or _404()
     sources = list(session.exec(select(Source).where(Source.track_id == track_id).order_by(Source.id)))
     member_ids = {e.playlist_id for e in session.exec(select(PlaylistEntry).where(PlaylistEntry.track_id == track_id))}
@@ -1791,7 +1853,8 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
     return render(request, "track.html", r=r, sources=sources, aka=aka, not_duplicates=duplicates.said_different(session, track_id),
                   others=[(track_view(session, cfg(), other), d) for other, d in r["duplicates"]],
                   suggestions=videos.suggestions(session, track), wrong_sources=videos.wrong_sources(session, track),
-                  changes=history(session, track_id), playlists=playlists, member_ids=member_ids, error=error)
+                  changes=history.page(session, track, bool(jobs.pending_for(track_id))), playlists=playlists,
+                  member_ids=member_ids, error=error, note=note, ask_undo=ask_undo)
 
 
 @app.post("/tracks/{track_id}/fields")
@@ -1802,10 +1865,11 @@ def save_fields(request: Request, track_id: int, session: SessionDep,
                 lock: Annotated[bool, Form()] = False):
     track = session.get(Track, track_id) or _404()
     try:
-        for name, val in dict(title=title, artist=artist, series=series, category=category,
-                              variant=variant, year=year).items():
-            if val.strip() != getattr(track, name):
-                set_field(session, track, name, val, origin="manual", lock=lock)
+        with history.action(session, track, "edit"):
+            for name, val in dict(title=title, artist=artist, series=series, category=category,
+                                  variant=variant, year=year).items():
+                if val.strip() != getattr(track, name):
+                    set_field(session, track, name, val, origin="manual", lock=lock)
     except EditError as e:
         session.rollback()
         return _back(track_id, str(e))
@@ -1836,7 +1900,8 @@ def entry_preview(track_id: int, session: SessionDep, entry: str):
 def toggle_lock(track_id: int, session: SessionDep, field: Annotated[str, Form()] = "",
                 locked: Annotated[bool, Form()] = False):
     track = session.get(Track, track_id) or _404()
-    set_lock(session, track, field or None, locked)
+    with history.action(session, track, "lock"):
+        set_lock(session, track, field or None, locked)
     session.commit()
     return _back(track_id)
 
@@ -1844,8 +1909,9 @@ def toggle_lock(track_id: int, session: SessionDep, field: Annotated[str, Form()
 @app.post("/tracks/{track_id}/reviewed")
 def mark_reviewed(track_id: int, session: SessionDep, value: Annotated[bool, Form()] = True):
     track = session.get(Track, track_id) or _404()
-    approve_song(session, track) if value else unapprove(track)
-    session.add(track)
+    with history.action(session, track, "db_approve" if value else "db_unapprove"):
+        approve_song(session, track) if value else unapprove(track)
+        session.add(track)
     after_track_change(session, track)
     return _back(track_id)
 
@@ -1853,23 +1919,103 @@ def mark_reviewed(track_id: int, session: SessionDep, value: Annotated[bool, For
 @app.post("/tracks/{track_id}/data-approval")
 def data_approval(track_id: int, session: SessionDep, value: Annotated[bool, Form()] = True):
     track = session.get(Track, track_id) or _404()
-    track.data_approved = value
-    session.add(track)
+    with history.action(session, track, "data_approve" if value else "data_unapprove"):
+        track.data_approved = value
+        session.add(track)
     session.commit()
     return _back(track_id)
 
 
-@app.post("/tracks/{track_id}/undo/{change_id}")
-def undo(track_id: int, change_id: int, session: SessionDep):
-    change = session.get(ChangeLog, change_id)
-    try:
-        track = undo_change(session, change_id)
-    except EditError as e:
-        return _back(track_id, str(e))
+UNDO_SEARCH_NOTE = ("The next search may find the same entry again. To keep it from coming back, use "
+                    f"{ACTIONS['db_wrong'][1]}, or lock the names you want to keep.")
+
+
+def ask_undo(e: dict, signed_in: bool) -> Markup:
+    """The Undo of a History entry with YouTube steps asks first: also on YouTube? (unticked, like the other YouTube
+    tick boxes: it costs quota, and a video may be gone)."""
+    if not e["youtube"]:
+        return Markup("")
+    n = len(e["youtube"])
+    option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
+                            why_not="" if signed_in else "Sign in to YouTube first (Settings, This computer).")
+    return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
+                         "LibSync goes back to how the song was before.",
+                         "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. YouTube "
+                         "can't take back a video that is gone, and a playlist it sorts itself only gets the video back, "
+                         "not its place. 50 units of the daily quota per change.", ACTIONS["history_undo"][1], [option])
+
+
+def undo_entry(session: Session, act: Action, youtube: bool, batch: str = "") -> str:
+    """Undo of one History entry (raises history.UndoError); youtube: its YouTube steps too, in a job. Returns the
+    note for the page ('' or how to keep an undone search from coming back)."""
+    steps = history.youtube_steps(session, act)
+    new = history.undo(session, act, batch)
+    session.commit()
+    track = session.get(Track, act.track_id)
     after_track_change(session, track)
-    if change is not None and change.field == "video":  # the video before is back: look the song up with it
-        jobs.submit_tracks("check", f"Look up {track.title} with its video", job_after_pick, [track.id])
-    return _back(track_id)
+    request_export()
+    if youtube and steps:
+        jobs.submit_tracks("youtube", f"Undo on YouTube: {history.label_of(act)}", job_undo_youtube, [track.id],
+                           steps, new.id)
+    base = history.base_of(session, act)
+    return UNDO_SEARCH_NOTE if base.key in history.SEARCHES and new.key == "undo" else ""
+
+
+@app.post("/tracks/{track_id}/history/{action_id}/undo")
+def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[bool, Form()] = False,
+         every: Annotated[bool, Form()] = False):
+    """Undo (or redo) of a History entry; every: of the whole bulk action it belongs to, for all its songs."""
+    act = session.get(Action, action_id)
+    if act is None or act.track_id != track_id:
+        _404()
+    todo = [act]
+    if every and act.batch:
+        todo = list(session.exec(select(Action).where(Action.batch == act.batch, Action.undone_by == None)))  # noqa: E711
+    batch, note, refused = history.new_batch() if len(todo) > 1 else "", "", []
+    for a in todo:
+        try:
+            note = undo_entry(session, a, youtube, batch) or note
+        except history.UndoError as e:
+            session.rollback()
+            if len(todo) == 1:
+                return _back(track_id, str(e))
+            t = session.get(Track, a.track_id)
+            refused.append(f"{t.title if t else a.track_id}: {e}")
+    if refused:
+        return _back(track_id, f"Not undone for {len(refused)} of {len(todo)} songs: " + " | ".join(refused[:5]))
+    return _back(track_id, note=note)
+
+
+def job_undo_youtube(ctx: jobs.JobContext, track_ids: list[int], steps: list[dict], undo_id: int) -> str:
+    """The YouTube part of an Undo: each step of the entry reversed, newest first (a video LibSync added is taken
+    out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
+    c, done, failed = cfg(), 0, []
+    track_id = track_ids[0]
+    places_of: dict[int, dict] = {}
+    for n, step in enumerate(steps):
+        ctx.progress(n, len(steps), "")
+        with _session() as s:
+            pl = s.get(Playlist, step["playlist_id"])
+            if pl is None or not pl.origin_url:
+                failed.append("a playlist that is no longer linked to YouTube")
+                continue
+            add = step["op"] == "remove"
+            try:
+                if pl.id not in places_of:
+                    places_of[pl.id] = youtube_account.playlist_places(c, pl.origin_url)
+                untracked.change_on_youtube(s, c, pl, step["video_id"], add, places_of[pl.id],
+                                            step.get("position") if add else None)
+                done += 1
+                error = ""
+            except youtube_account.AccountError as e:
+                s.rollback()
+                error = str(e)
+                failed.append(f"{pl.name}, {watch_url(step['video_id'])}: {e}")
+            history.youtube_step(s, track_id, pl.id, step["video_id"], "insert" if add else "remove",
+                                 step.get("position"), error, action_id=undo_id)
+            s.commit()
+    ctx.progress(len(steps), len(steps), "")
+    return f"{done} of {len(steps)} changes undone on YouTube." + (" Not undone: " + " | ".join(failed[:5]) if failed else "")
 
 
 @app.post("/tracks/{track_id}/download")
@@ -1936,9 +2082,13 @@ def _use_upload(session: Session, track: Track, src: Source, overwrite: bool = F
     changed = videos.use_upload(session, track, src)
     if changed and not src.replacement:
         might_be_found_now(session, track)  # another video: other names to search with
+    rec = history.current(track.id)
+    join = {track.id: rec.action_id()} if rec is not None else {}
+    if changed or overwrite:  # part of the same History entry: once that is saved
+        title = track.title
+        history.after_commit(session, lambda: jobs.submit_tracks(
+            "check", f"Look up {title} with its new video", job_after_pick, [track.id], overwrite, join))
     after_track_change(session, track)
-    if changed or overwrite:
-        jobs.submit_tracks("check", f"Look up {track.title} with its new video", job_after_pick, [track.id], overwrite)
 
 
 def refresh_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False) -> str:
@@ -1967,7 +2117,9 @@ def refresh_after_pick(s: Session, track: Track, c: Config, overwrite: bool = Fa
     return ""
 
 
-def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool = False) -> str:
+def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool = False,
+                   join: dict[int, int] | None = None) -> str:
+    """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own)."""
     c, failed = cfg(), []
     for i, tid in enumerate(track_ids, start=1):
         with _session() as s, jobs.track_scope("check", tid, ctx):
@@ -1975,7 +2127,9 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
             if track is None:
                 continue
             ctx.progress(i - 1, len(track_ids), track.title)
-            failed += filter(None, [refresh_after_pick(s, track, c, overwrite)])
+            with history.action(s, track, "lookup", join=(join or {}).get(tid), origin="you" if join else "auto"):
+                failed += filter(None, [refresh_after_pick(s, track, c, overwrite)])
+            s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     if failed:
@@ -1986,7 +2140,10 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
 @app.post("/tracks/{track_id}/sources")
 def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
     track = session.get(Track, track_id) or _404()
-    return _back(track_id, add_upload(session, track, url))
+    with history.action(session, track, "video_add"):
+        error = add_upload(session, track, url)
+    session.commit()
+    return _back(track_id, error)
 
 
 # ---------------- the upload window ("Find another Upload") ----------------
@@ -2071,14 +2228,16 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
     if action in ("youtube", "local"):
         return _replaced(request, session, track, src, action == "youtube", overwrite)
     if action == "back":  # Previous upload on the first one: no longer a wrong source
-        videos.forget_wrong(session, src)
+        with history.action(session, track, "video_back"):
+            videos.forget_wrong(session, src)
         session.commit()
         return picker_view(request, session, track, show=src)
     if action == "else":  # Find something else: the uploads you saw are never suggested again ("Wrong sources")
         found = videos.alternatives(session, track)
         seen = next((i for i, s in enumerate(found) if s.id == src.id), -1) + 1
-        for s in found[:seen]:
-            videos.mark_wrong(session, s)
+        with history.action(session, track, "video_next_search"):
+            for s in found[:seen]:
+                videos.mark_wrong(session, s)
         session.commit()
         if len(found) == seen:  # (else: one that was found meanwhile)
             _search_uploads(track)
@@ -2088,7 +2247,9 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
 def _replaced(request: Request, session: Session, track: Track, src: Source, youtube: bool, overwrite: bool) -> HTMLResponse:
     """The answer of the upload window's Replace buttons. Done: the page reloads (the song is looked up with its new
     video: job_after_pick). Done, but not everything on YouTube: the song page says what. Not done: the window does."""
-    done, problem = replace_song(session, track, src, youtube, overwrite)
+    with history.action(session, track, "video_youtube" if youtube else "video_local"):
+        done, problem = replace_song(session, track, src, youtube, overwrite)
+    session.commit()
     if not done:
         return picker_view(request, session, track, problem, show=src)
     if problem:
@@ -2116,20 +2277,22 @@ def picker_link(request: Request, track_id: int, session: SessionDep, url: Annot
                 where: Annotated[str, Form()] = "local", overwrite: Annotated[bool, Form()] = False):
     """A link of your own, in the upload window when nothing fits: the same two ways to replace the song."""
     track = session.get(Track, track_id) or _404()
-    src, error = read_upload(session, track, url)
-    if src is None:
-        return picker_view(request, session, track, error)
-    if src.id != track.preferred_source_id:  # if YouTube refuses, it isn't used: the window shows it like a found one
-        src.rejected, src.suggested = False, bool(src.origin)
-    session.commit()
-    return _replaced(request, session, track, src, where == "youtube", overwrite)
+    with history.action(session, track, "video_youtube" if where == "youtube" else "video_local"):
+        src, error = read_upload(session, track, url)
+        if src is None:
+            return picker_view(request, session, track, error)
+        if src.id != track.preferred_source_id:  # if YouTube refuses, it isn't used: the window shows it like a found one
+            src.rejected, src.suggested = False, bool(src.origin)
+        session.commit()
+        return _replaced(request, session, track, src, where == "youtube", overwrite)
 
 
 @app.post("/tracks/{track_id}/forget-wrong-sources")
 def forget_wrong_sources(track_id: int, session: SessionDep):
     track = session.get(Track, track_id) or _404()
-    for src in videos.wrong_sources(session, track):
-        videos.forget_wrong(session, src)
+    with history.action(session, track, "sources_forget"):
+        for src in videos.wrong_sources(session, track):
+            videos.forget_wrong(session, src)
     session.commit()
     after_track_change(session, track)
     return _back(track_id)
@@ -2176,21 +2339,20 @@ def source_action(track_id: int, source_id: int, action: str, session: SessionDe
     src = session.get(Source, source_id)
     if src is None or src.track_id != track_id:
         _404()
-    if action == "prefer":
-        _use_upload(session, track, src)
-        return _back(track_id)
-    if action == "reject":
-        videos.mark_wrong(session, src)
-        if track.preferred_source_id == src.id:
-            track.preferred_source_id = None
-            might_be_found_now(session, track)  # another video: other names to search with
-    elif action == "forget":  # "Forget" a wrong mark (the Wrong sources list)
-        videos.forget_wrong(session, src)
-        session.commit()
-        after_track_change(session, track)
-        return _back(track_id)
-    session.add_all([track, src])
+    with history.action(session, track, {"prefer": "video_local", "reject": "source_wrong"}.get(action, "source_forget")):
+        if action == "prefer":
+            _use_upload(session, track, src)
+        elif action == "reject":
+            videos.mark_wrong(session, src)
+            if track.preferred_source_id == src.id:
+                track.preferred_source_id = None
+                might_be_found_now(session, track)  # another video: other names to search with
+        elif action == "forget":  # "Forget" a wrong mark (the Wrong sources list)
+            videos.forget_wrong(session, src)
+        session.add_all([track, src])
     session.commit()
+    if action == "prefer":
+        return _back(track_id)
     after_track_change(session, track)
     return _back(track_id)
 
@@ -2209,9 +2371,10 @@ async def upload_cover(track_id: int, session: SessionDep, image: UploadFile, ba
         jpeg = normalize_cover(await image.read())
     except Exception:  # noqa: BLE001
         return _back(track_id, "That file isn't an image I can read")
-    track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
-    track.cover_source = "manual"
-    session.add(track)
+    with history.action(session, track, "cover_upload"):
+        track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
+        track.cover_source = "manual"
+        session.add(track)
     after_track_change(session, track)
     if back:  # uploaded from the library row menu
         return RedirectResponse("/" + (f"?{back}" if back != "-" else ""), status_code=303)
@@ -2226,11 +2389,13 @@ async def bulk_cover(session: SessionDep, image: UploadFile, ids: Annotated[list
     except Exception:  # noqa: BLE001
         return JSONResponse({"error": "That file isn't an image I can read"}, status_code=400)
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
+    batch = history.new_batch()
     for t in tracks:
-        t.cover_path = save_cover(get_data_dir(), t.id, jpeg)
-        t.cover_source = "manual"
-        t.updated_at = utcnow()
-        session.add(t)
+        with history.action(session, t, "cover_upload", batch=batch):
+            t.cover_path = save_cover(get_data_dir(), t.id, jpeg)
+            t.cover_source = "manual"
+            t.updated_at = utcnow()
+            session.add(t)
     session.commit()
     sync_files_later(tracks)  # the cover goes into the files in the background
     return JSONResponse({"songs": len(tracks)})
@@ -2944,21 +3109,21 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             if t is None:
                 continue
             ctx.progress(i - 1, len(track_ids), t.title)
-            if t.variant not in VARIANTS:  # no longer a variant: "acoustic" is Instrumental now, "8d" nothing
-                t.variant = OLD_VARIANTS.get(t.variant, "original")
-                t.db_dirty = True
-            artist, title = finalize(t.artist, t.title, t.variant)
-            if title != t.title and not t.is_locked("title"):
-                set_field(s, t, "title", title, origin="cleanup")
-            if artist != t.artist:  # format-only change: applied even to hand-edited artists
-                if t.is_locked("artist"):  # still locked; not an edit by you, nothing to check again
-                    from music_organizer.db.models import ChangeLog  # noqa: PLC0415
-                    s.add(ChangeLog(track_id=t.id, field="artist", old_value=t.artist, new_value=artist,
-                                    origin="cleanup"))
-                    t.artist = artist
-                    s.add(t)
-                else:
-                    set_field(s, t, "artist", artist, origin="cleanup")
+            with history.action(s, t, "cleanup", origin="auto") as rec:
+                if t.variant not in VARIANTS:  # no longer a variant: "acoustic" is Instrumental now, "8d" nothing
+                    t.variant = OLD_VARIANTS.get(t.variant, "original")
+                    t.db_dirty = True
+                    rec.origins["variant"] = "cleanup"
+                artist, title = finalize(t.artist, t.title, t.variant)
+                if title != t.title and not t.is_locked("title"):
+                    set_field(s, t, "title", title, origin="cleanup")
+                if artist != t.artist:  # format-only change: applied even to hand-edited artists
+                    if t.is_locked("artist"):  # still locked; not an edit by you, nothing to check again
+                        t.artist = artist
+                        rec.origins["artist"] = "cleanup"
+                        s.add(t)
+                    else:
+                        set_field(s, t, "artist", artist, origin="cleanup")
             sync_track_file(s, t, c)
             s.commit()
     request_export()
@@ -3114,7 +3279,7 @@ def _404():
     raise HTTPException(status_code=404)
 
 
-def _back(track_id: int, error: str = "") -> RedirectResponse:
+def _back(track_id: int, error: str = "", note: str = "") -> RedirectResponse:
     from urllib.parse import quote
-    url = f"/tracks/{track_id}" + (f"?error={quote(error)}" if error else "")
+    url = f"/tracks/{track_id}" + (f"?error={quote(error)}" if error else f"?note={quote(note)}" if note else "")
     return RedirectResponse(url, status_code=303)

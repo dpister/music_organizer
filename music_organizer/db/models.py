@@ -211,14 +211,35 @@ class Untracked(SQLModel, table=True):
     found_at: datetime = Field(default_factory=utcnow)
 
 
-class ChangeLog(SQLModel, table=True):
+class Action(SQLModel, table=True):
+    """One entry of a song's History: one action (a button, an edit, a search) and what it changed (its ChangeLog
+    rows). Undo of it is an action too (undo_of): undoing that one is a redo (services/history.py)."""
     id: int | None = Field(default=None, primary_key=True)
     track_id: int = Field(foreign_key="track.id", index=True)
-    field: str
-    old_value: str = ""
+    key: str = ""  # an app.ACTIONS key (db_wrong, video_local...) or one of history.LABELS (edit, undo...)
+    label: str = ""  # its name when it isn't the key's (Undo: ..., entries from before actions were kept)
+    batch: str = ""  # the same for every song of one bulk action: "Undo for all" undoes them together
+    origin: str = "you"  # you | auto (LibSync did it on its own: a search after an import, the format clean-up)
+    undo_of: int | None = None  # the action this one undid
+    undone_by: int | None = None  # the action that undid this one
+    created_at: datetime = Field(default_factory=utcnow)
+
+
+class ChangeLog(SQLModel, table=True):
+    """What one action changed in one part of the song (services/history.py: kind and key)."""
+    id: int | None = Field(default=None, primary_key=True)
+    track_id: int = Field(foreign_key="track.id", index=True)
+    action_id: int | None = Field(default=None, index=True)
+    # field (a name field: `field` is its name) | entry | rejected | approval | data_approval | cover | video | file
+    # | source | playlist | youtube | state (bookkeeping, never blocks an Undo) | merge
+    kind: str = "field"
+    field: str  # the key of the part: "title", "entry", "source:12", "playlist:3", "youtube:3:<video id>"...
+    old_value: str = ""  # in words, for the page (a name field: its value)
     new_value: str = ""
-    origin: str = "manual"  # manual | import | download | undo | enrich ...
-    undone: bool = False
+    old_data: dict | None = Field(default=None, sa_column=Column(JSON))  # what Undo puts back
+    new_data: dict | None = Field(default=None, sa_column=Column(JSON))
+    origin: str = "manual"  # a name field: what wrote it (manual | database | re-detect | playlist | cleanup | undo...)
+    undone: bool = False  # (entries from before actions were kept)
     created_at: datetime = Field(default_factory=utcnow)
 
 

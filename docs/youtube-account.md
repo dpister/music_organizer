@@ -13,6 +13,10 @@ Only these, each after a confirmation:
 - Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
   `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
   every step at once; if YouTube refuses one, the rest of that playlist isn't tried.
+- Undo of an entry with YouTube steps, with *Also undo on YouTube* ticked (unticked by default; `app.job_undo_youtube`,
+  [history.md](history.md#youtube)).
+
+Every step is noted in the song's History entry too (playlist, video, insert or remove, position).
 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
 
@@ -22,7 +26,7 @@ What is done only locally shows in the song's Video as *Not in playlist* / *Stil
   the old one's position, then the old one removed (never missing). A playlist YouTube sorts itself takes no position.
   Already there: only the old one is removed. Steps are noted at once.
 - YouTube refuses everything: nothing changes in LibSync. Partly done: the song has its new video and a message says
-  what is left. Undo in LibSync never changes YouTube.
+  what is left. Undo changes YouTube only when you tick *Also undo on YouTube*; a dead video can't go back in.
 
 ## Signing in
 Settings → This computer → YouTube playlists (shows the channel and which imported playlists it owns). You register

@@ -10,6 +10,7 @@ from sqlmodel import select
 
 from music_organizer.app import app
 from music_organizer.db.models import AudioFile, ChangeLog, Source, Track
+from music_organizer.services import history
 from music_organizer.importers.youtube_playlist import import_entries
 from music_organizer.metadata import archive
 from music_organizer.metadata.fingerprint import similarity
@@ -336,17 +337,18 @@ def test_find_uploads_only_suggests_when_the_sound_differs(env, session, monkeyp
         assert [w.external_id for w in wrong] == [found[0].external_id]
         page = client.get(f"/tracks/{t.id}").text
         assert "Wrong sources" in page and page.index("Wrong sources") > page.index('id="sources"')
-        # it is in the History, and Undo brings the old video back
+        # it is in the History, and Undo brings the old video back, and the uploads it discarded
         change = session.exec(select(ChangeLog).where(ChangeLog.field == "video")).one()
         assert change.old_value.endswith("(youtube:dead1)") and chosen.external_id in change.new_value
-        client.post(f"/tracks/{t.id}/undo/{change.id}")
+        client.post(f"/tracks/{t.id}/history/{change.action_id}/undo")
         jobs.wait_idle()
         wrong_id = wrong[0].id
         client.post(f"/tracks/{t.id}/sources/{wrong_id}/forget")
     session.expire_all()
     assert preferred_source(session, t).external_id == "dead1" and not preferred_source(session, t).replacement
     # forgotten: back among the suggestions, as before
-    assert videos.wrong_sources(session, t) == [] and [s.id for s in videos.suggestions(session, t)] == [wrong_id]
+    assert videos.wrong_sources(session, t) == []
+    assert sorted(s.id for s in videos.suggestions(session, t)) == sorted(s.id for s in found)
 
 
 def test_upload_window_searches_and_never_uses_on_its_own(env, session, monkeypatch):
@@ -649,10 +651,11 @@ def test_reset_song_goes_back_to_the_imported_video(env, session, monkeypatch):
     own.rejected = False
     session.commit()
     monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
-    reset_song(session, t)
+    with history.action(session, t, "reset_song"):
+        reset_song(session, t)
     session.commit()
     assert [s.external_id for s in session.exec(select(Source).where(Source.track_id == t.id))] == ["dead1", first.external_id]
     assert preferred_source(session, t).id == own.id and not own.replacement
     assert session.get(AudioFile, f.id).source_id == first.id  # the file stays, and where it came from
     last = session.exec(select(ChangeLog).where(ChangeLog.field == "video").order_by(ChangeLog.id.desc())).first()
-    assert last.origin == "reset" and last.new_value.endswith("(youtube:dead1)")
+    assert session.get(history.Action, last.action_id).key == "reset_song" and last.new_value.endswith("(youtube:dead1)")

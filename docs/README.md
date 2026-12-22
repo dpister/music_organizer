@@ -11,6 +11,7 @@ in [failures/](failures/) (one file per run), ideas not built in [plans/open.md]
 | [fields.md](fields.md) | Automatic / hint / lock; when fields are filled in automatically and when not |
 | [uploads.md](uploads.md) | Video states, 18+ and cookies, Check Video, Find another Upload, the upload window, choosing an upload |
 | [duplicates.md](duplicates.md) | Possible duplicates, Merge |
+| [history.md](history.md) | The History: one entry per action, Undo / redo, kept covers and files, YouTube steps |
 | **Names** | |
 | [naming.md](naming.md) | What title, artist, variant and category look like |
 | [anime.md](anime.md) | Series, Info, seasons, anime lookups |

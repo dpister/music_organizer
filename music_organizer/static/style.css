@@ -90,6 +90,13 @@ tr.dead { background: var(--dead-row); }
 tr.review { background: var(--review-row); }
 tr.rejected { opacity: .55; }
 tr.undone { opacity: .5; text-decoration: line-through; }
+table.history td { vertical-align: top; }
+table.history td.when { white-space: nowrap; }
+table.history td.undo { text-align: right; white-space: nowrap; }
+table.history td.undo form { display: inline-block; }
+table.history ul.changes { margin: 2px 0 0; padding-left: 18px; }
+tr.undone ul.changes { text-decoration: line-through; }
+tr.undone { text-decoration: none; }
 td.editable { cursor: text; }
 td.editable:hover { outline: 1px dashed var(--accent); outline-offset: -3px; }
 td.editing form { display: flex; gap: 4px; align-items: center; flex-wrap: wrap; }

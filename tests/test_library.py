@@ -12,7 +12,8 @@ from music_organizer.export.playlists import M3U_MARKER, export_all
 from music_organizer.importers.youtube_playlist import import_entries
 from music_organizer.metadata.covers import COVER_SIZE, normalize_cover
 from music_organizer.metadata.tagger import render_relative_path, sanitize_component
-from music_organizer.services.edits import EditError, set_field, undo_change
+from music_organizer.services import history
+from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import add_to_playlist, create_playlist, delete_playlist, sync_track_file
 
 
@@ -97,10 +98,11 @@ def test_undo(session):
     session.flush()
     set_field(session, t, "title", "B")
     change = session.exec(select(ChangeLog)).one()
-    undo_change(session, change.id)
-    assert t.title == "A"
-    with pytest.raises(EditError):
-        undo_change(session, change.id)
+    act = session.get(history.Action, change.action_id)
+    history.undo(session, act)
+    assert t.title == "A" and t.hinted_fields == [] and t.locked_fields == []  # the lock of the edit went with it
+    with pytest.raises(history.UndoError):
+        history.undo(session, act)
 
 
 def test_invalid_variant_rejected(session):

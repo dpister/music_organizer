@@ -15,7 +15,8 @@ from music_organizer import app as app_module
 from music_organizer.app import app
 from music_organizer.metadata.covers import save_cover
 from music_organizer.config import get_data_dir, load_config, local_dir, save_config
-from music_organizer.db.models import AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import Action, AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.services import history
 from music_organizer.importers import files, youtube_playlist
 from music_organizer.importers.youtube_playlist import ImportReport, import_entries
 from music_organizer.metadata.tagger import read_tags
@@ -1087,9 +1088,27 @@ def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
     assert t.preferred_source_id == found.id and (env.library_path / f.path).exists()
     if fails:
         assert f.source_id == own and binned == []
-    else:
-        assert f.source_id == found.id and f.fingerprint is None and len(binned) == 1 and len(binned[0]) >= len(old_bytes)
+    else:  # the old file is kept for the Undo (on this computer), not in the Recycle Bin
+        assert f.source_id == found.id and f.fingerprint is None and binned == []
+        kept = list((history.kept_dir("files")).iterdir())
+        assert len(kept) == 1 and len(kept[0].read_bytes()) >= len(old_bytes)  # (renamed and tagged before)
         assert (env.library_path / f.path).stat().st_size > 77 * 417 and "old.mp3" not in f.path
+        # Undo: the old video and the old file again; the new file is kept in its turn (for a redo)
+        act = session.exec(select(Action).where(Action.key == "video_local")).one()
+        with TestClient(app) as client:
+            client.post(f"/tracks/{t.id}/history/{act.id}/undo")
+            jobs.wait_idle()
+        session.expire_all()
+        f = audio_file_for(session, t.id)
+        assert session.get(Track, t.id).preferred_source_id == own and f.source_id == own and f.fingerprint == "1:x"
+        assert (env.library_path / f.path).is_file() and len(list(history.kept_dir("files").iterdir())) == 1
+        undo = session.exec(select(Action).where(Action.undo_of == act.id)).one()
+        with TestClient(app) as client:  # redo: the new one again
+            client.post(f"/tracks/{t.id}/history/{undo.id}/undo")
+            jobs.wait_idle()
+        session.expire_all()
+        f = audio_file_for(session, t.id)
+        assert f.source_id == found.id and (env.library_path / f.path).stat().st_size > 77 * 417
 
 
 def test_keep_the_file_remembers_where_it_came_from(env, session, gone, monkeypatch):
@@ -1303,3 +1322,52 @@ def test_country_setting(env, monkeypatch):
         assert 'value="United States (US)"' in page and '<option value="Åland Islands (AX)">' in page
         assert client.post("/settings", data={"country": ""}).json()["country"] == ""  # this computer's again
         assert load_config().country == ""
+
+
+def test_undo_a_playlist_change_on_youtube_too(env, session, linked):
+    """The YouTube steps of an action are in its History entry. Undo asks (unticked) whether to undo them on YouTube
+    too; ticked, the video goes back to its place. Undoing the undo does them again."""
+    t, pl, yt = linked
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/playlists", data={"playlist_id": pl.id, "member": "false", "youtube": "true"})
+        jobs.wait_idle()
+        assert yt.videos() == ["x1"]
+        act = session.exec(select(Action).where(Action.key == "playlist_remove")).one()
+        steps = history.youtube_steps(session, act)
+        assert [(s["op"], s["video_id"], s["position"]) for s in steps] == [("remove", A, 1)]
+        page = client.get(f"/tracks/{t.id}").text
+        assert "Also undo on YouTube" in page and "Remove from playlist" in page
+        # unticked: only LibSync
+        client.post(f"/tracks/{t.id}/history/{act.id}/undo", data={"youtube": "false"})
+        jobs.wait_idle()
+        session.expire_all()
+        assert playlist_names_for(session, t.id) == ["Mine"] and yt.videos() == ["x1"]
+        undo = session.exec(select(Action).where(Action.undo_of == act.id)).one()
+        client.post(f"/tracks/{t.id}/history/{undo.id}/undo")  # redo: out again (it isn't there on YouTube anyway)
+        session.expire_all()
+        assert playlist_names_for(session, t.id) == []
+        redo = session.exec(select(Action).where(Action.undo_of == undo.id)).one()
+        # the redo has no YouTube steps of its own: undo the first entry's again, now ticked
+        client.post(f"/tracks/{t.id}/history/{redo.id}/undo")
+        jobs.wait_idle()
+        session.expire_all()
+        assert playlist_names_for(session, t.id) == ["Mine"]
+        act2 = session.exec(select(Action).where(Action.key == "playlist_remove")).one()
+        assert act2.id == act.id
+    # ticked, on a fresh remove (the video is in the YouTube playlist again)
+    yt.playlists["PL1"].append(("i3", A))
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/playlists", data={"playlist_id": pl.id, "member": "false", "youtube": "true"})
+        jobs.wait_idle()
+        session.expire_all()
+        last = session.exec(select(Action).where(Action.key == "playlist_remove").order_by(Action.id.desc())).first()
+        assert last.id != act.id and yt.videos() == ["x1"]
+        client.post(f"/tracks/{t.id}/history/{last.id}/undo", data={"youtube": "true"})
+        jobs.wait_idle()
+        assert yt.videos() == ["x1", A]  # back at its place
+        session.expire_all()
+        undo = session.exec(select(Action).where(Action.undo_of == last.id)).one()
+        assert [s["op"] for s in history.youtube_steps(session, undo)] == ["insert"]
+        client.post(f"/tracks/{t.id}/history/{undo.id}/undo", data={"youtube": "true"})  # redo, on YouTube too
+        jobs.wait_idle()
+        assert yt.videos() == ["x1"]

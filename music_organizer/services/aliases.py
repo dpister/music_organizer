@@ -274,8 +274,11 @@ def _switch_songs(session: Session, kind: str, keys: set[str], new: str) -> list
             value = join_artists([new if key(p) in keys else p for p in split_artists(t.artist)])
         else:
             value = new if key(getattr(t, f)) in keys else getattr(t, f)
-        if value != getattr(t, f) and set_field(session, t, f, value, origin="cleanup"):
-            changed.append(t)
+        if value != getattr(t, f):
+            from music_organizer.services import history  # noqa: PLC0415
+            with history.action(session, t, "names"):
+                if set_field(session, t, f, value, origin="cleanup"):
+                    changed.append(t)
     return changed
 
 

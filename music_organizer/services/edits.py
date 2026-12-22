@@ -1,12 +1,12 @@
-"""All track metadata changes go through here: locking + change history + undo."""
+"""All track metadata changes go through here: locking and hints, and the History (services/history.py)."""
 from __future__ import annotations
 
-from sqlmodel import Session, select
+from sqlmodel import Session
 
-from music_organizer.db.models import EDITABLE_FIELDS, ChangeLog, Track, utcnow
+from music_organizer.db.models import EDITABLE_FIELDS, Track, utcnow
 from music_organizer.metadata.artists import normalize_artist_field
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
-from music_organizer.services import aliases
+from music_organizer.services import aliases, history
 
 
 # Fields that decide which database entry a song matches.
@@ -35,10 +35,11 @@ def _normalize(field: str, value: str) -> str:
 
 def set_field(session: Session, track: Track, field: str, value: str, origin: str = "manual",
               lock: bool = True) -> bool:
-    """Change one field. Returns True if changed.
+    """Change one field. Returns True if the value changed.
 
     Manual edits lock the field (lock=True) or are saved as a *guess* (lock=False: unlocked, so a database
     match may still correct it, e.g. "Lisa" -> "LiSA"). Automatic edits (origin != manual/undo) skip locked fields.
+    The History: inside an action (services/history.action) the action's entry; outside of one, an entry of its own.
     """
     if field not in EDITABLE_FIELDS:
         raise EditError(f"Field '{field}' is not editable")
@@ -46,7 +47,7 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     automatic = origin not in ("manual", "undo")
     if automatic and track.is_locked(field):
         return False
-    old = getattr(track, field)
+    old, old_mark = getattr(track, field), history.field_mark(track, field)
     if origin == "manual":
         current = [f for f in (track.locked_fields or []) if f != field]
         track.locked_fields = [*current, field] if lock else current
@@ -56,6 +57,7 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
             track.category_source = "manual"  # your choice: playlist defaults never replace it
     if old == value:
         session.add(track)
+        history.field_written(session, track, field, old, old_mark, origin)  # (the mark may have changed)
         return False
     setattr(track, field, value)
     track.updated_at = utcnow()
@@ -69,7 +71,7 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
         if origin == "manual" and field in ("title", "artist"):
             track.name_source, track.name_source_url = "manual", ""
     session.add(track)
-    session.add(ChangeLog(track_id=track.id, field=field, old_value=old, new_value=value, origin=origin))
+    history.field_written(session, track, field, old, old_mark, origin)
     return True
 
 
@@ -82,31 +84,3 @@ def set_lock(session: Session, track: Track, field: str | None, locked: bool) ->
         current.add(field) if locked else current.discard(field)
         track.locked_fields = sorted(current)
     session.add(track)
-
-
-def undo_change(session: Session, change_id: int) -> Track:
-    change = session.get(ChangeLog, change_id)
-    if change is None or change.undone:
-        raise EditError("Nothing to undo")
-    track = session.get(Track, change.track_id)
-    if change.field == "merged":
-        raise EditError("A merge can't be undone")
-    if change.field == "video":  # another upload became the song's video: the one before it is again
-        from music_organizer.services.videos import undo_video_change  # noqa: PLC0415
-        undo_video_change(session, track, change)
-        return track
-    if getattr(track, change.field) != change.new_value:
-        raise EditError(f"'{change.field}' was changed again afterwards; undo the newer change first")
-    setattr(track, change.field, change.old_value)
-    track.updated_at = utcnow()
-    change.undone = True
-    session.add_all([track, change])
-    session.add(ChangeLog(track_id=track.id, field=change.field, old_value=change.new_value,
-                          new_value=change.old_value, origin="undo"))
-    return track
-
-
-def history(session: Session, track_id: int) -> list[ChangeLog]:
-    return list(session.exec(
-        select(ChangeLog).where(ChangeLog.track_id == track_id).order_by(ChangeLog.id.desc())
-    ))

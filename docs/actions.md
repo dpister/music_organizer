@@ -22,7 +22,7 @@ DB approved: skipped. Otherwise:
 5. File renamed and retagged, embedded cover replaced.
 6. Databases unreachable: nothing changes.
 
-History keeps one entry per changed field per check (`log_net_changes`), not the reset and refill separately.
+The History gets one entry for the whole search: the net change, not the reset and refill separately ([history.md](history.md)).
 
 **Recheck changed songs** runs this for every song edited by hand since its last search (`db_edited`). No selection.
 Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
@@ -85,10 +85,11 @@ searched; songs with an entry keep their state. Formats: [files.md](files.md#aud
 ## Song
 ### Reset Song (`app.reset_song`)
 As if just imported and never searched: no entry, no wrong entries, no hints/locks/approvals, names from the video,
-no year, cover = thumbnail (also instead of your own). The imported video is the song's video again (History), and
+no year, cover = thumbnail (also instead of your own). The imported video is the song's video again, and
 uploads found or added since are forgotten (`videos.reset_uploads`, by `Source.origin`); imported uploads lose their
 wrong marks. Kept: an upload that was the song's video and is in a YouTube playlist (else it would show as a new
-song), and the one the file came from. File (renamed, retagged), playlists and History stay.
+song), and the one the file came from. File (renamed, retagged), playlists and History stay. Undo brings all of it
+back, the forgotten uploads included.
 
 ### Delete Song (Actions box, song page)
 `library.delete_song`: names, hints, history, uploads, wrong marks, cover, playlist places go. A song a job works on is

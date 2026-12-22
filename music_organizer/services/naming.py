@@ -160,12 +160,15 @@ def apply_playlist_category(session: Session, playlist: Playlist) -> list[Track]
     changed = []
     if not playlist.default_category:
         return changed
+    from music_organizer.services import history  # noqa: PLC0415
+    batch = history.new_batch()
     for _entry, track in playlist_tracks(session, playlist.id):
         if category_is_guess(session, track):
-            if set_field(session, track, "category", playlist.default_category, origin="playlist"):
-                changed.append(track)
-            track.category_source = "playlist"
-            session.add(track)
+            with history.action(session, track, "playlist_category", batch=batch, merge_within=60):
+                if set_field(session, track, "category", playlist.default_category, origin="playlist"):
+                    changed.append(track)
+                track.category_source = "playlist"
+                session.add(track)
     return changed
 
 
@@ -257,8 +260,8 @@ def free_fields(track: Track) -> list[str]:
 
 def start_from_video(session: Session, track: Track, cfg: Config, force: bool = False) -> dict[str, str]:
     """A database check starts from the song's original state. Every field the algorithm wrote is put
-    back to what the video says (as on import); hints and locked fields stay. Nothing is logged: the caller logs
-    the net change after the check (see log_net_changes). Returns the values before, to restore or compare."""
+    back to what the video says (as on import); hints and locked fields stay. The History gets the net change of the
+    whole action (services/history.action). Returns the values before, to restore or compare."""
     before = {f: getattr(track, f) for f in NAME_FIELDS}
     before["_name_source"], before["_category_source"] = track.name_source, track.category_source
     before["_name_source_url"] = track.name_source_url
@@ -285,29 +288,6 @@ def restore(track: Track, before: dict[str, str]) -> None:
         setattr(track, f, before[f])
     track.name_source, track.category_source = before["_name_source"], before["_category_source"]
     track.name_source_url = before.get("_name_source_url", "")
-
-
-def log_net_changes(session: Session, track: Track, before: dict[str, str], first_log_id: int) -> list[str]:
-    """Replace the step-by-step log entries of one check (reset to the video, then database names) by one entry per
-    field that really changed, so the history and undo stay readable. Returns the changed fields."""
-    session.flush()
-    rows = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == track.id, ChangeLog.id > first_log_id,
-                                                     ChangeLog.field.in_(NAME_FIELDS))))
-    origins = {r.field: r.origin for r in rows}
-    for r in rows:
-        session.delete(r)
-    changed = []
-    for f in NAME_FIELDS:
-        if getattr(track, f) != before[f]:
-            changed.append(f)
-            session.add(ChangeLog(track_id=track.id, field=f, old_value=before[f], new_value=getattr(track, f),
-                                  origin=origins.get(f, "re-detect")))
-    return changed
-
-
-def last_log_id(session: Session) -> int:
-    session.flush()
-    return session.exec(select(ChangeLog.id).order_by(ChangeLog.id.desc())).first() or 0
 
 
 def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool:

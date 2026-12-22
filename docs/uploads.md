@@ -93,13 +93,14 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
 From the window, a pasted link (*Add video link*), or *Use this* on one of the song's own uploads.
 - The video it takes over from is gone or 18+: a **replacement** (`Source.replacement`, names stay). The song's first
   upload is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Check DB).
-- Other found uploads are discarded; wrong sources kept. History field "video"; **Undo** makes the previous upload the
-  video again (never changes YouTube).
-- Then as an import (`app.refresh_after_pick`, also after Undo): the song is searched (names from its own video) and
-  the automatic cover follows (entry's, else the new thumbnail). Own covers stay.
+- Other found uploads are discarded; wrong sources kept.
+- Then as an import (`app.refresh_after_pick`): the song is searched (names from its own video) and the automatic
+  cover follows (entry's, else the new thumbnail). Own covers stay. This lookup is part of the same History entry:
+  **Undo** brings back the previous upload, names, entry, cover, file and the discarded uploads ([history.md](history.md)).
 - **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; m4a/opus only
   when the preview is that stream, else *Download*). With a file: kept, unless *Overwrite*: the new file is made first,
-  the old one goes to the Recycle Bin; on failure the old file stays and the jobs panel says why.
+  the old one is kept on this computer for the Undo (`local_dir()\history\files`, 30 days); on failure the old file
+  stays and the jobs panel says why.
 - `AudioFile.source_id` remembers which upload the sound came from (*Your file* under Sources; no percentage for the one in use).
 - An upload of another song is refused; an unplayable one says why.
 

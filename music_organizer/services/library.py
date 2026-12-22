@@ -7,7 +7,7 @@ from sqlalchemy import func
 from sqlmodel import Session, select, or_
 
 from music_organizer.config import Config, get_data_dir
-from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import Action, AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.services import file_info
 from music_organizer.metadata.tagger import (
     PLAYLIST_SEP, TagData, move_file, render_relative_path, unique_relative_path, write_tags,
@@ -168,7 +168,7 @@ def delete_song(session: Session, track: Track) -> None:
     """The song and everything kept about it leave the database, and its cover. Its file stays where it is: like its
     video in a YouTube playlist, it is an untracked song then (services/untracked.py)."""
     track.preferred_source_id = None
-    for model in (PlaylistEntry, ChangeLog, AudioFile, Source):  # (a file names its source: files first)
+    for model in (PlaylistEntry, ChangeLog, Action, AudioFile, Source):  # (a file names its source: files first)
         for row in session.exec(select(model).where(model.track_id == track.id)):
             session.delete(row)
         session.flush()

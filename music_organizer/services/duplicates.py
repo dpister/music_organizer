@@ -19,7 +19,7 @@ from typing import Callable
 from sqlmodel import Session, func, or_, select
 
 from music_organizer.config import Config
-from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, PlaylistEntry, Source, Track
+from music_organizer.db.models import AudioFile, DuplicatePair, PlaylistEntry, Source, Track
 from music_organizer.metadata import fingerprint
 from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
@@ -135,7 +135,8 @@ def merge(session: Session, keep: Track, other: Track, use_other_file: bool = Fa
             files[other.id].track_id = keep.id
             session.add(files[other.id])
     session.add(keep)
-    session.add(ChangeLog(track_id=keep.id, field="merged", new_value=label, origin="merge"))
+    from music_organizer.services import history  # noqa: PLC0415
+    history.note(session, keep, "merge", label)
     session.flush()
     from music_organizer.services import aliases  # noqa: PLC0415
     aliases.move_song(session, other.id, keep.id, keep.title)  # its titles are names of this song now

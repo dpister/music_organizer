@@ -32,7 +32,7 @@ from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs
 from music_organizer.metadata.title_parser import parse_title
-from music_organizer.services import file_info
+from music_organizer.services import file_info, history
 from music_organizer.services.library import create_playlist, forget_playlist, preferred_source, sync_track_file
 from music_organizer.sources import youtube_account
 from music_organizer.sources.ytdlp import entry_is_dead
@@ -284,12 +284,12 @@ def own_videos(session: Session, track: Track) -> list[str]:
 
 
 def change_on_youtube(session: Session, cfg: Config, pl: Playlist, video_id: str, add: bool,
-                      places: dict[str, list[tuple[str, int]]]) -> None:
-    """Put a video into a YouTube playlist (at the end) or take it out, and note it here. places: what is in the
-    playlist (youtube_account.playlist_places), kept up to date. Raises youtube_account.AccountError."""
+                      places: dict[str, list[tuple[str, int]]], position: int | None = None) -> None:
+    """Put a video into a YouTube playlist (at the end, or at `position`) or take it out, and note it here. places: what
+    is in the playlist (youtube_account.playlist_places), kept up to date. Raises youtube_account.AccountError."""
     if add:
         if video_id not in places:
-            youtube_account.insert_video(cfg, pl.origin_url, video_id)
+            youtube_account.insert_video(cfg, pl.origin_url, video_id, position)
             places[video_id] = []
         src = session.exec(select(Source).where(Source.platform == "youtube", Source.external_id == video_id)).first()
         if src is not None:
@@ -337,11 +337,14 @@ def replace_on_youtube(session: Session, cfg: Config, track: Track, new: Source)
                     raise youtube_account.AccountError("the old video is no longer in it (Import page: Check now)")
                 position = min(at for _row, found in old for _id, at in found)
                 youtube_account.insert_video(cfg, pl.origin_url, new.external_id, position)
+                history.youtube_step(session, track.id, pl.id, new.external_id, "insert", position)
             _now_in(session, pl, new)
             session.commit()  # done on YouTube: kept whatever happens next
             done.append(pl.name)
             for row, found in old:
                 youtube_account.remove_video(cfg, [item_id for item_id, _at in found])
+                if found:
+                    history.youtube_step(session, track.id, pl.id, row.key, "remove", min(at for _id, at in found))
                 row.playlist_ids = [p for p in row.playlist_ids if p != pl.id]
                 session.add(row) if row.playlist_ids else session.delete(row)
                 session.commit()

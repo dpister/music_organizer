@@ -30,7 +30,7 @@ The song whose page you are on stays, with its names, cover, video and file.
 - *Also remove the other video from the YouTube playlist that has both* (unticked, needs sign-in); otherwise the Import
   page lists it as "this song has another video now".
 - The other's names, hints, history and cover are lost; its titles become alternative names of the kept song. History
-  field "merged", **no Undo**. Refused while a job works on either song.
+  entry "Merge into this song", **no Undo**. Refused while a job works on either song.
 
 ## Before an import
 "Maybe you already have it" (a library song with the same title, variant and an artist in common) and "Looks like the

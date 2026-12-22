@@ -10,9 +10,12 @@ Signing in is optional. You do it with a Google app that you registered yourself
   imported playlists, reads whether the videos of your songs are still available (deleted, private, age-restricted or
   blocked in your country; once a day), removes a video from a playlist when you click Delete and confirm it, puts another video in the
   place of a song's old one when you click "Replace song on Youtube", and adds or removes a song's video when you add, remove
-  or delete the song and choose in the confirmation window that YouTube changes too. Nothing else is changed.
+  or delete the song and choose in the confirmation window that YouTube changes too, or when you undo such a change and
+  tick "Also undo on YouTube". Nothing else is changed.
 - **What is stored:** the sign-in (a refresh token), the name and id of your channel and the names of those playlists, in
-  LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). LibSync never sees your password.
+  LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). In a song's History, in your library: which video LibSync
+  added to or removed from which of your playlists, and at which position, so that you can undo it. LibSync never sees
+  your password.
 - **Who gets it:** nobody. It is only sent to Google itself, never sold, shared or used for advertising.
 - **Taking it back:** "Sign out" in LibSync's settings deletes the sign-in and tells Google that it is no longer valid. You can
   also remove the access at https://myaccount.google.com/connections.

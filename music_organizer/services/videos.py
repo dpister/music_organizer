@@ -10,7 +10,6 @@ Rules, states and actions: docs/uploads.md.
 """
 from __future__ import annotations
 
-import re
 import shutil
 import threading
 import time
@@ -23,14 +22,13 @@ import yt_dlp
 from sqlmodel import Session, select
 
 from music_organizer.config import Config, local_dir
-from music_organizer.db.models import AudioFile, ChangeLog, Source, Track, Untracked, utcnow
+from music_organizer.db.models import AudioFile, Source, Track, Untracked, utcnow
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata import archive, http
 from music_organizer.metadata.fingerprint import SAME_SOUND, fpcalc_path, raw_fingerprint, similarity
 from music_organizer.metadata.romaji import contained
 from music_organizer.metadata.title_parser import detect_variant
 from music_organizer.services import jobs
-from music_organizer.services.edits import EditError
 from music_organizer.services.library import absolute_path, audio_file_for, file_exists, names_source, preferred_source
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
@@ -389,21 +387,6 @@ def _add_suggestion(session: Session, track: Track, c: Candidate) -> Source:
     return src
 
 
-def log_label(src: Source | None) -> str:
-    """How an upload is named in the History (and found again by Undo): "Title (youtube:id)"."""
-    if src is None:
-        return ""
-    return f"{src.title or src.external_id} ({src.platform}:{src.external_id})"
-
-
-def _from_log_label(session: Session, track: Track, label: str) -> Source | None:
-    m = re.search(r"\((\w+):([^()]+)\)$", label)
-    if not m:
-        return None
-    return session.exec(select(Source).where(Source.track_id == track.id, Source.platform == m.group(1),
-                                             Source.external_id == m.group(2))).first()
-
-
 def imported(src: Source) -> bool:
     """Did the upload come with the import (not found by a search, not a link you added)? (Uploads from before
     `origin` was recorded: a replacement wasn't imported.)"""
@@ -418,15 +401,14 @@ def own_video(session: Session, track: Track) -> Source | None:
 
 
 def reset_uploads(session: Session, track: Track) -> None:
-    """Reset Song, the video part: as just imported. The imported video is the song's video again (in the History,
-    like any change of video); every upload found or added since is forgotten (suggestions, wrong sources,
+    """Reset Song, the video part: as just imported. The imported video is the song's video again; every upload found or added since is forgotten (suggestions, wrong sources,
     replacements); the imported ones lose their "wrong" marks. An upload that was the song's video stays known
     as the song's, unused, if it is in one of your YouTube playlists (forgotten, it would be listed as a new song) or if
     the song's file came from it."""
     own = own_video(session, track)
     if own is not None:
         own.rejected = False
-        use_upload(session, track, own, origin="reset")
+        use_upload(session, track, own)
         own.replacement = False
         session.add(own)
     keep = own.id if own is not None else None
@@ -450,10 +432,10 @@ def reset_uploads(session: Session, track: Track) -> None:
         session.add(track)
 
 
-def use_upload(session: Session, track: Track, src: Source, origin: str = "manual") -> bool:
+def use_upload(session: Session, track: Track, src: Source) -> bool:
     """Make an upload the song's video. If the one it takes over from is gone or 18+, it is a replacement: it gives
-    the audio and the playlist slot, the names stay the song's own video's. The change is in the History (Undo
-    switches back); the other suggestions are discarded. False if it already was the song's video."""
+    the audio and the playlist slot, the names stay the song's own video's. The other suggestions are discarded. (In
+    the History as part of the action that does it.) False if it already was the song's video."""
     current = preferred_source(session, track)
     if current is not None and current.id == src.id:
         return False
@@ -463,28 +445,8 @@ def use_upload(session: Session, track: Track, src: Source, origin: str = "manua
                            and (current.replacement or not usable(current)))
     track.preferred_source_id = src.id
     session.add_all([src, track])
-    session.add(ChangeLog(track_id=track.id, field="video", old_value=log_label(current), new_value=log_label(src),
-                          origin=origin))
     discard_suggestions(session, track, keep=src.id)
     return True
-
-
-def undo_video_change(session: Session, track: Track, change: ChangeLog) -> None:
-    """Undo of a "video" entry in the History: the upload before it is the song's video again."""
-    current = preferred_source(session, track)
-    if log_label(current) != change.new_value:
-        raise EditError("The song's video was changed again afterwards; undo the newer change first")
-    old = _from_log_label(session, track, change.old_value)
-    if change.old_value and old is None:
-        raise EditError("The upload from before is no longer known")
-    if old is not None:
-        old.rejected = False
-        session.add(old)
-    track.preferred_source_id = old.id if old is not None else None
-    change.undone = True
-    session.add_all([track, change])
-    session.add(ChangeLog(track_id=track.id, field="video", old_value=change.new_value, new_value=change.old_value,
-                          origin="undo"))
 
 
 def discard_suggestions(session: Session, track: Track, keep: int | None = None) -> None:

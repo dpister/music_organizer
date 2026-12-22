@@ -164,7 +164,7 @@ def test_merge(env, session, other_file, into_second):
         page = client.get(f"/tracks/{keep.id}").text
         assert "from a merged song" in page and 'id="duplicates"' not in page and "merged" in page
         change = session.exec(select(ChangeLog).where(ChangeLog.field == "merged")).one()
-        assert "can&#39;t be undone" in client.post(f"/tracks/{keep.id}/undo/{change.id}").text
+        assert "can&#39;t be undone" in client.post(f"/tracks/{keep.id}/history/{change.action_id}/undo").text
     assert keep.preferred_source_id == own and names_source(session, keep).id == own
     f = audio_file_for(session, keep.id)
     assert f.source_id == (theirs if other_file else own)

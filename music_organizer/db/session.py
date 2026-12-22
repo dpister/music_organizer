@@ -56,6 +56,12 @@ def _create_engine() -> Engine:
                 conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
                                      "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
         _migrate_hints(engine)
+        if ("changelog", "action_id") in added:
+            # The History is kept by action now: each entry from before becomes one (services/history.py).
+            from music_organizer.services import history  # noqa: PLC0415
+            with Session(engine) as s:
+                history.migrate_legacy(s)
+                s.commit()
         _engine = engine
     return _engine
 

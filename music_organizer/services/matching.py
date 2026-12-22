@@ -508,11 +508,11 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         # title reads like ours
         attempts += 1
         try:
-            own = [c for c in musicdb.musicbrainz_artist_recordings(split_artists(track.artist)[0]) if allowed(c)]
+            recordings = [c for c in musicdb.musicbrainz_artist_recordings(split_artists(track.artist)[0]) if allowed(c)]
         except Exception:  # noqa: BLE001
             failures += 1
-            own = []
-        alike = [c for c in own if romaji.has_japanese(c.title)
+            recordings = []
+        alike = [c for c in recordings if romaji.has_japanese(c.title)
                  and any(romaji.same_name(_base_title(c.title), t, 80) for t in title_names)]
         if alike:
             r = chosen(entry_fits(session, track, src, musicdb.best_match(

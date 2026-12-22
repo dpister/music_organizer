@@ -323,7 +323,7 @@ def test_check_starts_from_the_video_and_keeps_hints(env, session, monkeypatch):
     t = session.get(Track, t.id)
     assert searched[0] == ("GAME OVER", "Konran-P")  # the video's names, not the old match
     assert (t.title, t.artist, t.db_status, t.data_status) == ("GAME OVER", "Konran-P", "matched", "confident")
-    log = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id)))
+    log = list(session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id, ChangeLog.kind == "field")))
     assert sorted((c.field, c.old_value, c.new_value) for c in log) == [
         ("artist", "Amk", "Konran-P"), ("title", "Music mode", "GAME OVER")]  # one entry per field
 
@@ -855,3 +855,13 @@ def test_show_in_explorer_quotes_only_the_path(monkeypatch):
     monkeypatch.setattr(app_module.procs, "popen", started.append)
     app_module.reveal_in_explorer(PureWindowsPath(r"C:\My Music\supercell, Miku - World is Mine.mp3"))
     assert started == [r'explorer /select,"C:\My Music\supercell, Miku - World is Mine.mp3"']
+
+
+def test_song_jobs_skip_a_song_deleted_while_they_waited(env, session):
+    """Review 2026-12-21: Download crashed on a song deleted while the job was queued."""
+    from music_organizer import app as app_module
+    from music_organizer.db.models import Job
+    from music_organizer.services import jobs
+    job_id = jobs.submit_tracks("download", "Download", app_module.job_download, [12345])
+    jobs.wait_idle()
+    assert session.get(Job, job_id).status == "done"

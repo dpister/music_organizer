@@ -263,7 +263,11 @@ def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list
             track_done(kind, tid)
 
     wrapped.release = release  # type: ignore[attr-defined]
-    return submit(kind, label, wrapped, ids, *args)
+    try:
+        return submit(kind, label, wrapped, ids, *args)
+    except BaseException:
+        release()  # not queued: its songs mustn't show "Checking…" forever
+        raise
 
 
 def track_done(kind: str, track_id: int, ctx: JobContext | None = None) -> None:

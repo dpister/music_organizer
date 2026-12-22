@@ -14,7 +14,7 @@ from music_organizer.db.models import AudioFile, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
-from music_organizer.services import jobs
+from music_organizer.services import history, jobs
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
@@ -157,7 +157,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     rel = render_relative_path(track, cfg, cfg.audio_format).as_posix()
     if existing:
         old = lib / existing.path
-        if old.exists():
+        if old.exists() and not history.keep_file(track.id, old):  # in an action: kept for its Undo
             recycle.recycle(old) if to_bin else old.unlink()
         f = existing
     else:

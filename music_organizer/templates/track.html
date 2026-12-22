@@ -4,6 +4,7 @@
 {% block content %}
 <p><a href="/">{{ icon('arrow-left') }} Library</a></p>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
+{% if note %}<div class="banner warn">{{ icon('info') }} {{ note }}</div>{% endif %}
 
 <div class="detail">
   <div class="cover-col">
@@ -234,12 +235,24 @@
 
     <h3>History</h3>
     <table class="history">
-      {% for c in changes %}
-      <tr class="{% if c.undone %}undone{% endif %}">
-        <td class="muted small">{{ c.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
-        <td>{{ c.origin }}</td><td><strong>{{ c.field }}</strong></td>
-        <td>{{ c.old_value or '—' }} → {{ c.new_value or '—' }}</td>
-        <td>{% if not c.undone and c.origin not in ('undo', 'merge') %}<form method="post" action="/tracks/{{ t.id }}/undo/{{ c.id }}"><button>Undo</button></form>{% endif %}</td>
+      {% for e in changes %}
+      <tr class="{% if e.undone %}undone{% endif %}">
+        <td class="muted small when">{{ e.a.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+        <td><strong>{{ e.label }}</strong>{% if e.a.origin == 'auto' %} <span class="muted small">by LibSync</span>{% endif %}
+          {% if e.undone %}<span class="muted small">· undone</span>{% endif %}
+          <ul class="changes">{% for what, old, new in e.rows %}
+            <li><span class="muted">{{ what }}:</span> {% if old %}{{ old }} → {% endif %}{{ new }}</li>{% endfor %}</ul></td>
+        <td class="undo">{% if not e.a.undone_by %}
+          <form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">
+            {% set redo = e.a.undo_of and e.a.key != 'redo' %}
+            <button {% if not e.can_undo %}disabled{% endif %} title="{{ e.why_not or ('Do it again' if redo else 'Back to how the song was before') }}"
+              {{ ask_undo(e, signed_in) }}>{{ L.history_redo if redo else L.history_undo }}</button>
+          </form>
+          {% if e.batch and e.can_undo %}<form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">
+            <input type="hidden" name="every" value="true">
+            <button title="The same action was done to {{ e.batch }} songs at once: undo it for all of them">{{ L.history_undo_all }} {{ e.batch }}</button>
+          </form>{% endif %}
+        {% endif %}</td>
       </tr>
       {% else %}<tr><td class="muted">No changes yet.</td></tr>{% endfor %}
     </table>

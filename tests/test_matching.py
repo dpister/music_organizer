@@ -246,6 +246,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
         html = client.get("/").text
         assert "Re-detect names" not in html and "</svg> Mark wrong DB Entry" in html
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
+        app_module.jobs.wait_idle()  # (a job: Mark wrong DB Entry of the selected songs)
     session.expire_all()
     t = session.get(Track, track.id)
     assert (t.db_status, t.db_id, t.needs_review) == ("not_found", "", True) and "deezer:1" in t.db_rejected
@@ -490,3 +491,24 @@ def test_what_the_video_says_leaves_out_your_noise_words(env, session):
     env.noise_words = ["xtag"]
     save_config(env)
     assert _video_names(src)[1] == "Lemon"
+
+
+def test_swapped_by_the_anime_database_after_the_artists_recordings_were_read(env, session, monkeypatch):
+    """Review 2026-12-21: the artist's recordings (MusicBrainz, by reading) were kept in the variable of your own
+    entry, so the search again after the anime database's swap thought you had given one, and failed."""
+    t = Track(title="Chiki Chiki Bang Bang", artist="QUEENDOM", category="Anime")
+    session.add(t)
+    session.commit()
+    nothing = lambda title, artist, limit=10: []  # noqa: E731
+    monkeypatch.setattr(musicdb, "musicbrainz_search", nothing)
+    monkeypatch.setattr(musicdb, "PROVIDERS", [nothing])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "musicbrainz_artist_recordings", lambda artist: [])
+    swaps = []
+
+    def swapped_once(session, track, cfg, src=None, candidate=None):
+        swaps.append(track.title)
+        return ["title", "artist"] if len(swaps) == 1 else []
+    monkeypatch.setattr(matching.anime_info, "enrich_anime", swapped_once)
+    assert check_track(session, t, env) == "not_found"
+    assert len(swaps) == 2  # searched again after the swap

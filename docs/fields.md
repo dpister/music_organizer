@@ -10,7 +10,7 @@ What they should look like: [naming.md](naming.md). How a search finds them: [ma
 | Hint (lightbulb, `hinted_fields`) | you (Enter in an edit box) | Searched with; a match may correct it, and the corrected value stays a hint (hint "lisa" → match "LiSA - Gurenge": "LiSA" hint, "Gurenge" automatic). |
 | Locked (`locked_fields`) | you | Taken as true; never changed automatically. |
 
-- Every edit goes through `services/edits.set_field` and is logged (History, Undo on the song page).
+- Every edit goes through `services/edits.set_field`, inside the action it belongs to (History, Undo on the song page: [history.md](history.md)).
 - Same buttons wherever a field is edited (table cell, bulk edit, song page): hint, lock, reset (trash: `naming.reset_field`,
   forgets hint/lock and puts back what an import of the video gives today), cancel. Bulk edit has the reset per field.
 - Hints and locks count as "what the video says" when the Data is judged and when an entry must
