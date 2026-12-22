@@ -151,7 +151,7 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
 
 ---
 
-## Part 2: the library page
+## Part 2: the library page (and the other big pages)
 
 ### The problem
 - `library_rows` builds a full row (`track_view`) for every song of the tab, up to 3000. Each row runs about six
@@ -166,6 +166,15 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
   again. While the next page comes, the page is dimmed and can't be used (`body.page-busy`, base.html: the window has
   no loading bar of its own). Seen 2026-12-22: at the start of a bulk Search Databases the screen stays dimmed for
   a long time, because the page is built again while the new job starts and takes the CPU too.
+- Three other pages build everything on every load. They don't poll, but every button on them loads the page again:
+  - **One playlist** (`/playlists/{id}`): a full `track_view` per song plus `duplicates.find`, the library page's
+    problem for a big playlist.
+  - **The playlists overview** (`/playlists`): every playlist's songs read twice (count, missing files), then a query
+    per song for its file and a check on disk; a song in five playlists is checked five times.
+  - **Names** (`/names`): every song read on every tab (only the Song titles tab and the search need them); every
+    alias read for the "My corrections" count (`aliases.corrections`); the hints (`aliases.hints`) computed over all
+    names of the tab on each load; up to 5000 groups shown at once; every button and every search builds the whole
+    page again.
 
 ### What changes
 1. **Rows from a few queries.** Files, playlists, uploads, playlist members and duplicates for all songs of the page
@@ -186,12 +195,22 @@ for the matching rework ([matching-rework.md](matching-rework.md)).
    dimming, the selection and the scroll position stay. Buttons that change what the page shows (edits of the
    selected songs, playlists, delete) still load it again, short after 1–3. The dimming stays for those, as the
    sign that the next page is coming.
+7. **One playlist** uses the bulk rows of 1 (`track_views`). Pages while scrolling only if playlists get that long.
+8. **The playlists overview:** one query for every playlist's count, one for the files of all members; each file is
+   checked on disk once.
+9. **Names:** the songs only where they are needed (Song titles tab, search); the corrections count from a cheap
+   query, the full lists only on their tab; the hints kept until a name or a pair changes (like `duplicates.find`);
+   the groups in pages while scrolling; the buttons answer with the changed group instead of the whole page where
+   that is simple.
 
 ### Part 2 tests
 - The rows built in bulk are the same as `track_view` for each song (a library with files, playlists, duplicates,
   dead videos).
 - The poll after one edit sends that song only.
-- A library of 5000 generated songs: the page and the poll stay below a set time.
+- A library of 5000 generated songs: the page and the poll stay below a set time; so do a playlist of all of them,
+  the playlists overview and the Names page.
+- The playlists overview shows the same counts and missing files as before; Names shows the same groups, hints and
+  corrections count as before.
 - The UI tests of the library page still pass ([ui.md](../ui.md)).
 - A button that starts a job answers with the jobs panel and the rows, not a redirect; the job is queued once.
 
@@ -265,7 +284,8 @@ shows the other value, and typing it again fixes it. A version column would clos
 7. The guard raises in tests.
 8. ~~Greying out a song while a job works on it~~: dropped, see above. Undo of the song at work stays refused (built
    before); Undo of another song works while a job runs.
-9. Part 2: bulk rows, counts without rows, the light poll, pages while scrolling, `untracked_count`.
+9. Part 2: bulk rows, counts without rows, the light poll, pages while scrolling, `untracked_count`, the Actions
+   box without page loads; then one playlist, the playlists overview, Names.
 10. Part 3: measure, `acquire` without the lock, the cache of answers, fewer searches, several songs at once, the
     second worker.
 
