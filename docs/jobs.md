@@ -1,7 +1,13 @@
 # Background jobs
 
-`services/jobs.py`: one daemon worker thread with its own queue, progress stored in SQLite (`Job`). Long work always
-runs here.
+`services/jobs.py`: two daemon worker threads (lanes), each with its own queue, progress stored in SQLite (`Job`).
+Long work always runs here.
+- **Long lane:** the jobs one after another, as they come.
+- **Quick lane:** a job of one song (`submit_tracks` with one id: a search, a download, a video check) and
+  `QUICK_KINDS` (the playlist export, notices). They don't wait hours behind a bulk check.
+- Two jobs never work on the same song at once: `track_scope` waits while the other lane is on that song.
+- `EXCLUSIVE` kinds (moving the library, renaming every file) start when the other lane is idle; nothing starts
+  beside them.
 
 ## Writing a job
 - `jobs.submit(kind, label, fn, *args, quiet=False)`; `quiet` = not in the jobs panel (checks LibSync starts itself).
@@ -13,10 +19,12 @@ runs here.
 - **Stopping:** `ctx.progress()`, `track_scope()` and waits (`jobs.sleep`, used by `metadata/http.py`; `check_stop`,
   also yt-dlp's progress hooks) raise `JobCancelled` when the job was cancelled or the app is closing. It is a
   `BaseException`: `except Exception` doesn't catch it. The song it was on is not committed.
-- Tests: the `env` fixture waits for the worker (`jobs.wait_idle`) before leaving a test's database; a job must never
+- Tests: the `env` fixture waits for the workers (`jobs.wait_idle`) before leaving a test's database; a job must never
   run in the next test.
 
 ## Behaviour
+- The log has a line per song with its online calls per service (`app.for_song`, `http.counting`), and one per job
+  with the totals and the calls per song: what part 3 of [plans/performance.md](plans/performance.md) is measured with.
 - ✕ Stop (`jobs.cancel`): the running job stops after the song it is on (that song stays as it was before; earlier
   songs keep their result) with "Stopped after N of M songs"; a queued job never starts. Quit and Restart stop it the
   same way (`jobs.request_stop`).

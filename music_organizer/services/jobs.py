@@ -1,4 +1,9 @@
-"""Tiny background job runner: one worker thread, progress stored in SQLite.
+"""Tiny background job runner: two worker threads (lanes), progress stored in SQLite.
+
+- The long lane runs the jobs one after another, as they come.
+- The quick lane runs the jobs of one song (a search, a download, a video check) and the export of the playlists:
+  they don't wait hours behind a bulk check. Two jobs never work on the same song at once (`track_scope` waits for
+  the other lane), and moving the library or renaming every file runs alone (EXCLUSIVE).
 
 A job can be stopped (✕ Stop in the jobs panel, or the app closing). It stops at the next `ctx.progress()` (the
 start of a song) or while it waits for a service (`jobs.sleep`, used by `metadata/http.py`); the song it was on
@@ -26,15 +31,31 @@ class JobCancelled(BaseException):
     `except Exception` around provider calls don't swallow it."""
 
 
-_queue: queue.Queue[tuple[int, str, Callable[..., Any], tuple]] = queue.Queue()
-_worker: threading.Thread | None = None
-_state = threading.Condition()       # guards everything below
+QUICK_KINDS = {"export", "notice"}  # jobs that are short whatever they are given
+EXCLUSIVE = {"move", "rename"}  # nothing else runs meanwhile
+
+
+class _Lane:
+    def __init__(self, name: str):
+        self.name = name
+        self.queue: queue.Queue[tuple[int, str, str, Callable[..., Any], tuple]] = queue.Queue()
+        self.thread: threading.Thread | None = None
+        self.current: tuple[int, str] | None = None  # (job id, label) of the running job
+        self.kind = ""  # of the running job
+        self.wake = threading.Event()  # set: the running job should stop now
+
+
+_lanes = {"long": _Lane("long"), "quick": _Lane("quick")}
+_state = threading.Condition()       # guards everything below and the lanes
 _unfinished = 0                      # submitted, not finished
-_current: tuple[int, str] | None = None  # (job id, label) of the running job
 _cancelled: set[int] = set()         # jobs asked to stop
-_wake = threading.Event()            # set: the running job should stop now
 _stopping = threading.Event()        # set: the app is closing, no job runs any more
-_local = threading.local()           # .job_id on the worker thread while a job runs
+_local = threading.local()           # .job_id and .lane on a worker thread while a job runs
+
+
+def _lane_for(kind: str, args: tuple) -> _Lane:
+    one_song = bool(args) and isinstance(args[0], list) and len(args[0]) == 1
+    return _lanes["quick"] if kind not in EXCLUSIVE and (kind in QUICK_KINDS or one_song) else _lanes["long"]
 
 
 class JobContext:
@@ -53,19 +74,21 @@ class JobContext:
 
 
 def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: bool = False) -> int:
-    """quiet: not in the jobs panel (a check that LibSync starts on its own)."""
-    global _unfinished, _worker
+    """quiet: not in the jobs panel (a check that LibSync starts on its own). A job of one song (its first argument
+    a list of one id: submit_tracks) or of QUICK_KINDS goes to the quick lane."""
+    global _unfinished
     with Session(get_engine()) as s:
         job = Job(kind=kind, label=label, dismissed=quiet)
         s.add(job)
         s.commit()
         job_id = job.id
+    lane = _lane_for(kind, args)
     with _state:
         _unfinished += 1
-        if _worker is None:
-            _worker = threading.Thread(target=_work, name="job", daemon=True)
-            _worker.start()
-    _queue.put((job_id, label, fn, args))
+        if lane.thread is None:
+            lane.thread = threading.Thread(target=_work, args=(lane,), name=f"job-{lane.name}", daemon=True)
+            lane.thread.start()
+    lane.queue.put((job_id, kind, label, fn, args))
     return job_id
 
 
@@ -84,7 +107,7 @@ def sleep(seconds: float) -> None:
     if seconds <= 0:
         return
     in_job = getattr(_local, "job_id", None) is not None
-    if (_wake if in_job else _stopping).wait(seconds):
+    if (_local.lane.wake if in_job else _stopping).wait(seconds):
         if not in_job:
             raise JobCancelled
         check_stop()
@@ -98,9 +121,10 @@ def cancel(job_id: int) -> bool:
             return False
     with _state:
         _cancelled.add(job_id)
-        if _current and _current[0] == job_id:
-            _wake.set()
-            return True
+        for lane in _lanes.values():
+            if lane.current and lane.current[0] == job_id:
+                lane.wake.set()
+                return True
     _finish(job_id, "cancelled", "Stopped before it started.", only_if="queued")
     return True
 
@@ -111,22 +135,24 @@ def stopping(job_id: int) -> bool:
 
 
 def running_label() -> str | None:
-    """The label of the job running now (Quit / Restart say what they would stop)."""
+    """The label of the job running now (Quit / Restart say what they would stop); two: both."""
     with _state:
-        return _current[1] if _current else None
+        labels = [lane.current[1] for lane in _lanes.values() if lane.current]
+    return " and ".join(labels) or None
 
 
 def running() -> tuple[int, str] | None:
-    """(id, label) of the job running now."""
+    """(id, label) of the job running now (the long lane's first)."""
     with _state:
-        return _current
+        return next((lane.current for lane in _lanes.values() if lane.current), None)
 
 
 def request_stop() -> None:
     """The app is closing: the running job stops at its next check, no other job starts. Returns at once (safe in
     a signal handler); stop_all() also waits."""
     _stopping.set()
-    _wake.set()
+    for lane in _lanes.values():
+        lane.wake.set()
 
 
 def stop_all(timeout: float = 5.0) -> bool:
@@ -139,25 +165,27 @@ def stop_all(timeout: float = 5.0) -> bool:
             s.add(job)
         s.commit()
     with _state:
-        return _state.wait_for(lambda: _current is None, timeout)
+        return _state.wait_for(lambda: all(lane.current is None for lane in _lanes.values()), timeout)
 
 
 def resume() -> None:
     """Undo stop_all() (tests)."""
     _stopping.clear()
     with _state:
-        if _current is None:
-            _wake.clear()
+        for lane in _lanes.values():
+            if lane.current is None:
+                lane.wake.clear()
 
 
 # ---- the worker ----
 
-def _work() -> None:
+def _work(lane: _Lane) -> None:
     global _unfinished
+    _local.lane = lane
     while True:
-        job_id, label, fn, args = _queue.get()
+        job_id, kind, label, fn, args = lane.queue.get()
         try:
-            _run(job_id, label, fn, args)
+            _run(lane, job_id, kind, label, fn, args)
         except Exception:  # noqa: BLE001 - the worker must survive (e.g. the database went away in a test)
             log.exception("Job %s could not be run", job_id)
         finally:
@@ -166,13 +194,21 @@ def _work() -> None:
                 _state.notify_all()
 
 
-def _run(job_id: int, label: str, fn: Callable[..., Any], args: tuple) -> None:
-    global _current
+def _may_start(lane: _Lane, kind: str) -> bool:
+    """(under _state) An exclusive job starts when nothing else runs; nothing starts while one runs."""
+    others = [x for x in _lanes.values() if x is not lane]
+    if kind in EXCLUSIVE:
+        return all(x.current is None for x in others)
+    return all(x.kind not in EXCLUSIVE for x in others if x.current)
+
+
+def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any], args: tuple) -> None:
     with _state:
+        _state.wait_for(lambda: _may_start(lane, kind) or _stopping.is_set() or job_id in _cancelled)
         skip = _stopping.is_set() or job_id in _cancelled
         if not skip:
-            _current = (job_id, label)
-            _wake.clear()
+            lane.current, lane.kind = (job_id, label), kind
+            lane.wake.clear()
     if skip:
         with _state:
             _cancelled.discard(job_id)
@@ -187,8 +223,9 @@ def _run(job_id: int, label: str, fn: Callable[..., Any], args: tuple) -> None:
             s.commit()
         status, message = "done", None
         _local.job_id = job_id
+        ctx = JobContext(job_id)
         try:
-            result = fn(JobContext(job_id), *args)
+            result = fn(ctx, *args)
             if isinstance(result, str):
                 message = result
         except JobCancelled:
@@ -199,10 +236,15 @@ def _run(job_id: int, label: str, fn: Callable[..., Any], args: tuple) -> None:
             log.exception("Job '%s' failed", label)
         finally:
             _local.job_id = None
+        if getattr(ctx, "calls", None):  # (app.for_song: the online calls of its songs)
+            from music_organizer.metadata import http  # noqa: PLC0415 - (http imports jobs)
+            n = ctx.songs_counted
+            log.info("Job '%s': %s songs went online; calls: %s; per song: %s", label, n, http.calls_text(ctx.calls),
+                     ", ".join(f"{p} {c / n:.1f}" for p, c in ctx.calls.most_common() if not p.endswith(" kept")))
         _finish(job_id, status, message)
     finally:
         with _state:
-            _current = None
+            lane.current, lane.kind = None, ""
             _cancelled.discard(job_id)
             _state.notify_all()
 
@@ -351,10 +393,25 @@ def finish_job(job_id: int, message: str) -> bool:
     return True
 
 
+_songs_at_work: dict[int, threading.Thread] = {}  # (under _state) song -> the worker working on it
+
+
 @contextmanager
 def track_scope(kind: str, track_id: int, ctx: JobContext):
-    """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done."""
+    """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done. While the other lane
+    works on the same song, this one waits for it (a stop ends the wait)."""
+    me = threading.current_thread()
+    with _state:
+        while _songs_at_work.get(track_id, me) is not me:
+            _state.wait(0.5)
+            check_stop()
+        mine = track_id not in _songs_at_work
+        _songs_at_work[track_id] = me
     try:
         yield
     finally:
+        if mine:
+            with _state:
+                _songs_at_work.pop(track_id, None)
+                _state.notify_all()
         track_done(kind, track_id, ctx)

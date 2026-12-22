@@ -17,11 +17,14 @@ import threading
 import time
 import urllib.error
 import urllib.request
-from collections import deque
+from collections import Counter, deque
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import date, datetime
 
+from music_organizer.metadata import answers
 from music_organizer.services import jobs, replay
 
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
@@ -132,6 +135,38 @@ _usage_path = None
 _unsaved = 0
 
 
+_counting = threading.local()  # .calls: a Counter while counting() runs in this thread
+
+
+@contextmanager
+def counting() -> Iterator[Counter]:
+    """The calls this thread makes meanwhile, per provider; "<provider> kept": answered from the cache, not asked
+    (the log line per song: app.for_song). Nested: the outer count gets them too."""
+    outer = getattr(_counting, "calls", None)
+    calls: Counter = Counter()
+    _counting.calls = calls
+    try:
+        yield calls
+    finally:
+        _counting.calls = outer
+        if outer is not None:
+            outer.update(calls)
+
+
+def _calls_now(provider: str) -> None:
+    calls = getattr(_counting, "calls", None)
+    if calls is not None:
+        calls[provider] += 1
+
+
+def calls_text(calls: Counter) -> str:
+    """'itunes 4, deezer 3, musicbrainz 2 (answered from the cache: 5)', most first."""
+    asked = sorted(((n, p) for p, n in calls.items() if not p.endswith(" kept")), reverse=True)
+    kept = sum(n for p, n in calls.items() if p.endswith(" kept"))
+    text = ", ".join(f"{p} {n}" for n, p in asked) or "no calls"
+    return text + (f" (answered from the cache: {kept})" if kept else "")
+
+
 def _limit(provider: str) -> Limit:
     return LIMITS.get(provider, DEFAULT_LIMIT)
 
@@ -173,7 +208,9 @@ def save_usage() -> None:
 
 def acquire(provider: str, min_interval: float = 0.0) -> None:
     """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used.
-    Never with the database write lock held (services/replay.py)."""
+    The next free slot is reserved under the lock and waited for outside it: a wait for one provider never holds
+    up a call to another (or another thread's later slot of the same one). Never with the database write lock
+    held (services/replay.py)."""
     global _unsaved
     replay.guard(provider)
     lim = _limit(provider)
@@ -182,25 +219,22 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
         _load_usage()
         if lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day:
             raise LimitReached(f"{provider}: daily budget of {lim.per_day} calls used")
-        recent = _recent.setdefault(provider, deque())
-        while True:
-            now = time.monotonic()
-            while recent and now - recent[0] > 60:
-                recent.popleft()
-            waits = [_last_call.get(provider, 0) + gap - now]
-            if lim.per_minute is not None and len(recent) >= lim.per_minute:
-                waits.append(recent[0] + 60 - now)
-            wait = max(waits)
-            if wait <= 0:
-                break
-            jobs.sleep(wait)  # ends at once when the job is stopped or the app closes
-        _last_call[provider] = now
-        recent.append(now)
+        recent = _recent.setdefault(provider, deque())  # the slots taken, in order (some may lie ahead)
+        now = time.monotonic()
+        while recent and now - recent[0] > 60:
+            recent.popleft()
+        at = max(now, _last_call.get(provider, -1e9) + gap)
+        if lim.per_minute is not None and len(recent) >= lim.per_minute:
+            at = max(at, recent[-lim.per_minute] + 60)  # at most per_minute slots in any 60 s
+        _last_call[provider] = at
+        recent.append(at)
         _usage["calls"][provider] = _usage["calls"].get(provider, 0) + 1
         _usage["total"][provider] = _usage["total"].get(provider, 0) + 1
+        _calls_now(provider)
         _unsaved += 1
         if _unsaved >= 10:
             save_usage()
+    jobs.sleep(at - time.monotonic())  # ends at once when the job is stopped or the app closes
 
 
 def _note_status(provider: str, ok: bool, note: str = "") -> None:
@@ -312,10 +346,21 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
               accept: str = "*/*", breaker: bool = True, content_type: str = "application/json",
               headers: dict[str, str] | None = None, method: str | None = None) -> bytes:
     """headers: more request headers (the YouTube Data API's Authorization). method: "DELETE"; None: GET, or POST
-    with data. In a replay unit the answer is kept for the song (services/replay.py)."""
+    with data. In a replay unit the answer is kept for the song (services/replay.py); the databases' answers are
+    also kept for weeks (metadata/answers.py)."""
     key = ("http", provider, url, data, accept, method, content_type)
-    return replay.online(key, lambda: _get_bytes(url, provider, min_interval, data, accept, breaker, content_type,
-                                                 headers, method))
+
+    def ask() -> bytes:
+        if method is None:
+            body = answers.kept(provider, url, data, key)
+            if body is not None:
+                _calls_now(provider + " kept")
+                return body
+        body = _get_bytes(url, provider, min_interval, data, accept, breaker, content_type, headers, method)
+        if method is None:
+            answers.keep(provider, key, body)
+        return body
+    return replay.online(key, ask)
 
 
 def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None, accept: str, breaker: bool,

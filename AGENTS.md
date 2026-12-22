@@ -34,7 +34,7 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **What YouTube's errors mean** is decided only in `sources/ytdlp.classify_error` / `read_video`; "try again later"
   never marks a video dead. Cookies only via `ytdlp.base_opts(cookies=True)` where needed.
 - **A new `Track` column** you set or the app concludes belongs in `services/file_info.KEPT` (the `LIBSYNC` tag).
-- **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope`, call `ctx.progress()`
+- **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope` (two lanes run at once: it keeps two jobs off one song), call `ctx.progress()`
   at the start of each song, go online before renaming files, commit per song. `JobCancelled` is a `BaseException`
   ([docs/jobs.md](docs/jobs.md)).
 - **Never online while holding the database write lock:** a song job that goes online runs each song in a replay unit

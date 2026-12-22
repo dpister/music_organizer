@@ -15,7 +15,7 @@ The finished plans (app lifecycle, dead videos) are described as built in [app-l
 - Merging two songs: direction, playlists on YouTube, History: [merge.md](merge.md).
 
 ## Performance and matching
-- Before the full library import: no database lock while a job is online (built), the library page (built), API usage:
+- Before the full library import: no database lock while a job is online (built), the library page (built), API usage (built; two items moved to the matching rework):
   [performance.md](performance.md).
 - Later, after that import and in its own session: game music, and `check_track` / `detect()` rebuilt as stages that
   don't write. What has to change and when: [matching-rework.md](matching-rework.md).

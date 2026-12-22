@@ -1,6 +1,7 @@
 """Music Organizer web UI. Run:  .venv\\Scripts\\python -m music_organizer"""
 from __future__ import annotations
 
+import contextlib
 import copy
 import functools
 import html
@@ -42,7 +43,7 @@ from music_organizer.export.playlists import export_all
 from music_organizer.importers.files import AlreadyThere, import_file
 from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
 from music_organizer.metadata.covers import normalize_cover, save_cover
-from music_organizer.metadata import http, musicdb
+from music_organizer.metadata import answers, http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
@@ -91,6 +92,7 @@ async def lifespan(_app: FastAPI):
         return
     get_engine()
     jobs.mark_interrupted_jobs()
+    answers.forget_old()  # (kept answers too old to be used again)
     for note in library_dir.take_notices():  # "Your data moved into the library", "The library moved"
         if not (note.get("job") and jobs.finish_job(note["job"], note["message"])):
             jobs.submit("notice", note["label"], lambda _ctx, msg=note["message"]: msg)
@@ -431,15 +433,25 @@ def for_song(ctx: jobs.JobContext, done: int, total: int, track_id: int, work, l
     """One song of a job, in a replay unit (services/replay.py): `work(s, track)` runs again after each online answer
     it needs while it holds the write lock, so it counts and collects nothing itself: what it returns is the song's
     result, committed. None: the song is gone. No commit before its last online call."""
+    title = ""
+
     def run(s: Session):
+        nonlocal title
         track = s.get(Track, track_id)
         if track is None:
             return None
-        ctx.progress(done, total, (label or (lambda t: t.title))(track))
+        title = (label or (lambda t: t.title))(track)
+        ctx.progress(done, total, title)
         result = work(s, track)
         s.commit()
         return result
-    return replay.unit(run)
+    with http.counting() as calls:  # the calls per song and service, in the log (docs/plans/performance.md, part 3)
+        result = replay.unit(run)
+    if calls:
+        logging.getLogger("libsync").info("Calls for song %s “%s”: %s", track_id, title, http.calls_text(calls))
+        ctx.calls = getattr(ctx, "calls", Counter()) + calls  # type: ignore[attr-defined]
+        ctx.songs_counted = getattr(ctx, "songs_counted", 0) + 1  # type: ignore[attr-defined]
+    return result
 
 
 def job_export(ctx: jobs.JobContext) -> str:
@@ -715,10 +727,17 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     return status
 
 
-def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = False, own: str = "", by: str = "you") -> str:
+def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = False, own: str = "", by: str = "you",
+                 fresh: bool = False) -> str:
     """accept: use the doubtful entry each song has ("Use found DB Entry"), as if it had matched.
     own: "<entry id>|<store country>" of the entry you gave ("Add own DB Entry"): only that entry is judged.
-    by: you | auto (LibSync searched on its own: after an import), for the History."""
+    by: you | auto (LibSync searched on its own: after an import), for the History.
+    fresh: the databases are asked again, not answered from the kept answers (Search Databases of one song)."""
+    with answers.fresh() if fresh else contextlib.nullcontext():
+        return _job_check_db(ctx, track_ids, accept, own, by)
+
+
+def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own: str, by: str) -> str:
     c, batch = cfg(), history.new_batch()
     key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
@@ -1667,7 +1686,7 @@ def _row_change(request: Request, session: Session, track: Track, action: str, h
         forget_wrong_entries(session, track)
     elif action == "db-search":
         if not track.user_approved:  # approved without DB entry: a search does nothing
-            jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
+            jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id], False, "", "you", True)
     elif action == "db-accept":
         jobs.submit_tracks("check", f"Use the entry for {track.title}", job_check_db, [track_id], True)
     elif action == "db-notfound":
@@ -1712,7 +1731,7 @@ def bulk_playlist(session: SessionDep, playlist_id: Annotated[int, Form()], ids:
 def detail_check(track_id: int, session: SessionDep):
     track = session.get(Track, track_id) or _404()
     if not track.user_approved:  # approved without DB entry: a search does nothing
-        jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id])
+        jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id], False, "", "you", True)
     return _back(track_id)
 
 
@@ -3411,16 +3430,30 @@ async def save_settings(request: Request):
 
 # ---------------- online services ----------------
 
+def _services_ctx() -> dict:
+    n, size = answers.size()
+    return {"services": http.status_report(), "kept": {"answers": n, "mb": size / 1e6,
+                                                       "search_days": answers.SEARCH_AGE // answers.DAY,
+                                                       "entry_days": answers.ENTRY_AGE // answers.DAY}}
+
+
 @app.get("/services", response_class=HTMLResponse)
 def services_page(request: Request):
-    return render(request, "services.html", services=http.status_report())
+    return render(request, "services.html", **_services_ctx())
 
 
 @app.post("/services/check", response_class=HTMLResponse)
 def services_check(request: Request):
     """"Check now": ask every service one small question, then show the list again."""
     http.check_all()
-    return render(request, "_services.html", services=http.status_report())
+    return render(request, "_services.html", **_services_ctx())
+
+
+@app.post("/services/forget-answers")
+def services_forget_answers():
+    """Empty the kept answers (metadata/answers.py): every song's next search asks the databases again."""
+    answers.clear()
+    return RedirectResponse("/services", status_code=303)
 
 
 @app.post("/settings/noise", response_class=HTMLResponse)

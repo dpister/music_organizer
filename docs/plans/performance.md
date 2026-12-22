@@ -11,7 +11,8 @@ The whole library is going to be imported. Three things get worse with every son
 
 **State (2026-12-22):** parts 1 and 2 are built (part 2 without the Names items, see there). Greying out a song at
 work (step 8) is dropped (decided 2026-12-22). How it works now: [jobs.md](../jobs.md#replay-units-no-write-lock-while-online),
-[ui.md](../ui.md#the-library-pages-rows). Part 3 is not built.
+[ui.md](../ui.md#the-library-pages-rows). Part 3: 1, 2, 3 and 6 built; 4 and 5 moved to the matching rework
+([matching-rework.md](matching-rework.md), sections 6 and 7).
 
 The matching itself is not changed here. Reworking it (game music, `check_track` as stages) comes later, in its
 own session: [matching-rework.md](matching-rework.md).
@@ -251,8 +252,18 @@ Built 2026-12-22: 1–8 (3 and 4 differently, see below); 9 left (Names is fast 
   provider's call too.
 
 ### What changes
+Built 2026-12-22: 1, 2, 3, 6. 4 and 5 moved to [matching-rework.md](matching-rework.md) (sections 6 and 7): they
+change or may change which entries are found, and are decided with the numbers of a real run (the log lines of 1):
+- **4 (fewer searches)** changes which entries are found. It needs a run of real songs before and after
+  (`docs/failures/`), which takes the network; and it overlaps with the matching rework.
+- **5 (several songs at once)** pays off only where the calls spread over several services. If iTunes dominates the
+  per-song counts it gains little; the kept answers (3) already take the repeated calls away. Its risk: module-level
+  state in the matching code used from several threads at once.
+
 1. **Measure first.** The calls per song and per provider for a sample of real songs (the Services page counts them
    per day; a log line per song with its calls). That decides which of the following pay off.
+   Built: `http.counting()` per thread; `app.for_song` logs "Calls for song N “title”: itunes 4, deezer 3 ...
+   (answered from the cache: 5)", and each job a line with its totals and the calls per song.
 2. **`acquire` waits without the lock.** It reserves its slot under the lock and sleeps outside it. Needed before
    anything runs in parallel.
 3. **A cache of answers that lasts.** The answers part 1 keeps per song are also saved
@@ -260,6 +271,7 @@ Built 2026-12-22: 1–8 (3 and 4 differently, see below); 9 left (Names is fast 
    searches 30 days, entries by id 90 days, never errors. A check again, or another song by the same artist, asks
    nothing. *Check now* on the Services page and a "search again" of one song ask afresh. The Services page shows
    the cache's size, with a button to empty it.
+   Built: `metadata/answers.py`, in `get_bytes` (below the answers part 1 keeps per song); [apis.md](../apis.md#kept-answers).
 4. **Fewer searches per song.** Stop at the first provider whose match is sure, in the order of `musicdb.PROVIDERS`
    (Deezer first). iTunes only when Deezer isn't sure, or for the Japanese store. The free-text fallback with
    fewer readings on the slow providers. Each change is checked against `tests/test_matching.py` and a saved run of
@@ -277,12 +289,15 @@ Built 2026-12-22: 1–8 (3 and 4 differently, see below); 9 left (Names is fast 
    needed before it.
 6. **Quick jobs don't wait behind a long check.** A second worker for short jobs (one download, one song's check,
    export), or the long checks yield between songs. To be decided when 5 is built.
+   Built: a quick lane (jobs of one song, the export, notices) beside the long one; two jobs never on one song at
+   once; moving the library and renaming every file run alone ([jobs.md](../jobs.md)).
 
 ### Part 3 tests
 - The cache: a second check of the same song makes no call; an old answer is asked again; an error is never kept.
 - `acquire`: two providers in two threads don't wait for each other.
 - Parallel songs: three songs whose providers block, all three wait at once; the counts are right; stopping the job
   stops all three.
+- Built: tests/test_answers.py (the cache, the counts, `acquire`), tests/test_jobs.py (the lanes).
 
 ---
 
@@ -311,7 +326,8 @@ shows the other value, and typing it again fixes it. A version column would clos
    box without page loads; then one playlist, the playlists overview, Names. Done 2026-12-22 except Names (not
    needed for now: measured).
 10. Part 3: measure, `acquire` without the lock, the cache of answers, fewer searches, several songs at once, the
-    second worker.
+    second worker. Done 2026-12-22: measuring, `acquire`, the cache, the second worker. Fewer searches and several
+    songs at once: moved to [matching-rework.md](matching-rework.md).
 
 Then the import of the whole library, and after it the matching rework ([matching-rework.md](matching-rework.md)).
 

@@ -150,3 +150,63 @@ def test_stop_button_in_the_jobs_panel(env):
         html = client.get("/jobs").text
         assert "cancelled" in html and "Stopped after 1 of 2." in html
         assert f'/jobs/{job_id}/stop' not in html
+
+
+def test_a_job_of_one_song_doesnt_wait_behind_a_long_one(env):
+    go_on, order = threading.Event(), []
+
+    def long_job(ctx, ids):
+        for tid in ids:
+            with jobs.track_scope("check", tid, ctx):
+                order.append(("long", tid))
+                if tid == 1:
+                    go_on.wait(5)
+
+    def one_song(ctx, ids):
+        with jobs.track_scope("download", ids[0], ctx):
+            order.append(("quick", ids[0]))
+            go_on.set()
+
+    jobs.submit_tracks("check", "Many songs", long_job, [1, 2])
+    _wait_for(lambda: order == [("long", 1)])
+    jobs.submit_tracks("download", "One song", one_song, [9])
+    jobs.wait_idle(5)
+    assert order == [("long", 1), ("quick", 9), ("long", 2)]  # (the long one waited for go_on until then)
+
+
+def test_two_jobs_never_work_on_one_song_at_once(env):
+    inside, seen = threading.Event(), []
+
+    def long_job(ctx, ids):
+        with jobs.track_scope("check", 7, ctx):
+            inside.set()
+            time.sleep(0.3)
+            seen.append("long done")
+
+    def one_song(ctx, ids):
+        with jobs.track_scope("download", 7, ctx):
+            seen.append("quick")
+
+    jobs.submit_tracks("check", "Two songs", long_job, [7, 8])
+    assert inside.wait(5)
+    jobs.submit_tracks("download", "Song 7", one_song, [7])
+    jobs.wait_idle(5)
+    assert seen == ["long done", "quick"]
+
+
+def test_moving_the_library_runs_alone(env):
+    started, go_on, seen = threading.Event(), threading.Event(), []
+
+    def one_song(ctx, ids):
+        started.set()
+        go_on.wait(5)
+        seen.append("song")
+
+    jobs.submit_tracks("check", "One song", one_song, [1])
+    assert started.wait(5)
+    jobs.submit("move", "Move the library", lambda ctx: seen.append("move"))
+    time.sleep(0.2)
+    assert seen == []  # waits for the song's job
+    go_on.set()
+    jobs.wait_idle(5)
+    assert seen == ["song", "move"]

@@ -1,7 +1,8 @@
 # Matching rework: game music and `check_track` as stages (not built, later)
 
 Written 2026-12-22. Not for now: this waits for the performance work ([performance.md](performance.md)) and for the
-import of the whole library. Open points it takes over from the code review: 3.8, 4.1, 4.2, 4.4 (the cleanup).
+import of the whole library. Open points it takes over from the code review: 3.8, 4.1, 4.2, 4.4 (the cleanup), and
+from the performance plan's part 3: 4 (fewer searches per song) and 5 (several songs at once), sections 6 and 7.
 
 ## Why later
 - **Game music is not covered.** Today "Game" is only a guess: the title parser calls anything with "OST",
@@ -60,13 +61,41 @@ Questions to answer with real songs, not decided:
 - **Title parsing.** Track numbers, "- Main Theme", "(Extended)", "1 Hour" versions, `[Game Name] OST - Piece`.
   Real titles go into `tests/test_title_parser.py`.
 
+### 6. Fewer searches per song (performance plan, part 3 item 4)
+Moved here 2026-12-22: it changes which entries are found, so it belongs with the stages and is measured the same way.
+- Today every song asks Deezer, iTunes and MusicBrainz (and the Japanese stores for Japanese names); without a match
+  also the swapped search, the artist's recordings, several free-text searches and the description. iTunes (one
+  call per 3 s, 2000 a day) sets the pace.
+- The idea: stop at the first provider whose match is sure, in the order of `musicdb.PROVIDERS` (Deezer first); iTunes
+  only when Deezer isn't sure, or for the Japanese store; the free-text fallback with fewer readings on the slow
+  providers. With stages (1) this is the loop's "stop at the first sure match", per provider.
+- What decides it: the log lines "Calls for song N …" and the job's calls per song (built in the performance plan),
+  from a check of the imported library; and the same songs checked before and after, the differences written down
+  in `docs/failures/`. A song found before must still be found, with the same entry.
+- The kept answers (`metadata/answers.py`) already take away the calls asked again; this is about the first check.
+
+### 7. Several songs at once (performance plan, part 3 item 5)
+Moved here 2026-12-22. A job checks a few songs (3, say) at the same time, each in its own replay unit and thread.
+The services' limits stay shared ([apis.md](../apis.md#limits)): it gains the time a song waits for one service
+while the others are idle, not more calls.
+- Worth it only if the calls spread over several services. If nearly every song waits for iTunes, the songs still go
+  at iTunes' pace. The log's calls per song tell (after 6, which changes them).
+- The risk is the results, not the code: songs checked one after another learn from each other. A song's check
+  writes alternative names (`aliases.add`) and the artist's spelling the next song of that artist then uses, and
+  leaves kept answers. Checked at the same time, the second song doesn't see them yet, and may be named differently
+  than in a check one by one. To compare like 6: the same songs one by one and three at once.
+- Also to check then: `ctx.progress()` and `jobs.check_stop()` / `jobs.sleep()` from the extra threads (they know
+  the job by a thread-local: the threads must get it, or a stop wouldn't reach them); pykakasi (`metadata/romaji.py`)
+  used from several threads; the counts and lists of a job added up after each song (already so: `app.for_song`).
+
 ## When
 1. After [performance.md](performance.md) parts 1–3 are built (the lock, the library page, API usage).
 2. After the whole library is imported and checked once: collect what is not found or wrong, by kind (game, anime,
    other), into `docs/failures/`.
 3. Then, in its own session, in this order: stages and the plan (1), `detect()` without writes (2),
    `_localized_artists` (3), the swapped reading once (4): no change in results, the existing matching tests decide.
-   Then game music (5), stage by stage, against the collected failures.
+   Then fewer searches (6), measured against the import's check. Then game music (5), stage by stage, against the
+   collected failures. Several songs at once (7) last, if the calls per song still spread over several services.
 
 ## Keep in mind until then
 - New matching rules go into `check_track` as they are today: small, and noted here if they make the rework bigger.

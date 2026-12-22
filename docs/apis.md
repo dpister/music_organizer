@@ -7,6 +7,7 @@ What each service is used for, its limits and what is sent. How the answers are 
 - Every call goes through `http.get_json` / `get_bytes` / `download`; before each yt-dlp call `http.acquire("youtube")`.
 - Never while holding the database write lock: inside a replay unit an answer is kept for the song and the call made
   with no transaction open; elsewhere `replay.guard` logs it ([jobs.md](jobs.md#replay-units-no-write-lock-while-online)).
+- The databases' answers are kept for weeks: [Kept answers](#kept-answers).
 - A new service needs a `Limit` in `LIMITS`, an entry in `SERVICES` (name, use, a small `probe` request for "Check
   now") and a row here.
 - User-Agent `LibSync/0.1 ( https://github.com/dpister/music_organizer )`: the repo, never an email address.
@@ -35,6 +36,8 @@ Not a service of the app: the launcher's daily `pip install -U yt-dlp[default]` 
 ## Limits
 At or below what each service publishes; "ours" where nothing is published. Per minute = rolling 60 s; the daily budget
 resets at local midnight (also while running). A call waits for the gap and the per-minute limit; it is never dropped.
+`http.acquire` reserves the next free slot under its lock and waits outside it: a wait for one service never holds
+up a call to another. The limits are per computer (IP address, key), not per connection: threads share them.
 
 | Service | Gap | /min | /day | Based on |
 |---|---|---|---|---|
@@ -67,6 +70,16 @@ AniList and iTunes set the pace of a full check (a few seconds per song).
   are still verified.
 - `http.download` (programs): 1 MB pieces, one counted call, gives up after 30 s without a byte, stops on job stop, never pauses the service.
 - No music database reachable: the song is "unavailable" and keeps its names; only AnisongDB down: the earlier anime stays.
+
+## Kept answers
+`metadata/answers.py`, in `local_dir()\cache\answers.sqlite` (per computer, not the library database).
+- The answers of Deezer, iTunes, MusicBrainz, AcoustID, AnimeThemes, Jikan, AniList, ANN, AnisongDB and VocaDB are
+  kept: searches (a URL with search / query= / term= / q= / filter, or a POST body) for 30 days, an entry by its id
+  for 90. A song searched again, or another song by the same artist, asks nothing ("kept" in the log's call counts).
+- Never kept: errors (also 404), your YouTube account, images, downloads, the Wayback Machine, GitHub.
+- Asked again: Search Databases of one song (row menu, song page: `job_check_db(fresh=True)`, `answers.fresh()`);
+  Check now never uses them. The Services page shows their number and size, with **Empty** (asks first).
+- Too old to be used: deleted at app start.
 
 ## Status and counting (Services page)
 - Calls are counted per service, today and all time, in `local_dir()\api_usage.json` (per computer), with the last known
