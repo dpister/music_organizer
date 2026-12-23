@@ -123,8 +123,6 @@ def restore_song(track: Track, info: dict[str, Any], tags: Any) -> bool:
         if name in ("db_url", "db_cover_url", "name_source_url"):
             value = _link(value)
         setattr(track, name, value)
-    if song.get("locked") is True:  # the whole-track lock of older versions: every field locked
-        track.locked_fields = list(EDITABLE_FIELDS)
     if track.db_status == "unavailable":
         track.db_status = ""
     track.title, track.artist, track.series = tags.title or track.title, tags.artist, tags.album

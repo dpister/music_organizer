@@ -57,8 +57,7 @@ LABELS = {
     "edit": "Edit", "reset_field": "Reset field", "undo": "Undo", "redo": "Redo", "lookup": "Look up with the new video",
     "playlist_add": "Add to playlist", "playlist_remove": "Remove from playlist", "playlist_category": "Playlist category",
     "cleanup": "Format clean-up", "names": "Names page", "import": "Import", "legacy": "Change",
-    # Entries made by actions that are gone (from older versions)
-    "redetect": "Re-detect names", "lock": "Lock",
+    "redetect": "Re-detect names",
 }
 # Actions whose Undo the next search may take back: the page says how to keep it.
 SEARCHES = {"db_search", "db_accept", "data_auto", "video_check", "lookup", "redetect"}
@@ -88,7 +87,7 @@ def _column(name: str, value: Any) -> Any:
 
 
 def field_mark(track: Track, field: str) -> str:
-    """The mark of the field itself (the whole-track lock is part of `state`)."""
+    """The mark of the field: lock, hint or ""."""
     return "lock" if field in (track.locked_fields or []) else "hint" if field in (track.hinted_fields or []) else ""
 
 

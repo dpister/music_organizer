@@ -1062,16 +1062,6 @@ def test_a_song_that_is_there_stays_as_it_is(env, session, tmp_path):
     assert session.exec(select(Source).where(Source.external_id == B)).one().track_id == mine.id  # known now
 
 
-def test_old_whole_song_lock_in_a_file_locks_every_field(env, session, tmp_path):
-    from music_organizer.db.models import EDITABLE_FIELDS
-    path = tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu")
-    tags = ID3(path)
-    tags.add(TXXX(encoding=3, desc="LIBSYNC", text='{"v":1,"song":{"locked":true,"needs_review":true}}'))
-    tags.save(path)
-    t = files.import_file(session, env, path, ImportReport())
-    assert t.locked_fields == list(EDITABLE_FIELDS)
-
-
 @pytest.mark.parametrize("text", ["", "x", "[]", '{"v":1}', '{"v":1,"song":5,"uploads":{"a":1},"audio":3}',
     '{"v":1,"song":{"locked_fields":["id","title",4],"db_url":"javascript:x","locked":"yes","series_id":"1","theme":7},'
     '"uploads":[1,{"id":5},{"id":"web:1","url":"file:///c"},{"id":"youtube:ddddddddddd","length":"long","title":[]}]}'])

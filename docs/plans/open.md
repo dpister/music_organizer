@@ -1,19 +1,27 @@
 # Open ideas (not built)
 
-Work in progress: [review/open-points.md](../review/open-points.md) (what the reviews left open) and
-[matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that don't write; after
-the full library import).
+Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
+don't write, the open code review points; after the full library import).
 
 ## Videos
 - **No file, no sound check:** a candidate upload of a song with a MusicBrainz recording could be checked through
   AcoustID.
 - **Better audio:** offer "Download again" when a replacement has clearly better audio (`Source.best_abr` is stored).
+- **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.
 
-## YouTube playlists
+## Files
+- **Conversion in the app**, never from a lossy format to a better one (mp3 → opus): those get "Download again as
+  <format>" instead. Songs whose file isn't in the format set in Settings are flagged.
+- **Volume normalisation** of the files, automatic.
+
+## Playlists
 - A collected list of YouTube changes confirmed in one go.
+- **Spotify export** (one way): playlists made there and kept in step with songs added / removed in LibSync and on
+  YouTube.
 
 ## Pages
 - **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
+- **Simpler Actions box:** shorter names, fewer options; some only in a row's state menus or on the song page.
 
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).
