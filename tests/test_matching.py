@@ -490,6 +490,52 @@ def test_swapped_by_the_anime_database_after_the_artists_recordings_were_read(en
     assert len(swaps) == 2  # searched again after the swap
 
 
+def test_the_search_after_the_anime_databases_swap_finds_the_song(env, session, monkeypatch):
+    """The anime database has title and artist the other way round: the music databases are asked again with its
+    names, once (a second swap doesn't search a third time)."""
+    t = Track(title="QUEENDOM", artist="Chitty Chitty Bang Bang", category="Anime")  # the video wrote it reversed
+    session.add(t)
+    session.flush()
+    src = Source(track_id=t.id, external_id="q", url="u", title="QUEENDOM - Chitty Chitty Bang Bang", duration=200)
+    session.add(src)
+    session.flush()
+    t.preferred_source_id = src.id
+    session.commit()
+    asked = []
+
+    def deezer(title, artist):
+        asked.append((title, artist))
+        # (only with the anime database's names: the first search's own reversed reading finds nothing either)
+        return [cand("Chitty Chitty Bang Bang", "QUEENDOM", duration=201)] if swaps and artist == "QUEENDOM" else []
+    nothing = lambda title, artist, limit=10: []  # noqa: E731
+    monkeypatch.setattr(musicdb, "musicbrainz_search", nothing)
+    monkeypatch.setattr(musicdb, "PROVIDERS", [deezer, nothing])
+    monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
+    monkeypatch.setattr(musicdb, "musicbrainz_artist_recordings", lambda artist: asked.append(("recordings", artist)) or [])
+    monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
+    swaps = []
+
+    def anime_database(session, track, cfg, src=None, candidate=None):
+        swaps.append((track.title, track.artist))
+        if track.title != "QUEENDOM":
+            return []
+        track.title, track.artist = track.artist, track.title
+        return ["title", "artist"]
+    monkeypatch.setattr(matching.anime_info, "enrich_anime", anime_database)
+    assert check_track(session, t, env) == "matched"
+    assert swaps[0] == ("QUEENDOM", "Chitty Chitty Bang Bang")
+    assert ("recordings", "Chitty Chitty Bang Bang") in asked  # the first search went as far as the artist's recordings
+    assert (t.title, t.artist) == ("Chitty Chitty Bang Bang", "QUEENDOM")
+
+    monkeypatch.setattr(musicdb, "PROVIDERS", [lambda title, artist: []])  # found nowhere
+    monkeypatch.setattr(matching.anime_info, "enrich_anime", lambda session, track, cfg, src=None, candidate=None:
+                        swaps.append(1) or ["title", "artist"])  # an anime database that swaps every time
+    t.db_dirty = True
+    swaps.clear()
+    assert check_track(session, t, env) == "not_found"
+    assert len(swaps) == 2  # searched again once, not again after the second swap
+
+
 def test_library_artist_sees_an_artist_changed_in_the_same_session(session):
     """The artist index is built once per session (matching._artist_index), and again when another song's artist
     changes."""
