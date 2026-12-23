@@ -2,10 +2,10 @@
   <form hx-post="/tracks/{{ t.id }}/field/{{ field }}" hx-target="closest tr" hx-swap="outerHTML"
         onsubmit="const i = this.elements.value; if (!i.value.trim() &amp;&amp; i.dataset.current) i.value = i.dataset.current">
     {# A box to type in that also lists the labels already in the library (the datalists of the Edit data box).
-       The browser doesn't offer what you typed before (autocomplete off). Category and Variant have fixed options:
+       The browser doesn't offer what you typed before (autocomplete off). Category and Version have fixed options:
        a dropdown you can type in to filter (class combo, base.html). #}
     {% if field == 'variant' %}
-      {# starts empty, so the list shows every variant; left empty, the variant stays as it is #}
+      {# starts empty, so the list shows every version; left empty, the version stays as it is #}
       {% set current = VARIANT_LABELS.get(value, value) %}
       <input name="value" value="{{ value if error else '' }}" placeholder="{{ current if not error else '' }}" data-current="{{ t.variant }}"
              list="labels-variant" class="combo" autocomplete="off" autofocus>

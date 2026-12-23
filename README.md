@@ -92,8 +92,8 @@ Deleting, replacing or adding videos in your YouTube playlists needs a sign-in w
 ## How it works
 - **Track** = the song. **Source** = one upload or link of it, e.g. a YouTube video (it can die and be replaced). **AudioFile** = the file on disk.
 - Importing a playlist snapshots every video (title, channel, length, thumbnail), so a deleted video never loses the song.
-- **Names are only trusted when a database confirms them** (title, artist, variant and length must agree) or when you
-  approve them. Variants (nightcore, slowed, remix…) are kept apart from the original.
+- **Names are only trusted when a database confirms them** (title, artist, version and length must agree) or when you
+  approve them. Versions (nightcore, slowed, remix…) are kept apart from the original.
 - **Editing:** click a cell. The lightbulb saves a hint (searched with; a database may still correct it), the lock
   saves and locks it (never changed automatically). Every change has history and undo.
 - **Alternative names** (romaji / English / Japanese, old artist names) are on the **Names** page.

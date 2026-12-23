@@ -34,7 +34,7 @@ video says otherwise. Data approved. Nothing else searched.
 ### Add own DB Entry
 A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_from_link` / `fetch_entry`,
 `check_track(own=...)`). Only that entry is judged; it is **never discarded**.
-- Same checks as a found entry: title, artist, variant, length, [fits the video](matching.md#fits-the-video).
+- Same checks as a found entry: title, artist, version, length, [fits the video](matching.md#fits-the-video).
 - Downloaded song: if AcoustID is sure the file is another artist's recording or another song of the same artists,
   the entry is doubted. MusicBrainz entries compare by recording id; Deezer/Apple by artist and title, with the
   fingerprint-vs-video rules (alternative names count; across scripts the artist decides).

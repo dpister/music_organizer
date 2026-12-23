@@ -52,7 +52,7 @@ Four places read a video's "X - Y" either way round: the swapped search in `chec
   `anime_info.enrich_anime`, `title_parser.without_edit_kind`; for series `anime.series_display` /
   `clean_series_name` / `title_case`.
 - The hard-coded lists in `title_parser.py` are of two kinds. **Junk** (`BUILTIN_NOISE`: "Official Video", "Lyrics",
-  "HD"): removing it is all it does. **Markers** that decide something: the variant patterns (variant, length check),
+  "HD"): removing it is all it does. **Markers** that decide something: the version patterns (version, length check),
   OP / ED / OST (series, Info, category), "TV size" (a shorter length), the edit kinds ("Radio Edit" is the song, "(No
   Opera Edit)" a fan edit).
 - Steps: (a) one clean-up module with junk and markers apart, used by the parser and the matching (no change in

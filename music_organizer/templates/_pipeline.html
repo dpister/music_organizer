@@ -25,7 +25,7 @@
       {% if r.left %}<div class="menu-note">A video of it is still in your YouTube playlist {{ r.left|join(', ') }}, but not in that playlist in LibSync</div>{% endif %}
       {% if r.src and not r.dead %}<a class="menu-link" href="{{ r.src.url }}" target="_blank" rel="noopener">{{ icon('external-link') }} Open video</a>{% endif %}
       {% if r.dead or r.age or not r.src or r.suggested %}
-      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and variant) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
+      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% endif %}
       {% if r.swap_in %}{{ act(t.id, 'video_youtube', L.video_youtube, 'On YouTube, the song\'s video takes the place of its old one in “' ~ r.swap_in|join('”, “') ~ '”, and the old one is removed from it. Undo in the History can take it back on YouTube too', off=yt.why) }}{% endif %}
       {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video, then Add source link">{{ L.video_search }}</a>{% endif %}
@@ -60,7 +60,7 @@
       {% if t.db_url %}<a class="menu-link" href="{{ t.db_url }}" target="_blank" rel="noopener">{{ icon('external-link') }} Open {{ t.db_source }} entry</a>{% endif %}
       {# same order as the Database line of the Actions box; only what applies to this song is shown #}
       {% if t.db_status == 'doubt' and t.db_id %}{{ act(t.id, 'db_accept', L.db_accept,
-             'The entry is right (length / variant / names as the database has them): fill the song from it') }}{% endif %}
+             'The entry is right (length / version / names as the database has them): fill the song from it') }}{% endif %}
       {% if not t.user_approved %}{{ act(t.id, 'db_search', L.db_search, 'Search the music databases again, starting from what the video says (your hints and locked fields stay)') }}{% endif %}
       <button type="button" hx-post="/tracks/{{ t.id }}/act/db_own" data-ask="{{ N.db_own }}" data-ask-text="{{ OWN_ENTRY_HELP }}" data-ask-placeholder="https://www.deezer.com/track/…" data-ask-ok="{{ N.db_own }}" {{ swap_row|safe }} title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
       {% if t.user_approved %}{{ act(t.id, 'db_unapprove', L.db_unapprove, 'Take back your approval: the song can be searched again') }}

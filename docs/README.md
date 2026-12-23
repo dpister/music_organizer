@@ -13,7 +13,7 @@ in [failures/](failures/) (one file per run), ideas not built in [plans/open.md]
 | [duplicates.md](duplicates.md) | Possible duplicates, Merge |
 | [history.md](history.md) | The History: one entry per action, Undo / redo, kept covers and files, YouTube steps |
 | **Names** | |
-| [naming.md](naming.md) | What title, artist, variant and category look like |
+| [naming.md](naming.md) | What title, artist, version and category look like |
 | [anime.md](anime.md) | Series, Info, seasons, anime lookups |
 | [matching.md](matching.md) | Trust, search order, fits the video, fingerprints, voice synths, channel artist, romaji sources |
 | [aliases.md](aliases.md) | Alternative names (Names page) |

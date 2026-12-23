@@ -54,7 +54,7 @@ you keep in *Delete Song* is untracked afterwards.
 | Still in the YouTube playlist, but this song has another video now | Replaced locally. Not importable: *Delete* removes it from YouTube, *Replace Video on YouTube* swaps it. |
 | Still in the YouTube playlist: its song was merged into … | A source of a merged song; the song uses another video. Not importable, like the row above ([duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)). |
 | Found before as another source of … | Importing makes it that song's video. |
-| Maybe you already have it | A song with the same title, variant and a shared artist; importing makes a second song. |
+| Maybe you already have it | A song with the same title, version and a shared artist; importing makes a second song. |
 
 Importing puts a song into the ticked playlists and the one typed in (created if needed); a video also into the
 playlist it is in on YouTube. With nothing ticked or typed, importing files asks first.

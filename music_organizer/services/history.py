@@ -50,7 +50,7 @@ DATES = {"db_checked_at", "rejected_at", "last_checked", "created_at"}
 SOURCE_FLAGS = ("track_id", "rejected", "suggested", "replacement", "origin")
 FILE_COLUMNS = ("path", "source_id", "format", "bitrate", "size", "fingerprint")
 FIELD_NAMES = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "category": "Category",
-               "variant": "Variant", "year": "Year"}
+               "variant": "Version", "year": "Year"}
 
 # Names of actions that aren't buttons (app.ACTIONS has the others).
 LABELS = {

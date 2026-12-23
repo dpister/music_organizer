@@ -25,7 +25,7 @@
   <div class="main-col">
     <div class="fields">
       {% for field, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Series / Game / Album'), ('theme', 'Info'),
-                              ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
+                              ('category', 'Category'), ('variant', 'Version'), ('year', 'Year')] %}
       <form method="post" action="/tracks/{{ t.id }}/field/{{ field }}" class="fieldform">
         <input type="hidden" name="page" value="detail">
         <label for="f-{{ field }}">{{ label }}
@@ -82,7 +82,7 @@
       {% elif t.db_status == 'doubt' %}<p>{{ icon('triangle-alert', 'warn') }} Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
         but it doesn't fit: {{ t.db_note }}</p>
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Search again later.</p>
-      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and search again, or approve the name yourself.</p>{% endif %}
+      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or version above and search again, or approve the name yourself.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
         'youtube': 'YouTube thumbnail', 'file': 'from the imported file', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
@@ -146,7 +146,7 @@
     {% if r.dead or r.age %}<p class="muted small srcnote">{{ r.video }}: {{ (r.src.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}.
       {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another source.{% endif %}</p>
     <div class="row srcactions">
-      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and variant) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
+      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video and paste it below">{{ L.video_search }}</a>{% endif %}
     </div>{% endif %}
     <table class="sources">

@@ -5,5 +5,5 @@
   {% if comparing %}<span class="muted">Comparing the sound with your audio file…</span>
   {% elif sound is none %}<span class="muted">Sound not compared ({{ best.sound_note or best.unavailable_reason or 'the song has no audio file' }})</span>
   {% elif sound >= 0.9 %}{{ icon('check', 'ok') }} Sounds the same as your audio file ({{ (sound * 100)|round|int }} %)
-  {% else %}{{ icon('triangle-alert', 'warn') }} Sounds different from your audio file ({{ (sound * 100)|round|int }} %): another recording or variant?{% endif %}
+  {% else %}{{ icon('triangle-alert', 'warn') }} Sounds different from your audio file ({{ (sound * 100)|round|int }} %): another recording or version?{% endif %}
 </span>

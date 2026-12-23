@@ -24,7 +24,7 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
   behind are removed. Many songs at once: `app.job_sync_files`.
 
 ## What is written into a file
-- Ordinary tags: title, artist, series (album), category (genre), year, variant, playlists (`PLAYLISTS` / Grouping,
+- Ordinary tags: title, artist, series (album), category (genre), year, version, playlists (`PLAYLISTS` / Grouping,
   joined by "; "), cover.
 - The link: `SOURCE_ID` (`youtube:<id>`) and the address in the comment: the song's video.
 - `LIBSYNC` (JSON, `services/file_info.py`): the source the sound came from (if not the song's video); the song's

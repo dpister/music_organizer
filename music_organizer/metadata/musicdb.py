@@ -318,13 +318,13 @@ def length_check(variant: str, yt: float | None, db: float | None) -> tuple[bool
     if ok:
         return True, ""
     if variant not in ("nightcore", "sped_up") and 0.68 <= r <= 0.93:
-        hint = "maybe a nightcore / sped-up version? Set the variant and check again"
+        hint = "maybe a nightcore / sped-up version? Set the version and search again"
     elif variant not in ("slowed", "slowed_reverb") and yt > db and yt - db <= 75 and r < 1.25:
         # A video a little longer than the song is nearly always an intro/outro (AMVs, lyric videos)
         hint = (f"the video is {_fmt(yt - db)} longer, probably an intro/outro (or a slowed version?). "
                 "Once downloaded, the audio fingerprint can confirm the song")
     elif variant not in ("slowed", "slowed_reverb") and 1.07 <= r <= 1.5:
-        hint = "maybe a slowed version? Set the variant and check again"
+        hint = "maybe a slowed version? Set the version and search again"
     elif r < 0.6:
         hint = "maybe a TV-size / short version?"
     else:

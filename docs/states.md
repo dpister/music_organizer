@@ -42,7 +42,7 @@ The menu still names every playlist mismatch.
   column is covered without being listed. (Not a rollback: that would also undo what the caller did before.)
 - **Wrong DB entries** (`db_rejected`): left out of every search of this song; listed on the song page.
 - **Not in DB → Search DB** when a new search could find something (`matching.might_be_found_now`): you hint or lock title,
-  artist, series or variant; the song is downloaded (with an AcoustID key: the search can listen); another source becomes
+  artist, series or version; the song is downloaded (with an AcoustID key: the search can listen); another source becomes
   its video (not a replacement); wrong entries are forgotten; an AcoustID key is entered for the first time (downloaded
   songs). Songs with an entry or DB-approved are not touched; apart from your hints and locks they are not in *Search DB for changed songs*.
 - The song page describes the found and each wrong entry ("Title · Artist · Album (2019) · 4:12", `Track.db_previews`,
@@ -94,7 +94,7 @@ Only through something you do, or something going offline.
 | Part | Turns orange when |
 |---|---|
 | Video | A playlist import or check, the daily account check, a download or *Check Video* finds it gone, blocked, members only or 18+. |
-| Database | You edit title, artist, series or variant; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
+| Database | You edit title, artist, series or version; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
 | Data | A search judges differently; you remove the Data approval or the entry. |
 | Cover | You choose No Cover, or an automatic cover has no thumbnail to fall back on. |
 | Audio File | The audio file is no longer where the app put it. |

@@ -5,9 +5,9 @@
              data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
   {% macro mark(field) %}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}{% endmacro %}
-  {# the value of Info, Category, Variant as the cells and the More info column show it #}
+  {# the value of Info, Category, Version as the cells and the More info column show it #}
   {% macro shown(field) -%}
-    {#- Category and Variant: the same pill; the usual value (Music, Original) in plain text #}
+    {#- Category and Version: the same pill; the usual value (Music, Original) in plain text #}
     {%- if field == 'category' %}{% if t.category %}<span class="tagpill{% if t.category == 'Music' %} plain{% endif %}">{{ t.category }}</span>{% else %}—{% endif %}
     {%- elif field == 'variant' %}<span class="tagpill{% if t.variant == 'original' %} plain{% endif %}">{{ VARIANT_LABELS.get(t.variant, t.variant) }}</span>
     {%- else %}{{ t[field] or '—' }}{% endif %}{{ mark(field) }}
@@ -20,9 +20,9 @@
       title="{% for other, d in r.duplicates %}{{ other.artist }} - {{ other.title }}: {{ d.why }}. {% endfor %}Click to compare them">{{ icon('copy') }} Possible duplicate</a>{% endif %}
   </td>
   {% endfor %}
-  {# a narrow table: Info, Category and Variant on top of each other, each one edited on its own #}
+  {# a narrow table: Info, Category and Version on top of each other, each one edited on its own #}
   <td class="c-more">
-    {% for field, label in [('theme', 'Info'), ('category', 'Category'), ('variant', 'Variant')] %}
+    {% for field, label in [('theme', 'Info'), ('category', 'Category'), ('variant', 'Version')] %}
     <div class="moreitem" hx-get="/tracks/{{ t.id }}/edit/{{ field }}" hx-target="closest td" hx-swap="outerHTML" title="{{ label }}: click to edit">{{ shown(field) }}</div>
     {% endfor %}
   </td>

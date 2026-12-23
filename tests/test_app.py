@@ -892,6 +892,6 @@ def test_bulk_edit_says_why_it_did_nothing(matched_song, session):
     with TestClient(app) as client:
         r = client.post("/tracks/bulk", data={"ids": [matched_song.id], "action": "set:variant",
                                               "value_variant": "no such variant", "back": "q=gur"})
-        assert r.status_code == 200 and "Unknown variant" in r.text and "?q=gur&amp;error=" not in r.text
+        assert r.status_code == 200 and "Unknown version" in r.text and "?q=gur&amp;error=" not in r.text
     session.expire_all()
     assert session.get(Track, matched_song.id).variant == "original"

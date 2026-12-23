@@ -104,7 +104,7 @@
       <div class="row actrow">
         <span class="steplabel">Video</span>
         <button name="action" value="video_check" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
-        <button name="action" value="video_find" data-job title="Search YouTube for other sources of the selected songs with the same length and variant. Nothing is replaced: the sources wait in the song's Video menu (Show alternative sources), where you choose.">{{ L.video_find }}</button>
+        <button name="action" value="video_find" data-job title="Search YouTube for other sources of the selected songs with the same length and version. Nothing is replaced: the sources wait in the song's Video menu (Show alternative sources), where you choose.">{{ L.video_find }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
@@ -163,7 +163,7 @@
       <legend>Edit data</legend>
       <div class="bulkgrid">
         {% for f, label in [('title', 'Title'), ('artist', 'Artist'), ('series', 'Origin'), ('theme', 'Info'),
-                            ('category', 'Category'), ('variant', 'Variant'), ('year', 'Year')] %}
+                            ('category', 'Category'), ('variant', 'Version'), ('year', 'Year')] %}
         <div class="bulkline">
           {# Origin: its long name when the box is wide (style.css) #}
           <label for="bulk-{{ f }}">{% if f == 'series' %}<span class="lablong">Series / Game / Album</span><span class="labshort">{{ label }}</span>{% else %}{{ label }}{% endif %}</label>
@@ -195,8 +195,8 @@
   <thead><tr>
     <th><input type="checkbox" id="selall" title="Select all"></th>
     <th></th>{{ th('title', 'Title', 'c-title') }}{{ th('artist', 'Artist', 'c-artist') }}{{ th('series', 'Origin', 'c-series', 'Origin: the series, game or album', 'Series / Game / Album') }}
-    {{ th('theme', 'Info', 'c-info') }}{{ th('category', 'Category', 'c-category') }}{{ th('variant', 'Variant', 'c-variant') }}
-    <th class="c-more" title="More info: Info, Category and Variant">More info</th>
+    {{ th('theme', 'Info', 'c-info') }}{{ th('category', 'Category', 'c-category') }}{{ th('variant', 'Version', 'c-variant') }}
+    <th class="c-more" title="More info: Info, Category and Version">More info</th>
     <th class="c-state" title="State: Video, Database, Data, Cover and Audio File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
   </tr></thead>
   <tbody id="track-rows" data-since="{{ since }}" data-query="{{ query }}">

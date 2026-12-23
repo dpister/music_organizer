@@ -94,5 +94,5 @@ playlist has the new one: the song shows *Not in playlist*, as it should.
 
 ## Entries from before actions were kept
 Old History rows are entries of their own (key `legacy`), named after their origin. Their Undo puts back the value
-only (no mark was recorded): a name of the entry's set (title, artist, variant, series) marks the Database as *Search
+only (no mark was recorded): a name of the entry's set (title, artist, version, series) marks the Database as *Search
 DB*.

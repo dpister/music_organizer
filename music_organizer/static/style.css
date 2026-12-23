@@ -713,7 +713,7 @@ button.link { background: none; border: 0; padding: 0; font: inherit; color: var
 table.library th.c-more, table.library td.c-more { padding: 0; font-size: 0; line-height: 0; visibility: hidden; }
 table.library :is(th, td).c-more > * { display: none; }
 /* Library table in a narrow space (a smaller window, or the jobs panel open): no File name column (it can't be
-   edited anyway); Info, Category and Variant on top of each other in one More info column; Details is an arrow,
+   edited anyway); Info, Category and Version on top of each other in one More info column; Details is an arrow,
    Playlists one button with their number that opens the list */
 .tablewrap { container-type: inline-size; }
 .narrow-only { display: none; }
@@ -745,8 +745,8 @@ table.library :is(th, td).c-more > * { display: none; }
   table.library td.detailscell a:hover { background: var(--g700); border-color: var(--g600); }
 }
 
-/* Category and Variant: one pill; the usual value (Music, Original) in plain, dimmer text.
-   The More info column: Info, Category, Variant one under the other */
+/* Category and Version: one pill; the usual value (Music, Original) in plain, dimmer text.
+   The More info column: Info, Category, Version one under the other */
 .tagpill { display: inline-block; font-size: 12px; font-weight: 500; padding: 1px 8px; border-radius: 10px;
   background: var(--g800); color: var(--g200); white-space: nowrap; }
 .tagpill.plain { font-weight: 400; color: var(--g400); }
@@ -768,7 +768,7 @@ table.library thead th { position: sticky; top: var(--thead-top, 66px); z-index:
 table.library thead th:first-child { border-top-left-radius: 12px; }
 table.library thead th:last-child { border-top-right-radius: 12px; }
 
-/* A field with fixed options (Category, Variant: class combo): a dropdown you can type in */
+/* A field with fixed options (Category, Version: class combo): a dropdown you can type in */
 input.combo:not([type=checkbox]):not([type=file]) { padding-right: 28px; cursor: pointer;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a29db5' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   background-repeat: no-repeat; background-position: right 8px center; background-size: 14px; }

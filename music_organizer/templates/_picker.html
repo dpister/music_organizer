@@ -59,7 +59,7 @@
 
   {% elif searching %}
   <div hx-get="/tracks/{{ t.id }}/picker" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
-    <p>Searching YouTube for sources with the same length and variant…</p>
+    <p>Searching YouTube for sources with the same length and version…</p>
     <p class="muted small">Progress is in the jobs panel. You can close this window: the sources found wait for you.</p>
     {{ back() }}
   </div>

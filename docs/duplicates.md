@@ -8,8 +8,8 @@ Each sign is enough on its own:
 - **Sound:** stored fingerprints of the files compared (first two minutes, ≥ 90 %, any shift, so a longer intro doesn't
   matter). Measured on 183 songs: two sources of one song 92 %, the most alike other pair 57 %. TV size, live or sped-up
   versions don't sound the same.
-- **Entry:** both matched (not Unsure) to the same database entry, same variant.
-- **Names:** same title and variant and an artist in common (any script, `romaji.fold`; `duplicates.Names`, also used
+- **Entry:** both matched (not Unsure) to the same database entry, same version.
+- **Names:** same title and version and an artist in common (any script, `romaji.fold`; `duplicates.Names`, also used
   before an import). The title alone says nothing
   ("Again" by YUI and by Masaru Yokoyama).
 
@@ -28,7 +28,7 @@ confirmations `app._merge_ask`. Refused while a job works on either song (also a
 
 ### The table (song page, *Possible duplicates*)
 Rows *This song*, *Duplicate 1*, *Duplicate 2*… (`r["duplicates"]` order), each with a small cover and its data as
-"label: value" (`app.dup_details`, "none" when empty): title, artist, series, Info, year, variant, video (its title,
+"label: value" (`app.dup_details`, "none" when empty): title, artist, series, Info, year, version, video (its title,
 "(gone)"), DB entry (`duplicates.entry_state`), your hints and locks and the number of History entries (when there
 are some). Then its playlists and its file in a player that shows the file's length at once (`preload="metadata"`; no
 length column: the video's is [rounded](sources.md#the-length)).

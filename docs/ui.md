@@ -52,5 +52,5 @@ another script: "kyoran" / "狂乱" → "Kyouran Hey Kids!!") or **typo** (one o
 Results are ordered by their weakest word.
 
 ## Editing
-Click a cell: lightbulb saves a hint, lock locks it, trash resets, x cancels ([fields.md](fields.md)). Variant and
+Click a cell: lightbulb saves a hint, lock locks it, trash resets, x cancels ([fields.md](fields.md)). Version and
 category are combo boxes with fixed options; other fields offer the library's existing values.

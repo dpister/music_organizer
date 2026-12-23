@@ -9,7 +9,7 @@ per session and again when another song's artist changes (`matching._artist_inde
 
 ## Trust
 A song's names are **trusted** only when:
-- a database entry agrees on title, artist, variant **and** length, **and** [fits the video](#fits-the-video); or
+- a database entry agrees on title, artist, version **and** length, **and** [fits the video](#fits-the-video); or
 - the audio fingerprint identifies the recording; or
 - you approve (*Approve without DB Entry*, *Use found DB Entry*, *Approve Data*).
 
@@ -56,15 +56,15 @@ Steps 3–6 accept only an entry that fits the video; otherwise it is a doubt an
 ## Name comparison (`best_match`)
 - Title ≥ 85 % (token set), artist ≥ 75 %; alternative names count.
 - **No artist known:** title ≥ 95 % and length within 3 s; titles under 6 letters never match this way.
-- **Variant lengths:** nightcore / sped up 68–93 % of the original; slowed 107–150 %; extended ≥ 97 %; edit 40–160 %;
+- **Version lengths:** nightcore / sped up 68–93 % of the original; slowed 107–150 %; extended ≥ 97 %; edit 40–160 %;
   else ±7 s (or ±5 %). Remix, cover, live, instrumental (incl. acoustic) and extended need an entry of the same
   version; the others (edits too) match the original's entry.
-- **TV size** isn't a variant: the length check picks the database's TV entry.
+- **TV size** isn't a version: the length check picks the database's TV entry.
 - A wrong length makes a doubt; among several doubts, one whose names fit the video wins.
 
 ## Audio fingerprint
 - AcoustID confidence ≥ 85 %. Recordings of one fingerprint are ranked by:
-  1. same variant (for an edit the original counts too);
+  1. same version (for an edit the original counts too);
   2. the video names its title (a Japanese title the video writes in Latin ranks the same: "恋愛サーキュレーション",
      453 submissions, beats Myun's cover "Renai Circulation", 1; "X - Y" is also read reversed);
   3. the video names one of its artists;
@@ -73,7 +73,7 @@ Steps 3–6 accept only an entry that fits the video; otherwise it is a doubt an
 - "The video" = parsed title (without your noise words), channel, hints and locks.
 - **Matched** if the video names the title (any script), names no song ("Highschool DxD Opening 1"), or the entry title
   is Japanese, the video writes it in Latin and the artist agrees or none is named ("僕の戦争" / "My War").
-  **Doubt** if the video names another title, another artist (voice synths excepted), or the variant differs.
+  **Doubt** if the video names another title, another artist (voice synths excepted), or the version differs.
 - A recording the fingerprint disputes can't be confirmed afterwards by a name search.
 - The note names the confidence of the recording used, not the best one of the fingerprint.
 

@@ -129,7 +129,7 @@ def said_different(session: Session, track_id: int) -> list[Track]:
 # The parts that make a song complete (completeness), and what a song lacking one has as an issue.
 ISSUES = {"video": "no video", "database": "no DB entry", "data": "unconfirmed Data", "cover": "no cover",
           "file": "no file"}
-COMPARED = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "variant": "Variant",
+COMPARED = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "variant": "Version",
             "year": "Year"}
 
 

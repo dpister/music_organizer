@@ -16,14 +16,14 @@ Code: `metadata/title_parser.py` (rule-based; add real titles to `tests/test_tit
 - "オトノケ(Otonoke)" (Latin reading next to the Japanese) gives the Latin one.
 - A Japanese title followed by "Artist - Title" in Latin ("【手描き】ワールドイズマイン【PV】~ Hatsune Miku - World is Mine") is read as that.
 
-## Variant
+## Version
 - Nightcore, slowed, sped up, extended, instrumental (incl. acoustic) are removed from the title and added back in the
-  file name as a uniform suffix: "Lemon (Slowed + Reverb)". "8D" is not a variant.
+  file name as a uniform suffix: "Lemon (Slowed + Reverb)". "8D" is not a version.
 - Remix, cover, live and edit keep their own wording ("Shelter (Zedd Remix)", "Libera me from hell (No Opera Edit)");
   without it the file name gets "(Remix)", "(Edit)"…
 - **Edit** = a fan's cut of a song: "edit" in the video title, or set by you. A database title keeps "(No Opera Edit)"
-  from the title the song had. Label edits ("Radio / Single / Album Edit") and "Anime Edit" are not this variant.
-- Only the video or you set the variant; no database changes it.
+  from the title the song had. Label edits ("Radio / Single / Album Edit") and "Anime Edit" are not this version.
+- Only the video or you set the version; no database changes it.
 
 ## Artist
 - A comma list `A, B, C`; never "feat.", "ft.", "featuring", "starring", " x ", "vs". "×" splits even without spaces

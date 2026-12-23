@@ -57,9 +57,9 @@ Video. Names don't change, except:
 Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once there are some.
 - **"The video"** in every rule is the song's own video (`library.names_source`), even when gone or replaced. A
   replacement only gives the audio.
-- **Searches:** yt-dlp, flat, one call each, at most three, until three sources fit: artist + title (+ variant), the own
+- **Searches:** yt-dlp, flat, one call each, at most three, until three sources fit: artist + title (+ version), the own
   video's title, "series theme title" for anime songs.
-- **Fits** when: length within **3 s** of the song's file (else of its video); same variant by the title parser
+- **Fits** when: length within **3 s** of the song's file (else of its video); same version by the title parser
   (`detect_variant`); names the title or an artist in any script, or has the own video's title; not already a source
   of another song or a wrong source.
 - **Order:** title 3, artist 1.5, own video's title 2; label / artist channel ("- Topic", "Official") +1.5; closer
@@ -68,7 +68,7 @@ Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once th
 - **Sound** (`fingerprint.similarity`, songs with a file, needs fpcalc): first two minutes, `fpcalc -raw`, share of
   equal bits at the best shift up to 10 s; local, no AcoustID call. **≥ 90 % = same recording.** Measured: same source
   99.8 %, official source of the same recording 93 %, a 90 s TV edit 86 %, another version 77 %, another song ~50 %.
-- **Nothing is used on its own:** names, length and variant choose; the sound only adds the percentage. You choose.
+- **Nothing is used on its own:** names, length and version choose; the sound only adds the percentage. You choose.
 - Actions box (several songs): searches (not for songs that already have sources to show), fetches the first source of
   each and compares; nothing is replaced, the sources wait in each song's Video menu.
 

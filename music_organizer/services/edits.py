@@ -24,7 +24,7 @@ def _normalize(field: str, value: str) -> str:
     if field == "variant":
         by_name = {k.lower(): k for k in VARIANTS} | {v.lower(): k for k, v in VARIANT_LABELS.items()}
         if value.lower() not in by_name:
-            raise EditError(f"Unknown variant '{value}'. Pick one from Labels found.")
+            raise EditError(f"Unknown version '{value}'. Pick one from Labels found.")
         value = by_name[value.lower()]
     if field == "title" and not value:
         raise EditError("Title can't be empty")
