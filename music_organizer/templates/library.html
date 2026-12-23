@@ -204,6 +204,7 @@
   </tbody>
 </table>
 </div>
+<div id="selbar-room"></div>{# room below a short list, so the bar can stay folded (script below) #}
 
 {% include "_menus.html" %}
 <script>
@@ -253,13 +254,25 @@
     let byHand = localStorage.getItem('actionsHidden') === '1';  // folded by hand
     let opened = false;  // opened by hand while scrolled down: stays open until you are back at the top
     const stuck = () => mark.getBoundingClientRect().top < parseFloat(getComputedStyle(bar).top);
+    // A short list (a filter, a small library): folding makes the page shorter than the place where the bar
+    // sticks, the window scrolls back up, the bar opens again and the page grows: the rows could never be reached.
+    // Room under the list keeps the page tall enough while the bar is folded by itself.
+    const room = document.getElementById('selbar-room');
+    const fitRoom = auto => {
+      room.style.height = '0';
+      if (!auto) return;
+      // where the list ends, not the page's scrollHeight: that is never less than the window
+      const sticks = mark.getBoundingClientRect().top - parseFloat(getComputedStyle(bar).top);
+      const short = sticks + 2 + innerHeight - room.getBoundingClientRect().top;
+      if (short > 0) room.style.height = `${Math.ceil(short)}px`;
+    };
     function apply(fromScroll = false) {
       const scrolled = stuck();
       if (!scrolled) opened = false;
       const auto = !byHand && !opened && scrolled && innerHeight < 900;
       const fold = byHand || auto, folded = bar.classList.contains('folded');
       if (fold !== folded) {
-        const change = () => bar.classList.toggle('folded', fold);
+        const change = () => { bar.classList.toggle('folded', fold); fitRoom(auto && !byHand); };
         if (!fromScroll) change();
         else if (!fold) unanchored(change);
         else {
