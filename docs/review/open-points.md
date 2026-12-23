@@ -15,14 +15,8 @@ are in git history; the numbers are the review's). What is built is described in
 - **3.7 Title clean-up regexes** (medium), overlapping and slightly different: `matching.clean_db_title`,
   `matching._base_title`, the remix / edit / version regex in `anime_info.enrich_anime`,
   `title_parser.without_edit_kind`; for series `anime.series_display` / `clean_series_name` / `title_case`.
-- **4.3 `aliases.add`** (medium): the held-back library name row, the title special cases, the checks inside the loop
-  and `i == 0` meaning "the library name". Split "find the group" from "add the names to it".
 - **5.2 Tests missing** (medium): `youtube_account` (only monkeypatched in test_untracked); `check_track`'s retry when
   the anime databases swap title and artist after the MusicBrainz artist recordings ran.
-- **Upkeep in `aliases.tidy`** (small, from 2.5): the bad artist names, series names and `series_id` ties are fixed
-  at every start because learning still produces them (`aliases.join` doesn't check artist names, series library
-  names aren't cleaned when learned). Checked when learned, they would become one-time fixes
-  ([migrations.md](../migrations.md#not-one-time)).
 
 ## Later
 - 3.8, 4.1, 4.2 and 4.4's cleanup of `_localized_artists` belong to the matching rework

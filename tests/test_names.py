@@ -705,3 +705,20 @@ def test_one_time_fixes_run_once(session):
     session.flush()
     migrations.run(session)
     assert not session.exec(select(Alias.guess).where(Alias.name == "れをる")).one()
+
+
+def test_series_names_are_learned_clean(session):
+    """A new series group is named as the series is shown; the spelling it came in stays one of its names."""
+    aliases.add(session, "series", "OVERLORD III ED/", ["オーバーロード"], "AnimeThemes")
+    assert aliases.canonical(session, "series", "OVERLORD III ED/") == "Overlord"
+    assert aliases.canonical(session, "series", "オーバーロード") == "Overlord"
+    aliases.add(session, "series", "MY ANIME", ["x"], "manual")  # yours: as you wrote it
+    assert aliases.canonical(session, "series", "x") == "MY ANIME"
+
+
+def test_join_checks_artist_names_like_add(session):
+    aliases.add(session, "artist", "deadman 死人", ["死人"], "MusicBrainz")
+    assert not aliases.join(session, "artist", "Noah Ryan Murphy", "deadman 死人", "library", guess=True)
+    assert aliases.canonical(session, "artist", "死人") == "deadman 死人"
+    assert not aliases.join(session, "artist", "A, B", "死人", "library")  # a credit of several artists
+    assert aliases.join(session, "artist", "deadman", "deadman 死人", "library", guess=True)  # its own Latin part

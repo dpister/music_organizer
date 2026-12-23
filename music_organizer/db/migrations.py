@@ -36,6 +36,13 @@ def _alias_guess(session: Session) -> int:
     return aliases.mark_guesses(session)
 
 
+def _aliases(fix: str) -> Callable[[Session], int]:
+    def run(session: Session) -> int:
+        from music_organizer.services import aliases  # noqa: PLC0415
+        return getattr(aliases, fix)(session)
+    return run
+
+
 def _judge_unjudged(session: Session) -> int:
     from music_organizer.services import matching  # noqa: PLC0415
     return matching.judge_unjudged(session)
@@ -47,6 +54,9 @@ ONCE: dict[str, Callable[[Session], int]] = {
     "titles_to_songs": _titles_to_songs,
     "alias_guess": _alias_guess,
     "judge_unjudged": _judge_unjudged,
+    "series_names": _aliases("clean_series_names"),
+    "bad_artist_names": _aliases("forget_bad_artist_names"),
+    "series_ties": _aliases("tie_series_groups"),
 }
 
 

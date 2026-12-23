@@ -52,7 +52,7 @@ names, ids and seasons ([apis.md](apis.md)).
 
 ## Series alias groups
 - A series group stands for one anime: the AniList id (first season) is stored with its names. Groups of one anime are
-  joined when AniList names a song's anime and at app start, unless you said they differ. A group of a name AniList
+  joined when AniList names a song's anime (also the group of the name the song gets) and at app start, unless you said they differ. A group of a name AniList
   gives a season of the anime joins too, when it is no other anime's.
 - A later season's own name remembers its season ("Noragami Aragoto" → 2, "Attack on Titan Final Season" → 4): a video
   writing only that name gets the season in Info.

@@ -79,9 +79,8 @@ File (downloaded) · Download (not yet) · File struck through (can't: video dea
 No song is searched and no name, entry or cover of a checked song changes (`app.lifespan`). Only:
 - interrupted jobs are marked failed (`jobs.mark_interrupted_jobs`);
 - one-time fixes of data saved by older versions, each once per library (`migrations.run`, [migrations.md](migrations.md));
-- alternative names are tidied (`aliases.tidy`): clean series names, junk and
-  multi-artist names forgotten, two groups of one name joined, series groups tied to their AniList id
-  ([aliases.md](aliases.md));
+- alternative names are tidied (`aliases.tidy`): titles of gone songs forgotten, two groups of one name or one anime
+  joined, every group with a row for its library name ([aliases.md](aliases.md));
 - a format cleanup job for artist/title not in the clean format yet (comma list, "feat." to artists; spelling only,
   never Check DB; not for names an undone clean-up put back: `app.artist_cleanup_needed`);
 - `auto_check`: library folder and playlists compared ([sync.md](sync.md)): a known video can become gone (or back),

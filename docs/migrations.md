@@ -14,6 +14,9 @@ them too. A name is never reused.
 | `titles_to_songs` | 2026-12-20 | Title names of kind `"title"` (shared by every song of one name) go to their songs, `title:<id>` (`aliases.titles_to_songs`; [aliases.md](aliases.md#song-titles)). |
 | `alias_guess` | 2026-12-09 | Names learned by comparing how names read (`library`, `YouTube title`) get `guess` (`aliases.mark_guesses`). |
 | `judge_unjudged` | 2026-12-06 | Songs checked before the Data state get a Data judgement, offline (`matching.judge_unjudged`). |
+| `series_names` | 2026-12-23 | Series library names learned before they were cleaned when learned (`aliases.clean_series_names`). |
+| `bad_artist_names` | 2026-12-23 | Junk, mixed and multi-artist names learned before `add` / `join` checked them (`aliases.forget_bad_artist_names`). |
+| `series_ties` | 2026-12-23 | Series groups get the anime of their songs (`aliases.tie_series_groups`), from before anime_info tied the name a song gets. |
 
 ## Fixes tied to a new or removed column (`db/session.py`)
 They run when the column is added or dropped, so only once anyway.
@@ -26,6 +29,5 @@ They run when the column is added or dropped, so only once anyway.
 | `track.needs_review`, `track.locked` dropped (`REMOVED`) | 2026-12-22 | A whole-song lock becomes a lock on every field. |
 
 ## Not one-time
-`aliases.tidy` runs at every start: it is upkeep, not a fix of old data ([states.md](states.md#app-start)). Learning can
-still produce what it tidies: `aliases.join` doesn't check artist names, series library names aren't cleaned when
-learned, groups get tied to their anime later.
+`aliases.tidy` runs at every start: it tidies what learning and your changes leave behind (titles of gone songs, two
+groups of one name or one anime), not old data ([states.md](states.md#app-start)).

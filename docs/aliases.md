@@ -4,11 +4,14 @@ A group = the names of one artist, series or song title with one library name (`
 `services/aliases.py`, `templates/names.html`. Series groups and seasons: [anime.md](anime.md#series-alias-groups).
 
 ## Rules for code
-- Learn names only through `aliases.add` / `aliases.join`: they keep one group per name, refuse multi-artist credits and
-  respect what you took apart (`AliasPair`). `guess=True` for names the app concluded.
+- Learn names only through `aliases.add` / `aliases.join`: they keep one group per name, refuse multi-artist credits,
+  junk and mixed artist names (`_bad_artist_name`) and respect what you took apart (`AliasPair`). `guess=True` for names the app concluded.
 - Song titles belong to their song: kind `aliases.title_kind(track)` (`title:<id>`), never plain `"title"`. Artists and
   series are shared.
 - The first canonical name wins, so manual choices stick; database names only follow canonical names you set by hand.
+- A new series group is named as the series is shown (`anime.series_display`: 'OVERLORD III ED/' → 'Overlord'); the
+  spelling it came in stays a name. Yours stay as you wrote them.
+- `add` = find the group (`_group_for`) + add the names to it (`_add_to_group`).
 
 ## One group per name
 - A name is in one group of its kind. Database names under a library name that is a name of another group join that
@@ -38,7 +41,7 @@ A group = the names of one artist, series or song title with one library name (`
   with a project tag, becomes the library name ("SawanoHiroyuki[nZk]" → "Hiroyuki Sawano"); stored as a guess so new
   videos get it at import. Runs when a song with that artist is checked, and once more after every database fill.
 - A mixed name ("deadman 死人") is never put under a different name (legal names only if the artist goes by them);
-  such learned names are removed at app start.
+  `add` and `join` refuse it.
 
 ## What you can do
 | Action | Effect |

@@ -125,6 +125,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
         session.add(track)
         if _set(session, track, "series", series):
             _same_name_everywhere(session, track, series_id, series)
+        aliases.tie_series(session, track.series, series_id)  # the group of the name the song shows, too
     named_season = aliases.season_of_name(session, video_series) if video_series else None
     season = anime.season_from(entry_season, known_season, named_season, asked_season)
     _set(session, track, "theme", anime.theme_label(kind, number, season, is_ost))
