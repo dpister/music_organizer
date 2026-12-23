@@ -150,7 +150,7 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
         assert "Recheck changed songs (1)" in client.get("/").text
         client.post("/tracks/bulk", data={"action": "recheck-changed"})
         assert submitted[-1] == ("check", ([track.id],))
-        assert "Checking…" in client.post(f"/tracks/{track.id}/act/db-search").text
+        assert "Checking…" in client.post(f"/tracks/{track.id}/act/db_search").text
         assert "Not checked yet" in client.get(f"/tracks/{track.id}").text
 
 
@@ -218,7 +218,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
     with TestClient(app_module.app) as client:
         html = client.get("/").text
         assert has_action(html, "db_wrong")
-        client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
+        client.post("/tracks/bulk", data={"ids": [track.id], "action": "db_wrong"})
         app_module.jobs.wait_idle()  # (a job: Mark wrong DB Entry of the selected songs)
     session.expire_all()
     t = session.get(Track, track.id)

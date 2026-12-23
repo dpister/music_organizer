@@ -32,8 +32,8 @@ def test_inline_edit_hint_lock_and_empty_title(lemon):
         assert has_mark(r.text, "lock") and not has_mark(r.text, "lightbulb")
         r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": ""})
         assert "can&#39;t be empty" in r.text or "can't be empty" in r.text
-        assert client.post(f"/tracks/{lemon.id}/act/approve").status_code == 200
-        assert client.post(f"/tracks/{lemon.id}/act/unapprove").status_code == 200
+        assert client.post(f"/tracks/{lemon.id}/act/db_approve").status_code == 200
+        assert client.post(f"/tracks/{lemon.id}/act/db_unapprove").status_code == 200
 
 
 def test_bulk_lines_apply_only_their_own_box(lemon, session):
@@ -43,7 +43,7 @@ def test_bulk_lines_apply_only_their_own_box(lemon, session):
                                           "value_artist": "ignored", "back": "status=fix"})
         client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "set:artist", "value_artist": "Yonezu"})
         client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "add-playlist", "playlist_id": 1})
-        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "approve"})
+        client.post("/tracks/bulk", data={"ids": [lemon.id], "action": "db_approve"})
         client.post("/tracks/bulk", data={"action": "download"})  # nothing selected: no-op
         assert "Anime" in client.get("/").text
     session.expire_all()
@@ -88,7 +88,7 @@ def test_step_menus_order_and_options(env, session):
             assert has_action(row, key), key
         assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
         assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
-        client.post(f"/tracks/{t.id}/act/approve")
+        client.post(f"/tracks/{t.id}/act/db_approve")
         html = client.get("/").text
         assert "Not in database <span class=\"count\" data-tab=\"nodb\">0</span>" in html
         assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html  # still has no video
@@ -208,7 +208,7 @@ def test_library_state_counts_and_tab_membership_update_live(env, session):
     with TestClient(app) as client:
         state = client.get("/library-state?status=nodb").json()
         assert state["counts"]["nodb"] == 1 and state["ids"] == [t.id]
-        client.post(f"/tracks/{t.id}/act/approve")
+        client.post(f"/tracks/{t.id}/act/db_approve")
         state = client.get("/library-state?status=nodb").json()
         assert state["counts"]["nodb"] == 0 and state["ids"] == []
         assert state["counts"][""] == 1
@@ -223,7 +223,7 @@ def test_db_approve_removes_a_found_entry(env, session):
     session.add(t)
     session.commit()
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{t.id}/act/approve").text
+        row = client.post(f"/tracks/{t.id}/act/db_approve").text
         assert step("DB approved") in row and "Check DB" not in row and "Data?" not in row
     session.expire_all()
     t = session.get(Track, t.id)
@@ -239,7 +239,7 @@ def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
         html = client.get("/").text
         assert 'Data to check <span class="count" data-tab="data">1</span>' in html
         assert step("Data?") in html and "Conflicting data: The video names A, not B" in html
-        row = client.post(f"/tracks/{t.id}/act/data-approve").text
+        row = client.post(f"/tracks/{t.id}/act/data_approve").text
         assert step("Data?") not in row and "Remove Data approval" in row
         assert client.get("/library-state").json()["counts"]["data"] == 0
 
@@ -380,7 +380,7 @@ def _state(session, track_id):
 
 def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_song, session):
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{matched_song.id}/act/db-remove").text
+        row = client.post(f"/tracks/{matched_song.id}/act/db_remove").text
         assert step("Check DB") in row and step("Data?") in row and step("Thumbnail") in row
         assert not has_action(row, "db_remove") and not has_action(row, "db_wrong")  # nothing left to remove
     t, state = _state(session, matched_song.id)
@@ -390,12 +390,30 @@ def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_son
     assert t.year == "2019"  # locked by you; a year the entry gave would have left with it
 
 
+def test_an_action_does_the_same_from_the_row_the_song_page_and_the_selection_bar(matched_song, session):
+    """One table (app.SONG_ACTIONS): the same guard everywhere, an unknown key is no page."""
+    from music_organizer.db.models import Job
+    from music_organizer.services import jobs
+    with TestClient(app) as client:
+        assert client.post(f"/tracks/{matched_song.id}/act/nonsense").status_code == 404
+        assert client.post(f"/tracks/{matched_song.id}/do/nonsense", follow_redirects=False).status_code == 404
+        client.post(f"/tracks/{matched_song.id}/act/db_accept")  # its entry is sure: nothing to use
+        client.post(f"/tracks/{matched_song.id}/do/db_accept")
+        client.post("/tracks/bulk", data={"action": "db_accept", "ids": [matched_song.id]})
+        client.post(f"/tracks/{matched_song.id}/act/data_unapprove")  # not approved: no History entry
+        jobs.wait_idle()
+    session.expire_all()
+    assert not list(session.exec(select(Job)))
+    from music_organizer.services import history
+    assert not history.entries(session, matched_song.id)
+
+
 def test_bulk_remove_db_entry_runs_in_the_jobs_panel(matched_song, session):
     """Many songs can take long (their names may need the anime databases): a job, the page doesn't wait."""
     from music_organizer.db.models import Job
     from music_organizer.services import jobs
     with TestClient(app) as client:
-        r = client.post("/tracks/bulk", data={"action": "remove-entry", "ids": [matched_song.id]}, follow_redirects=False)
+        r = client.post("/tracks/bulk", data={"action": "db_remove", "ids": [matched_song.id]}, follow_redirects=False)
         assert r.status_code == 303
         jobs.wait_idle()
     session.expire_all()
@@ -406,11 +424,11 @@ def test_bulk_remove_db_entry_runs_in_the_jobs_panel(matched_song, session):
 
 def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{matched_song.id}/act/db-notfound").text
+        row = client.post(f"/tracks/{matched_song.id}/act/db_wrong").text
         assert step("Not in DB") in row and has_action(row, "db_forget")
         page = client.get(f"/tracks/{matched_song.id}").text
         assert "Wrong DB entries" in page and "https://www.deezer.com/track/1" in page and "deezer:7" in page
-        row = client.post(f"/tracks/{matched_song.id}/act/db-forget").text
+        row = client.post(f"/tracks/{matched_song.id}/act/db_forget").text
         assert step("Check DB") in row and not has_action(row, "db_forget")
     t, state = _state(session, matched_song.id)
     assert state == ("not_found", "", False, "unverified", False, "youtube")
@@ -440,7 +458,7 @@ def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_son
     assert t.hinted_fields == [] and t.locked_fields == ["year", "title"] and not t.db_edited
     # without an entry: what an import of the video gives
     with TestClient(app) as client:
-        client.post(f"/tracks/{t.id}/act/db-remove")
+        client.post(f"/tracks/{t.id}/act/db_remove")
     t = session.get(Track, t.id)
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
     t.locked_fields = ["title"]
@@ -493,7 +511,7 @@ def test_approved_without_entry_is_left_alone_by_searches(matched_song, session,
     monkeypatch.setattr(musicdb, "PROVIDERS",
                         [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:2", "u", "Gurenge", "LiSA", cover_url="c")]])
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{matched_song.id}/act/approve").text
+        row = client.post(f"/tracks/{matched_song.id}/act/db_approve").text
         assert step("DB approved") in row and has_action(row, "db_unapprove")
         assert not has_action(row, "data_approve") and not has_action(row, "db_search")
         t, state = _state(session, matched_song.id)
@@ -501,9 +519,9 @@ def test_approved_without_entry_is_left_alone_by_searches(matched_song, session,
         assert state == ("", "", True, "", False, "youtube") and t.db_rejected == ["deezer:7"]
         assert t.title == "gurenge"
         job_check_db(_Ctx(), [t.id])  # a search does nothing
-        client.post("/tracks/bulk", data={"ids": [t.id], "action": "check"})
+        client.post("/tracks/bulk", data={"ids": [t.id], "action": "db_search"})
         assert _state(session, t.id)[1] == state
-        client.post(f"/tracks/{t.id}/act/unapprove")
+        client.post(f"/tracks/{t.id}/act/db_unapprove")
     job_check_db(_Ctx(), [t.id])
     t, state = _state(session, t.id)
     assert state == ("matched", "deezer:2", False, "confident", False, "database")
@@ -523,9 +541,9 @@ def test_add_own_db_entry_is_checked_like_a_found_one(matched_song, session, env
                "deezer:8": musicdb.DbCandidate("Deezer", "deezer:8", "u8", "Music mode", "Amk", cover_url="c")}
     monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": entries.get(entry_id))
     with TestClient(app) as client:
-        r = client.post(f"/tracks/{matched_song.id}/act/db-own", headers={"HX-Prompt": "https://example.com/x"})
+        r = client.post(f"/tracks/{matched_song.id}/act/db_own", headers={"HX-Prompt": "https://example.com/x"})
         assert "app-alert" in r.headers["HX-Trigger"]  # not a link to a song in a music database
-        r = client.post(f"/tracks/{matched_song.id}/own-entry", data={"link": "nonsense"}, follow_redirects=False)
+        r = client.post(f"/tracks/{matched_song.id}/do/db_own", data={"text": "nonsense"}, follow_redirects=False)
         assert "error=" in r.headers["location"]
 
     # an entry the video contradicts: unsure, the names stay the video's, no database cover
@@ -610,7 +628,7 @@ def test_bulk_cover_actions(matched_song, session):
         assert _state(session, matched_song.id)[1][5] == "manual"
         assert client.post("/tracks/bulk-cover", data={"ids": [matched_song.id]},
                            files={"image": ("c.txt", b"no image", "text/plain")}).status_code == 400
-        client.post("/tracks/bulk", data={"ids": [matched_song.id], "action": "cover-none"})
+        client.post("/tracks/bulk", data={"ids": [matched_song.id], "action": "cover_none"})
     t, state = _state(session, matched_song.id)
     assert state[5] == "none" and t.cover_path is None and state[0] == "matched"  # only the cover changed
 
@@ -646,13 +664,13 @@ def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(mat
     monkeypatch.setattr(musicdb, "PROVIDERS",
                         [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c")]])
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{matched_song.id}/act/cover-thumbnail").text
+        row = client.post(f"/tracks/{matched_song.id}/act/cover_thumbnail").text
         assert step("My thumbnail") in row
         job_check_db(_Ctx(), [matched_song.id])
         assert _state(session, matched_song.id)[1][5] == "thumbnail"  # the match didn't replace your choice
-        assert step("Cover") in client.post(f"/tracks/{matched_song.id}/act/cover-auto").text
+        assert step("Cover") in client.post(f"/tracks/{matched_song.id}/act/cover_auto").text
         assert _state(session, matched_song.id)[1][5] == "database"
-        client.post(f"/tracks/{matched_song.id}/act/db-remove")
+        client.post(f"/tracks/{matched_song.id}/act/db_remove")
         assert _state(session, matched_song.id)[1][5] == "youtube"  # automatic: it left with the entry
 
 
@@ -808,7 +826,7 @@ def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
     # the same five states and the same actions as the row of the library
     for part in (box, row):
         assert part.count('<details class="menu">') == 4 and "No file" not in part  # Video, Database, Data, Cover
-        assert f'hx-post="/tracks/{t.id}/act/db-search"' in part and f'hx-post="/tracks/{t.id}/act/cover-auto"' in part
+        assert f'hx-post="/tracks/{t.id}/act/db_search"' in part and f'hx-post="/tracks/{t.id}/act/cover_auto"' in part
     assert box.index("No video") < box.index("Not in DB") < box.index("Data?") < box.index("No cover") < box.index("Download")
     # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
     assert 'hx-target="closest tr"' in row and 'name="back"' in row

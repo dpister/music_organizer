@@ -43,7 +43,7 @@ def test_mark_wrong_is_one_entry_and_undo_brings_everything_back(env, session, m
     t = _song(session)
     _found(session, t)
     with TestClient(app) as client:
-        client.post(f"/tracks/{t.id}/do/wrong")
+        client.post(f"/tracks/{t.id}/do/db_wrong")
         session.expire_all()
         t = session.get(Track, t.id)
         assert (t.db_status, t.db_rejected, t.title, t.year) == ("not_found", ["deezer:1"], "Gurenge", "")
@@ -205,7 +205,7 @@ def test_a_bulk_action_is_undone_for_all_songs(env, session):
 def test_nothing_changed_no_entry(env, session):
     t = _song(session)
     with TestClient(app) as client:
-        client.post(f"/tracks/{t.id}/do/forget")  # no wrong entries to forget
+        client.post(f"/tracks/{t.id}/do/db_forget")  # no wrong entries to forget
     assert _entries(session, t) == []
 
 

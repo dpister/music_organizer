@@ -3,14 +3,6 @@
 What the code review and the History and Undo review of 2026-12-21 left open (both reviews and the points done since
 are in git history; the numbers are the review's). What is built is described in the docs. Last update: 2026-12-23.
 
-## Waiting for a decision
-- **3.3 One action table** (large). The row menus (`row_action`, `ROW_ACTIONS`), the song page (`detail_action`,
-  `SONG_ACTIONS`) and the bulk bar (`bulk_edit`) name one action three ways (*Mark wrong DB Entry*: `db-notfound`,
-  `wrong`, `reset`; bulk `reset`, `reset-song` and `reset:<field>` mean three things) and check it differently (the row
-  menu's `db-accept` doesn't check for an unsure entry). One table (key → change, guard, job or not) for all three
-  replaces most of `bulk_edit`'s if-chain and its outdated docstring. Decision: the routes use the `ACTIONS` keys
-  (`db_wrong`; `ROW_KEYS` / `SONG_KEYS` go, History keys stay) or keep their spellings, mapped into the table.
-
 ## Later
 - 3.7, 3.8, 4.1, 4.2 and 4.4's cleanup of `_localized_artists` belong to the matching rework
   ([plans/matching-rework.md](../plans/matching-rework.md)).

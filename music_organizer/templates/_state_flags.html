@@ -37,7 +37,7 @@
   {% elif t.cover_path %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="The video's thumbnail. Click to view it">Thumbnail</a>
   {% else %}<span class="step todo" title="No cover">No cover</span>{% endif %}
 
-  {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/act/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">File</button>
+  {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">File</button>
   {% elif r.queued %}<span class="step wait">Queued…</span>
   {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">File</span>
   {% else %}<span class="step todo" title="Not downloaded yet">No file</span>{% endif %}

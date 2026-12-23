@@ -8,6 +8,12 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   the name, `I.<action>` the icon. A row's state menu shows only the actions that apply; the Actions box (selected
   songs) shows one line per state part, in the menu's order, and skips songs an action doesn't apply to. The song page's
   State box uses the same menus (`templates/_pipeline.html`).
+- **What an action does to songs:** `app.SONG_ACTIONS`, keyed like `ACTIONS` (the History key too): which songs it
+  acts on (`when`), a change right away (one History entry per song, the file follows), a job, or a job for many
+  songs. The row posts `/tracks/{id}/act/<key>` (a typed link as `HX-Prompt`), the song page `/tracks/{id}/do/<key>`
+  (`text`), the selection bar `/tracks/bulk` with `action=<key>` (`text`); all three run `app.run_song_action`.
+  Selection-bar specials: `recheck-changed`, `song_delete`, `add-playlist`, `remove-playlist:<id>`, `reset:<field>`,
+  `set:` / `setlock:<field>`.
 - **Icons:** no emoji or symbol characters. `icon('name')`: a Lucide icon from `static/icons.svg`, in the text colour;
   a new one is added to the sprite as `<symbol id="name">`.
 - **Confirmations** in the app's own window, never `confirm()`: deleting (songs, playlists, shortcuts, covers), taking

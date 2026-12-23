@@ -4,8 +4,8 @@ What each action changes in the five parts of a [song state](states.md). Video a
 [uploads.md](uploads.md). Merge: [duplicates.md](duplicates.md). Stop / Quit: [jobs.md](jobs.md). Names and icons:
 `app.ACTIONS`; where the buttons are and which ask first: [ui.md](ui.md).
 
-Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill_data`, `reset_song`, `row_action`,
-`bulk_edit`), `services/matching.py` (`check_track`, `approve`, `unapprove`, `mark_not_found`, `remove_entry`,
+Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill_data`, `reset_song`, `SONG_ACTIONS`,
+`run_song_action`), `services/matching.py` (`check_track`, `approve`, `unapprove`, `mark_not_found`, `remove_entry`,
 `forget_wrong_entries`, `judge_data`, `redetect_cover`). Tests: `tests/test_app.py`, "song states".
 
 "Names back to the video" below always means: automatic fields only; hints and locks stay.
@@ -45,6 +45,7 @@ A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_f
 "No entry needed." An existing entry is removed first as by *Remove DB Entry* (not marked wrong) → names back to the
 video, automatic cover → thumbnail. DB approved, Data counts as approved. Searches skip the song until *Add own DB
 Entry* or *Remove DB approval*.
+From the selection bar: a job (`app.job_bulk_entries`), as the names may ask the anime databases.
 
 ### Remove DB approval
 Back to Check DB / Not in DB. Names and cover unchanged. Data orange unless approved separately.
@@ -53,7 +54,7 @@ Back to Check DB / Not in DB. Names and cover unchanged. Data orange unless appr
 - Database: Check DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
 - Names back to the video (may ask the anime databases); a year the entry gave is removed.
 - Data? (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
-- `app.reject_entry` (mark) / `drop_entry` (remove). Several songs: `app.job_bulk_entries`.
+- `app.reject_entry` (mark) / `drop_entry` (remove). From the selection bar: `app.job_bulk_entries`.
 
 ### Forget wrong DB Entries
 List emptied (or one entry, from the song page) → Check DB (the last search left them out). Nothing else.

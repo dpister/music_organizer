@@ -17,6 +17,7 @@ from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, fields
 from datetime import datetime
 from pathlib import Path
+from collections.abc import Callable
 from typing import Annotated, Any
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlsplit
 
@@ -1406,16 +1407,6 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
     }
 
 
-# The History name of each (app.ACTIONS key); the others start a job, which has its own entry, or change nothing.
-ROW_KEYS = {"approve": "db_approve", "unapprove": "db_unapprove", "db-remove": "db_remove", "db-notfound": "db_wrong",
-            "db-forget": "db_forget", "cover-auto": "cover_auto", "cover-thumbnail": "cover_thumbnail",
-            "cover-none": "cover_none", "data-approve": "data_approve", "data-unapprove": "data_unapprove",
-            "video-add": "video_add", "video-youtube": "video_youtube"}
-ROW_ACTIONS = ("approve", "unapprove", "db-search", "db-accept", "db-own", "db-remove", "db-notfound", "db-forget",
-               "cover-auto", "cover-thumbnail", "cover-none", "data-auto", "data-approve", "data-unapprove", "reveal",
-               "video-check", "video-add", "video-youtube")
-
-
 def _names_from_video(session: Session, track: Track) -> None:
     """Automatic names back to what the video says (hints and locked fields stay)."""
     start_from_video(session, track, cfg())
@@ -1698,30 +1689,145 @@ def reveal_in_explorer(path: Path) -> None:
         procs.popen(["xdg-open", str(path.parent)])
 
 
-@app.post("/tracks/{track_id}/act/{action}", response_class=HTMLResponse)
-def row_action(request: Request, track_id: int, action: str, session: SessionDep):
-    """The state menus of a row (Database / Data / Cover / File) post here; returns the updated row."""
+# ---------------- actions on songs ----------------
+
+@dataclass(frozen=True)
+class SongAction:
+    """What an action (its ACTIONS key) does to songs: the same from a row's state menu (/tracks/{id}/act/<key>), the
+    song page (/tracks/{id}/do/<key>) and the selection bar (/tracks/bulk, action=<key>).
+    when: the songs it acts on (it leaves the others alone). change(s, track, text): right away, one History entry
+    per song, the file follows; returns what went wrong ("" if nothing). job(tracks, text): starts a job (returns
+    what went wrong). many(ids): several songs in a job instead of `change` one by one (it goes online).
+    one: only for one song at a time (text: a link you typed)."""
+    when: Callable[[Track], bool] = lambda t: True
+    change: Callable[[Session, Track, str], str] | None = None
+    job: Callable[[list[Track], str], str] | None = None
+    many: Callable[[list[int]], None] | None = None
+    one: bool = False
+
+
+def _of(tracks: list[Track]) -> str:
+    """A job's label: the song's title, or how many songs."""
+    return tracks[0].title if len(tracks) == 1 else _songs(len(tracks))
+
+
+def _job(kind: str, label: str, fn, *args) -> Callable[[list[Track], str], str]:
+    """A SongAction.job that starts fn for the songs (label: with {} for _of)."""
+    def start(tracks: list[Track], _text: str) -> str:
+        jobs.submit_tracks(kind, label.format(_of(tracks)), fn, [t.id for t in tracks], *args)
+        return ""
+    return start
+
+
+def _search(tracks: list[Track], _text: str) -> str:
+    """Search Databases. One song: the databases are asked again, not answered from the kept answers."""
+    jobs.submit_tracks("check", f"Check {_of(tracks)}", job_check_db, [t.id for t in tracks], False, "", "you",
+                       len(tracks) == 1)
+    return ""
+
+
+def _entries_job(how: str, label: str) -> Callable[[list[int]], None]:
+    return lambda ids: jobs.submit_tracks("entry", label.format(_songs(len(ids))), job_bulk_entries, ids, how)
+
+
+def _do(fn: Callable[[Session, Track], Any]) -> Callable[[Session, Track, str], str]:
+    """A SongAction.change from a change that has nothing to report."""
+    def change(s: Session, t: Track, _text: str) -> str:
+        fn(s, t)
+        return ""
+    return change
+
+
+def _set(field: str, value: bool) -> Callable[[Session, Track, str], str]:
+    return _do(lambda _s, t: setattr(t, field, value))
+
+
+def _replace_on_youtube(s: Session, track: Track, _text: str) -> str:
+    done, problems = untracked.replace_on_youtube(s, cfg(), track, preferred_source(s, track) or _404())
+    return " | ".join(problems) or ("" if done else NOT_IN_PLAYLIST)
+
+
+SONG_ACTIONS: dict[str, SongAction] = {
+    "db_search": SongAction(when=lambda t: not t.user_approved, job=_search),  # approved without DB entry: no search
+    "db_accept": SongAction(when=lambda t: t.db_status == "doubt" and bool(t.db_id),
+                            job=_job("check", "Use the found DB entry of {}", job_check_db, True)),
+    "db_own": SongAction(one=True, job=lambda ts, text: submit_own_entry(ts[0], text)),
+    "db_approve": SongAction(change=_do(approve_song),
+                             many=_entries_job("approve", "Approve {} without DB entry")),
+    "db_unapprove": SongAction(when=lambda t: t.user_approved, change=_do(lambda _s, t: unapprove(t))),
+    "db_remove": SongAction(when=has_entry, change=_do(drop_entry),
+                            many=_entries_job("remove", "Remove the DB entries of {}")),
+    "db_wrong": SongAction(when=has_entry, change=_do(reject_entry),
+                           many=_entries_job("wrong", "Mark the DB entries of {} as wrong")),
+    "db_forget": SongAction(when=lambda t: bool(t.db_rejected), change=_do(forget_wrong_entries)),
+    "data_auto": SongAction(job=_job("check", "Fill in the data of {}", job_fill_data)),
+    "data_approve": SongAction(when=lambda t: t.data_conflict, change=_set("data_approved", True)),
+    "data_unapprove": SongAction(when=lambda t: t.data_approved, change=_set("data_approved", False)),
+    "cover_auto": SongAction(change=_do(lambda s, t: redetect_cover(s, t, force=True)),
+                             many=lambda ids: jobs.submit_tracks("covers", f"Covers of {_songs(len(ids))}", job_covers,
+                                                                 ids, "auto")),
+    "cover_thumbnail": SongAction(change=_do(use_thumbnail),
+                                  many=lambda ids: jobs.submit_tracks("covers", f"Covers of {_songs(len(ids))}",
+                                                                      job_covers, ids, "thumbnail")),
+    "cover_none": SongAction(change=_do(remove_cover)),
+    "video_check": SongAction(job=_job("videos", "Check the videos of {}", job_check_videos)),
+    "video_find": SongAction(job=_job("videos", "Find other uploads of {}", job_find_uploads)),
+    "video_add": SongAction(one=True, change=lambda s, t, text: add_upload(s, t, text)),
+    "video_youtube": SongAction(one=True, change=_replace_on_youtube),
+    "reset_song": SongAction(change=_do(reset_song),
+                             many=lambda ids: jobs.submit_tracks("reset", f"Reset {_songs(len(ids))}", job_reset, ids)),
+    "download": SongAction(job=_job("download", "Download {}", job_download)),
+}
+
+
+def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk: bool = False) -> str:
+    """Run SONG_ACTIONS[key] for these songs (only those it acts on). Returns what went wrong, "" if nothing.
+    bulk (the selection bar): `many` runs it, also for one song. Several songs: changes are one batch in the
+    History, their files follow in the background."""
+    act = SONG_ACTIONS.get(key) or _404()
+    tracks = [t for t in (tracks if isinstance(tracks, list) else [tracks]) if act.when(t)]
+    if not tracks or (act.one and len(tracks) > 1):
+        return ""
+    if act.job:
+        return act.job(tracks, text)
+    if act.many and (bulk or len(tracks) > 1):
+        act.many([t.id for t in tracks])
+        return ""
+    batch = history.new_batch() if len(tracks) > 1 else ""
+    problems = [song_change(t.id, key, lambda s, track: act.change(s, track, text), batch) for t in tracks]
+    if len(tracks) == 1:
+        with Session(get_engine()) as s:
+            if (track := s.get(Track, tracks[0].id)) is not None:
+                after_track_change(s, track)  # rename / tag the file, re-embed the cover
+    else:
+        sync_files_later(tracks)
+    return " | ".join(p for p in problems if p)
+
+
+@app.post("/tracks/{track_id}/reveal")
+def reveal_file(track_id: int, session: SessionDep):
+    """The File step of a row: show the song's file in the file explorer."""
+    f = audio_file_for(session, track_id)
+    if file_exists(cfg(), f):
+        from music_organizer.services.library import absolute_path  # noqa: PLC0415
+        reveal_in_explorer(absolute_path(cfg(), f))
+    return Response(status_code=204)
+
+
+@app.post("/tracks/{track_id}/act/{key}", response_class=HTMLResponse)
+def row_action(request: Request, track_id: int, key: str, session: SessionDep):
+    """The state menus of a row post here (SONG_ACTIONS key; what you typed comes as HX-Prompt); returns the
+    updated row, with what went wrong as an alert (library.html listens for app-alert)."""
     track = session.get(Track, track_id) or _404()
-    if action not in ROW_ACTIONS:
-        _404()
-    headers: dict = {}
-    if action == "reveal":
-        f = audio_file_for(session, track.id)
-        if file_exists(cfg(), f):
-            from music_organizer.services.library import absolute_path  # noqa: PLC0415
-            reveal_in_explorer(absolute_path(cfg(), f))
-        return Response(status_code=204)
-    session.close()  # (only read: the change has a session of its own)
-    song_change(track_id, ROW_KEYS.get(action, action), lambda s, t: _row_change(request, s, t, action, headers))
-    track = session.get(Track, track_id) or _404()
-    if action in ("approve", "db-notfound", "db-remove", "cover-auto", "cover-thumbnail", "cover-none"):
-        after_track_change(session, track)  # rename / re-embed the cover in the file
-    response = render_row(request, session, track)
-    response.headers.update(headers)
+    session.close()  # (only read: a change has a session of its own)
+    problem = run_song_action(key, track, unquote(request.headers.get("HX-Prompt", "")))
+    response = render_row(request, session, session.get(Track, track_id) or _404())
+    if problem:
+        response.headers["HX-Trigger"] = json.dumps({"app-alert": problem})
     return response
 
 
-def song_change(track_id: int, key: str, work) -> Any:
+def song_change(track_id: int, key: str, work, batch: str = "") -> Any:
     """A button's change of one song, as one History entry, in a replay unit (services/replay.py): what it asks
     online (a cover, the anime databases, YouTube) is asked without the write lock. work(s, track) runs again after
     each answer it needs; what it returns is the result. Committed."""
@@ -1729,68 +1835,12 @@ def song_change(track_id: int, key: str, work) -> Any:
         track = s.get(Track, track_id)
         if track is None:
             return None
-        with history.action(s, track, key):
+        with history.action(s, track, key, batch=batch):
             result = work(s, track)
             s.add(track)
         s.commit()
         return result
     return replay.unit(run)
-
-
-def _row_change(request: Request, session: Session, track: Track, action: str, headers: dict) -> None:
-    """row_action's change (inside its History entry)."""
-    track_id = track.id
-    if action == "approve":
-        approve_song(session, track)
-    elif action == "unapprove":
-        unapprove(track)
-    elif action == "data-approve":
-        track.data_approved = True
-    elif action == "data-unapprove":
-        track.data_approved = False
-    elif action == "data-auto":
-        jobs.submit_tracks("check", f"Fill in the data of {track.title}", job_fill_data, [track_id])
-    elif action == "cover-auto":
-        redetect_cover(session, track, force=True)
-    elif action == "db-own":
-        error = submit_own_entry(track, unquote(request.headers.get("HX-Prompt", "")))
-        if error:  # shown by the page (library.html listens for it)
-            headers["HX-Trigger"] = json.dumps({"app-alert": error})
-    elif action == "db-remove":
-        drop_entry(session, track)
-    elif action == "video-check":
-        jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
-    elif action == "video-youtube":
-        done, problems = untracked.replace_on_youtube(session, cfg(), track, preferred_source(session, track) or _404())
-        if problems or not done:
-            headers["HX-Trigger"] = json.dumps({"app-alert": " | ".join(problems) or NOT_IN_PLAYLIST})
-    elif action == "video-add":
-        error = add_upload(session, track, unquote(request.headers.get("HX-Prompt", "")))
-        if error:
-            headers["HX-Trigger"] = json.dumps({"app-alert": error})
-        else:
-            after_track_change(session, track)
-    elif action == "db-forget":
-        forget_wrong_entries(session, track)
-    elif action == "db-search":
-        if not track.user_approved:  # approved without DB entry: a search does nothing
-            jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id], False, "", "you", True)
-    elif action == "db-accept":
-        jobs.submit_tracks("check", f"Use the entry for {track.title}", job_check_db, [track_id], True)
-    elif action == "db-notfound":
-        reject_entry(session, track)
-    elif action == "cover-thumbnail":
-        use_thumbnail(session, track)
-    elif action == "cover-none":
-        remove_cover(session, track)
-
-
-@app.post("/tracks/{track_id}/download-row", response_class=HTMLResponse)
-def row_download(request: Request, track_id: int, session: SessionDep):
-    """Pipeline 'File' step: queue a download, show it as queued."""
-    track = session.get(Track, track_id) or _404()
-    jobs.submit_tracks("download", f"Download {track.title}", job_download, [track_id])
-    return render_row(request, session, track)
 
 
 @app.get("/recheck-button", response_class=HTMLResponse)
@@ -1815,20 +1865,6 @@ def bulk_playlist(session: SessionDep, playlist_id: Annotated[int, Form()], ids:
     return Response(status_code=204)
 
 
-@app.post("/tracks/{track_id}/check")
-def detail_check(track_id: int, session: SessionDep):
-    track = session.get(Track, track_id) or _404()
-    if not track.user_approved:  # approved without DB entry: a search does nothing
-        jobs.submit_tracks("check", f"Check {track.title}", job_check_db, [track_id], False, "", "you", True)
-    return _back(track_id)
-
-
-SONG_KEYS = {"remove": "db_remove", "wrong": "db_wrong", "forget": "db_forget", "reset-song": "reset_song",
-             "cover-auto": "cover_auto", "cover-thumbnail": "cover_thumbnail", "cover-none": "cover_none"}
-SONG_ACTIONS = {"video-check", "accept", "remove", "wrong", "forget", "fill-data", "reset-song", "cover-auto", "cover-thumbnail",
-                "cover-none"}
-
-
 @app.post("/tracks/{track_id}/forget-entry")
 def detail_forget_entry(track_id: int, session: SessionDep, entry: Annotated[str, Form()]):
     """Song page: one wrong DB entry may be found again."""
@@ -1839,48 +1875,12 @@ def detail_forget_entry(track_id: int, session: SessionDep, entry: Annotated[str
     return _back(track_id)
 
 
-@app.post("/tracks/{track_id}/do/{action}")
-def detail_action(track_id: int, action: str, session: SessionDep):
-    """The buttons of the song page that have no route of their own (same actions as the row menus)."""
+@app.post("/tracks/{track_id}/do/{key}")
+def detail_action(track_id: int, key: str, session: SessionDep, text: Annotated[str, Form()] = ""):
+    """The buttons of the song page (SONG_ACTIONS key; text: a link you typed)."""
     track = session.get(Track, track_id) or _404()
-    if action not in SONG_ACTIONS:
-        _404()
-    if action == "accept":
-        if track.db_status == "doubt" and track.db_id:
-            jobs.submit_tracks("check", f"Use the entry for {track.title}", job_check_db, [track_id], True)
-        return _back(track_id)
-    if action == "fill-data":
-        jobs.submit_tracks("check", f"Fill in the data of {track.title}", job_fill_data, [track_id])
-        return _back(track_id)
-    if action == "video-check":
-        jobs.submit_tracks("videos", f"Check the video of {track.title}", job_check_videos, [track_id])
-        return _back(track_id)
-    def change(s: Session, track: Track) -> None:
-        if action == "remove" and has_entry(track):
-            drop_entry(s, track)
-        elif action == "wrong" and has_entry(track):
-            reject_entry(s, track)
-        elif action == "forget":
-            forget_wrong_entries(s, track)
-        elif action == "reset-song":
-            reset_song(s, track)
-        elif action == "cover-auto":
-            redetect_cover(s, track, force=True)
-        elif action == "cover-thumbnail":
-            use_thumbnail(s, track)
-        elif action == "cover-none":
-            remove_cover(s, track)
-
-    session.close()  # (only read: the change has a session of its own)
-    song_change(track_id, SONG_KEYS[action], change)
-    after_track_change(session, session.get(Track, track_id) or _404())
-    return _back(track_id)
-
-
-@app.post("/tracks/{track_id}/own-entry")
-def detail_own_entry(track_id: int, session: SessionDep, link: Annotated[str, Form()] = ""):
-    track = session.get(Track, track_id) or _404()
-    return _back(track_id, submit_own_entry(track, link))
+    session.close()  # (only read: a change has a session of its own)
+    return _back(track_id, run_song_action(key, track, text))
 
 
 @app.get("/tracks/{track_id}/row", response_class=HTMLResponse)
@@ -1950,11 +1950,12 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
               value_title: Annotated[str, Form()] = "", value_artist: Annotated[str, Form()] = "",
               value_series: Annotated[str, Form()] = "", value_category: Annotated[str, Form()] = "",
               value_variant: Annotated[str, Form()] = "", value_year: Annotated[str, Form()] = "",
-              value_theme: Annotated[str, Form()] = "", db_link: Annotated[str, Form()] = "",
+              value_theme: Annotated[str, Form()] = "", text: Annotated[str, Form()] = "",
               youtube: Annotated[bool, Form()] = False, keep_file: Annotated[bool, Form()] = True,
               keep_video: Annotated[bool, Form()] = True):
-    """Every button in the selection bar posts here with its own `action`:
-    download | approve | redetect | add-playlist | remove-playlist:<id> | set:<field> (uses value_<field>)
+    """Every button in the selection bar posts here with its own `action`: a SONG_ACTIONS key (text: a link you
+    typed) | recheck-changed | song_delete | add-playlist | remove-playlist:<id> | reset:<field> |
+    set:<field> / setlock:<field> (value_<field>).
     A button that only starts a job is sent in the background (header X-LibSync-Quiet): the answer is empty, the
     page stays (library.html, data-job)."""
     values = dict(title=value_title, artist=value_artist, series=value_series, category=value_category,
@@ -1962,7 +1963,12 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
     back_url = "/" + (f"?{back}" if back else "")
     quiet = bool(request.headers.get("x-libsync-quiet"))
 
-    def done() -> Response:
+    def done(error: str = "") -> Response:
+        if error and quiet:  # the page sends the form again, and the page that comes says what went wrong
+            return Response(status_code=422)
+        if error:
+            return RedirectResponse(back_url + ("&" if "?" in back_url else "?") + "error=" + quote(error),
+                                    status_code=303)
         return Response(status_code=204) if quiet else RedirectResponse(back_url, status_code=303)
     if action == "recheck-changed":  # works without a selection
         changed = changed_track_ids(session)
@@ -1972,102 +1978,17 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
     if not tracks:
         return done()
-    if action == "check":
-        ids_ = [t.id for t in tracks if not t.user_approved]  # approved without DB entry: a search does nothing
-        if ids_:
-            jobs.submit_tracks("check", f"Check {len(ids_)} songs against databases", job_check_db, ids_)
-        return done()
-    if action in ("cover-auto", "cover-thumbnail"):
-        jobs.submit_tracks("covers", f"Covers of {len(tracks)} songs", job_covers, [t.id for t in tracks],
-                           action.partition("-")[2])
-        return done()
-    batch = history.new_batch()
-    if action == "cover-none":
-        for t in tracks:
-            with history.action(session, t, "cover_none", batch=batch):
-                remove_cover(session, t)
-        session.commit()
-        sync_files_later(tracks)
-        return done()
-    if action == "download":
-        jobs.submit_tracks("download", f"Download {len(tracks)} songs", job_download, [t.id for t in tracks])
-        return done()
-    if action == "check-videos":
-        jobs.submit_tracks("videos", f"Check the videos of {len(tracks)} songs", job_check_videos,
-                           [t.id for t in tracks])
-        return done()
-    if action == "find-uploads":
-        jobs.submit_tracks("videos", f"Find other uploads of {len(tracks)} songs", job_find_uploads,
-                           [t.id for t in tracks])
-        return done()
-    if action == "accept":  # bulk "Use found DB Entry" (songs with a doubtful one)
-        ids_ = [t.id for t in tracks if t.db_status == "doubt" and t.db_id]
-        if ids_:
-            jobs.submit_tracks("check", f"Use the found DB entry of {len(ids_)} songs", job_check_db, ids_, True)
-        return done()
-    if action == "own-entry":  # one entry is one song: the page only sends it with a single song selected
-        if len(tracks) == 1:
-            submit_own_entry(tracks[0], db_link)
-        return done()
-    if action in ("reset", "remove-entry"):  # bulk "Mark wrong DB Entry" / "Remove DB Entry" (songs that have one)
-        ids_ = [t.id for t in tracks if has_entry(t)]
-        if ids_:
-            how = "wrong" if action == "reset" else "remove"
-            label = f"{'Mark the DB entries of' if how == 'wrong' else 'Remove the DB entries of'} {_songs(len(ids_))}" \
-                + (" as wrong" if how == "wrong" else "")
-            jobs.submit_tracks("entry", label, job_bulk_entries, ids_, how)
-        return done()
-    if action == "reset-song":
-        jobs.submit_tracks("reset", f"Reset {len(tracks)} songs", job_reset, [t.id for t in tracks])
-        return done()
-    if action == "delete-song":
+    if action in SONG_ACTIONS:
+        session.close()  # (only read: each change has a session of its own)
+        return done(run_song_action(action, tracks, text, bulk=True))
+    if action == "song_delete":
         if len(tracks) > 1:  # files tagged or recycled one by one: in the jobs panel
             jobs.submit_tracks("delete", f"Delete {_songs(len(tracks))}", job_delete, [t.id for t in tracks],
                                keep_file, keep_video)
         else:
             delete_songs(session, tracks, keep_file, keep_video)
         return done()
-    if action == "fill-data":
-        jobs.submit_tracks("check", f"Fill in the data of {len(tracks)} songs", job_fill_data,
-                           [t.id for t in tracks])
-        return done()
-    if action == "forget-rejections":  # entries marked as wrong may be found again
-        for t in tracks:
-            with history.action(session, t, "db_forget", batch=batch):
-                forget_wrong_entries(session, t)
-        session.commit()
-        return done()
-    if action in ("approve-data", "unapprove-data"):
-        for t in tracks:
-            with history.action(session, t, "data_unapprove" if action == "unapprove-data" else "data_approve",
-                                batch=batch):
-                if action == "unapprove-data":
-                    t.data_approved = False
-                elif t.data_conflict:  # only where there is something to approve (the Data state is orange)
-                    t.data_approved = True
-                session.add(t)
-        session.commit()
-        return done()
-    if action == "unapprove":
-        for t in tracks:
-            if t.user_approved:
-                with history.action(session, t, "db_unapprove", batch=batch):
-                    unapprove(t)
-                    session.add(t)
-        session.commit()
-        return done()
-    if action == "approve":
-        entry = [t for t in tracks if has_entry(t)]  # their entry is removed first: names from the video (online)
-        for t in tracks:
-            if t not in entry:
-                with history.action(session, t, "db_approve", batch=batch):
-                    approve_song(session, t)
-        session.commit()
-        if entry:
-            jobs.submit_tracks("entry", f"Approve {_songs(len(entry))} without DB entry", job_bulk_entries,
-                               [t.id for t in entry], "approve")
-        sync_files_later([t for t in tracks if t not in entry])
-        return done()
+    batch = history.new_batch()
     kind, _, arg = action.partition(":")
     if action == "add-playlist" and playlist_id:
         for t in tracks:
@@ -2090,8 +2011,7 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
                     set_field(session, t, arg, values[arg], origin="manual", lock=kind == "setlock")
         except EditError as e:
             session.rollback()
-            return RedirectResponse(back_url + ("&" if "?" in back_url else "?") + "error=" + quote(str(e)),
-                                    status_code=303)
+            return done(str(e))
     session.commit()
     sync_files_later(tracks)  # renamed / tagged in the background
     return done()

@@ -301,8 +301,8 @@ def test_delete_song(env, session, monkeypatch):
     cover = get_data_dir() / save_cover(get_data_dir(), t.id, b"jpeg")
     gone, kept = t.id, other.id
     with TestClient(app) as client:
-        assert 'value="delete-song"' in client.get("/").text
-        client.post("/tracks/bulk", data={"action": "delete-song", "ids": [gone]})
+        assert 'value="song_delete"' in client.get("/").text
+        client.post("/tracks/bulk", data={"action": "song_delete", "ids": [gone]})
         jobs.wait_idle()
         monkeypatch.setattr(jobs, "pending_for", lambda tid: {"check"})  # a job works on it: deleted after that
         session.expire_all()
@@ -560,9 +560,9 @@ def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
         assert (item.row.key, item.what, item.song.id, item.can_import) == (A, "replaced", t.id, False)
         assert "this song has another video now:" in client.get("/import").text and untracked.count(session, env) == 0
         # not signed in: a message, nothing changes
-        assert "Not signed in" in client.post(f"/tracks/{t.id}/act/video-youtube").headers["HX-Trigger"]
+        assert "Not signed in" in client.post(f"/tracks/{t.id}/act/video_youtube").headers["HX-Trigger"]
         signed_in(env, monkeypatch)
-        r = client.post(f"/tracks/{t.id}/act/video-youtube")
+        r = client.post(f"/tracks/{t.id}/act/video_youtube")
         assert "HX-Trigger" not in r.headers and "Not in playlist" not in r.text
     assert yt.videos() == ["x1", B, "x2"]
     session.expire_all()
@@ -738,7 +738,7 @@ def test_delete_song_with_its_file_and_video(env, session, linked, monkeypatch, 
         assert "Keep the file" in page and "Keep the video in your YouTube playlist" in page
         if bulk:
             assert "Keep the files" in client.get("/").text
-            client.post("/tracks/bulk", data={"action": "delete-song", "ids": [t.id], **drop})
+            client.post("/tracks/bulk", data={"action": "song_delete", "ids": [t.id], **drop})
         else:
             client.post(f"/tracks/{t.id}/delete", data=drop)
         jobs.wait_idle()
@@ -865,7 +865,7 @@ def test_reset_song_keeps_the_upload_in_your_playlist(env, session, gone, monkey
     with TestClient(app) as client:
         client.post(f"/tracks/{t.id}/picker/{found.id}/youtube")
         jobs.wait_idle()
-        client.post(f"/tracks/{t.id}/do/reset-song")
+        client.post(f"/tracks/{t.id}/do/reset_song")
         jobs.wait_idle()
     session.expire_all()
     assert session.get(Source, t.preferred_source_id).external_id == A

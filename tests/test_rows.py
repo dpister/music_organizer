@@ -177,13 +177,13 @@ def test_job_button_answers_without_a_new_page(env, session, monkeypatch):
     queued = []
     monkeypatch.setattr(jobs, "submit_tracks", lambda kind, label, fn, ids, *a: queued.append((kind, ids)) or 1)
     with TestClient(app) as client:
-        r = client.post("/tracks/bulk", data={"ids": [t.id], "action": "check"}, headers={"X-LibSync-Quiet": "1"},
+        r = client.post("/tracks/bulk", data={"ids": [t.id], "action": "db_search"}, headers={"X-LibSync-Quiet": "1"},
                         follow_redirects=False)
         assert r.status_code == 204 and queued == [("check", [t.id])]
         r = client.post("/tracks/bulk", data={"ids": [t.id], "action": "download"}, follow_redirects=False)
         assert r.status_code == 303  # (sent as a form: the page again)
         page = client.get("/").text
-    assert 'value="check" data-job' in page and 'value="delete-song" data-job' not in page
+    assert 'value="db_search" data-job' in page and 'value="song_delete" data-job' not in page
 
 
 def test_playlists_overview_counts(env, session):

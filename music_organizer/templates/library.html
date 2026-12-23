@@ -100,35 +100,35 @@
     <fieldset class="box" disabled>
       <legend>Actions</legend>
       {# One line per state of a song, buttons in the order of the row's state menu, with the same names. #}
-      <input type="hidden" name="db_link" id="db_link">
+      <input type="hidden" name="text" id="db_link">
       <div class="row actrow">
         <span class="steplabel">Video</span>
-        <button name="action" value="check-videos" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
-        <button name="action" value="find-uploads" data-job title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
+        <button name="action" value="video_check" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
+        <button name="action" value="video_find" data-job title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
-        <button name="action" value="accept" data-job title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
-        <button name="action" value="check" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
-        <button name="action" value="own-entry" data-job id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
-        <button name="action" value="approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
-        <button name="action" value="unapprove" title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
-        <button name="action" value="remove-entry" data-job title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
-        <button name="action" value="reset" data-job title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
-        <button name="action" value="forget-rejections" title="Undo '{{ N.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
+        <button name="action" value="db_accept" data-job title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
+        <button name="action" value="db_search" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
+        <button name="action" value="db_own" data-job id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
+        <button name="action" value="db_approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
+        <button name="action" value="db_unapprove" title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }}</button>
+        <button name="action" value="db_remove" data-job title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }}</button>
+        <button name="action" value="db_wrong" data-job title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }}</button>
+        <button name="action" value="db_forget" title="Undo '{{ N.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Data</span>
-        <button name="action" value="fill-data" data-job title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
-        <button name="action" value="approve-data" title="Title, artist, series and Info are right as they are (songs with an orange Data? state)">{{ L.data_approve }}</button>
-        <button name="action" value="unapprove-data" title="Take back your approval of the names">{{ L.data_unapprove }}</button>
+        <button name="action" value="data_auto" data-job title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
+        <button name="action" value="data_approve" title="Title, artist, series and Info are right as they are (songs with an orange Data? state)">{{ L.data_approve }}</button>
+        <button name="action" value="data_unapprove" title="Take back your approval of the names">{{ L.data_unapprove }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Cover</span>
-        <button name="action" value="cover-auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
-        <button name="action" value="cover-thumbnail" data-job title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
+        <button name="action" value="cover_auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
+        <button name="action" value="cover_thumbnail" data-job title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
-        <button name="action" value="cover-none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers",
+        <button name="action" value="cover_none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers",
           one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
       </div>
       <div class="row actrow">
@@ -137,12 +137,12 @@
       </div>
       <div class="row actrow">
         <span class="steplabel">Other</span>
-        <button name="action" value="reset-song" data-job title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
+        <button name="action" value="reset_song" data-job title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
                 {{ confirm("Reset the selected songs?", "Back to the imported videos. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten.",
                            "Names and covers go back to what the videos say. The downloaded files stay.", "Reset songs",
                            one=("Reset the selected song?", "Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten.",
                                 "Names and cover go back to what the video says. The downloaded file stays.", "Reset song")) }}>{{ L.reset_song }}</button>
-        <button name="action" value="delete-song" class="danger" title="Take the selected songs out of the library (the database). You choose whether their files and YouTube videos stay."
+        <button name="action" value="song_delete" class="danger" title="Take the selected songs out of the library (the database). You choose whether their files and YouTube videos stay."
                 {{ ask_delete_song(yt) }}>{{ L.song_delete }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
@@ -211,7 +211,7 @@
   const sels = () => [...document.querySelectorAll('.sel')];
   function updateBar() {
     const n = sels().filter(c => c.checked).length;
-    bar.querySelector('[value=delete-song]').dataset.confirm = `Delete ${n} songs?`;
+    bar.querySelector('[value=song_delete]').dataset.confirm = `Delete ${n} songs?`;
     document.getElementById('selinfo').textContent = n
       ? `${n} song${n === 1 ? '' : 's'} selected`
       : 'Select songs to use these buttons';
@@ -345,7 +345,7 @@
     });
   });
   // Automatic Cover / Use YouTube thumbnail ask first when a selected song has a cover you uploaded
-  for (const btn of bar.querySelectorAll('[value=cover-auto], [value=cover-thumbnail]')) btn.addEventListener('click', () => {
+  for (const btn of bar.querySelectorAll('[value=cover_auto], [value=cover_thumbnail]')) btn.addEventListener('click', () => {
     const n = sels().filter(c => c.checked && c.hasAttribute('data-owncover')).length;
     if (n) Object.assign(btn.dataset, {confirm: 'Replace your own covers?', confirmOk: 'Replace covers',
       confirmText: `${n} of the selected songs ${n === 1 ? 'has a cover' : 'have covers'} you uploaded. ${n === 1 ? 'It is' : 'They are'} deleted.`});

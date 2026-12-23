@@ -172,7 +172,7 @@ def test_gone_video_gets_its_names_from_the_archive(env, monkeypatch):
         "title": "【手描き】ワールドイズマイン【PV】~ Hatsune Miku - World is Mine", "channel": "Deviant Otaku",
         "duration": 253.0, "description": "", "archived": "2020-01-15"})
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{tid}/act/video-check").text
+        row = client.post(f"/tracks/{tid}/act/video_check").text
         assert "Checking…" in row
         jobs.wait_idle()
         row = client.get(f"/tracks/{tid}/row").text
@@ -248,7 +248,7 @@ def test_find_uploads_for_selected_songs_only_prepares(env, session, monkeypatch
     _with_file(session, env, t)
     _setup_find(monkeypatch, RESULTS, {"off1": 0.97, "fan1": 0.95, "cover1": 0.6})
     with TestClient(app) as client:
-        client.post("/tracks/bulk", data={"ids": [t.id, t2.id], "action": "find-uploads"})
+        client.post("/tracks/bulk", data={"ids": [t.id, t2.id], "action": "video_find"})
         jobs.wait_idle()
         assert "Show alternative uploads (" in client.get(f"/tracks/{t.id}/row").text
         assert "Show alternative uploads (1)" in client.get(f"/tracks/{t2.id}/row").text
