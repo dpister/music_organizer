@@ -56,7 +56,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
   with their query (`app._back_to_names`).
 - **Tests** use a temp library and `LIBSYNC_LOCAL`, never the network (`anime_lookup=False`, `music_db_lookup=False`,
   providers monkeypatched). The `env` fixture waits for `jobs.wait_idle`. Title parsing is rule-based: add real titles
-  to `tests/test_title_parser.py`.
+  to `tests/test_title_parser.py`. Pages are tested by the app's names (`conftest.has_action` / `action_at` / `step` /
+  `has_mark`), never by markup.
 
 ## Core concepts
 - **Track** = the song. **Source** = an upload of it (snapshotted at import; can die). **AudioFile** = the file

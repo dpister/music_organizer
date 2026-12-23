@@ -148,6 +148,12 @@ def clean_series_name(name: str) -> str:
     return "" if not s or _JUNK_ONLY.match(s) else s
 
 
+def series_display(name: str) -> str:
+    """How a series name is shown: clean, without a season, every word capitalized."""
+    base, _season = season_of(clean_series_name(name))
+    return title_case(base) if base else ""
+
+
 def title_case(name: str) -> str:
     """Every word starts with a capital: 'owari no seraph' -> 'Owari No Seraph', 'OVERLORD' -> 'Overlord',
     'Dr. STONE' -> 'Dr. Stone'. A word that starts with a number or sign stays ('Initial D 1st Stage'), and so do

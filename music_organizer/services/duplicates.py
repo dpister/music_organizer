@@ -15,7 +15,7 @@ from array import array
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from itertools import combinations
-from typing import Callable
+from typing import Callable, NamedTuple
 
 from sqlmodel import Session, func, or_, select
 
@@ -43,6 +43,25 @@ class Duplicate:
         return ", ".join(text for there, text in signs if there)
 
 
+class Names(NamedTuple):
+    """What the "names" sign compares: the same title and variant, and an artist in common (folded)."""
+    title: str
+    variant: str
+    artists: frozenset[str]
+
+    @classmethod
+    def of(cls, title: str, variant: str, *artists: str) -> Names:
+        return cls(fold(title), variant or "", frozenset(fold(a) for s in artists for a in split_artists(s)) - {""})
+
+    @property
+    def key(self) -> tuple[str, str] | None:
+        """Songs with the same names have the same key (nothing to compare without a title: None)."""
+        return (self.title, self.variant) if self.title else None
+
+    def alike(self, other: Names) -> bool:
+        return self.key is not None and self.key == other.key and bool(self.artists & other.artists)
+
+
 Found = dict[int, list[Duplicate]]  # song id -> its possible duplicates
 _last: tuple[int, Found] = (0, {})
 
@@ -56,20 +75,20 @@ def find(session: Session) -> Found:
     if _last[0] == key:
         return _last[1]
     by_entry, by_title = defaultdict(list), defaultdict(list)
-    artists: dict[int, set[str]] = {}
+    names: dict[int, Names] = {}
     for t in tracks:
         if t.db_id and t.db_status == "matched":
             by_entry[t.db_id, t.variant].append(t.id)
-        if title := fold(t.title):
-            by_title[title, t.variant].append(t.id)
-            artists[t.id] = {fold(a) for a in split_artists(t.artist)} - {""}
+        names[t.id] = Names.of(t.title, t.variant, t.artist)
+        if names[t.id].key:
+            by_title[names[t.id].key].append(t.id)
     signs: dict[tuple[int, int], dict] = defaultdict(dict)
     for ids in by_entry.values():
         for pair in combinations(sorted(ids), 2):
             signs[pair]["entry"] = True
     for ids in by_title.values():
         for a, b in combinations(sorted(ids), 2):
-            if artists[a] & artists[b]:
+            if names[a].alike(names[b]):
                 signs[a, b]["names"] = True
     known = {t.id for t in tracks}
     for p in pairs:

@@ -10,6 +10,13 @@ from music_organizer.services.matching import check_track
 from music_organizer.services.naming import detect
 
 
+def _start(session):
+    """What app start does to names: the one-time fixes, then the tidying."""
+    from music_organizer.db import migrations
+    migrations.run(session)
+    aliases.tidy(session)
+
+
 def test_aliases_canonical_and_names(session):
     aliases.add(session, "artist", "Kenshi Yonezu", ["米津玄師", "Yonezu Kenshi"], "test")
     assert aliases.canonical(session, "artist", "米津玄師") == "Kenshi Yonezu"
@@ -105,6 +112,28 @@ def test_startup_cleans_up_old_artist_fields(env, session):
     session.expire_all()
     t = session.get(Track, t.id)
     assert (t.artist, t.title) == ("A, B, Hentai Dude", "Senpai")
+
+
+def test_an_undone_cleanup_is_not_done_again_at_start(env, session):
+    from music_organizer import app as app_module
+    from music_organizer.db.models import Action
+    from music_organizer.services import history
+    t = Track(title="Song", artist="A ft. B")
+    session.add(t)
+    session.commit()
+
+    class FakeCtx:
+        def progress(self, *a):
+            pass
+    app_module.job_artist_cleanup(FakeCtx(), [t.id])
+    session.expire_all()
+    history.undo(session, session.exec(select(Action).where(Action.key == "cleanup")).one())
+    session.commit()
+    assert session.get(Track, t.id).artist == "A ft. B"
+    assert app_module.artist_cleanup_needed(session) == []  # you undid it: it stays as you put it back
+    session.get(Track, t.id).artist = "C ft. D"  # (as an older version stored it)
+    session.commit()
+    assert app_module.artist_cleanup_needed(session) == [t.id]  # other names: cleaned up again
 
 
 def test_artist_cleanup_changes_a_locked_artist_and_keeps_the_lock(env, session):
@@ -205,12 +234,11 @@ def test_native_name_with_latin_in_brackets_becomes_the_latin_name(env, session)
 def test_junk_artist_groups_are_not_learned_and_are_tidied(env, session):
     from music_organizer.db.models import Alias
     from music_organizer.services import aliases
-    from music_organizer.services.naming import tidy_series_aliases
     junk = "(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI"
     assert aliases.add(session, "artist", junk, ["YOSHIKI"], "iTunes") == 0
     session.add(Alias(kind="artist", canonical=junk, name="YOSHIKI", name_key="yoshiki", source="iTunes"))
     session.commit()
-    tidy_series_aliases(session)
+    _start(session)
     assert aliases.canonical(session, "artist", "YOSHIKI") is None
 
 
@@ -266,7 +294,7 @@ def test_a_credit_of_several_artists_is_never_a_name_of_one(session):
     session.add(Alias(kind="artist", canonical="SawanoHiroyuki[nZk]: Tielle & Gemie", name="SawanoHiroyuki[nZk]",
                       name_key=aliases.key("SawanoHiroyuki[nZk]"), source="iTunes"))
     session.commit()
-    aliases.tidy(session)
+    _start(session)
     assert aliases.canonical(session, "artist", "SawanoHiroyuki[nZk]") is None
 
 
@@ -372,7 +400,7 @@ def test_a_library_name_alone_is_not_stored_and_a_group_can_be_forgotten(env, se
     assert aliases.add(session, "artist", "Reol", ["REOL"], "Deezer") == 1  # the spelling new songs get
     aliases.add(session, "artist", "angela", ["アンジェラ"], "AnisongDB")
     session.commit()
-    aliases.tidy(session)
+    _start(session)
     session.commit()
     assert sorted(a.name for a in session.exec(select(Alias))) == ["Reol", "angela", "アンジェラ"]
     from music_organizer.app import app
@@ -517,7 +545,7 @@ def test_startup_gives_old_title_groups_to_their_song_and_every_group_its_own_ro
     session.add(Alias(kind="artist", canonical="AkoRiko", name="あこりこ", name_key="あこりこ", source="MusicBrainz"))
     session.commit()
     assert aliases.other_group(session, "artist", "ANRI", "akoriko") == "AkoRiko"  # even before the repair
-    aliases.tidy(session)
+    _start(session)
     assert _group(session, aliases.title_kind(t), "Kura Kura") == {"Kura Kura", "クラクラ", "【Ado】クラクラ"}
     assert _group(session, "artist", "AkoRiko") == {"AkoRiko", "あこりこ"}
 
@@ -559,8 +587,9 @@ def test_startup_ties_groups_to_the_anime_of_their_songs(session):
                      Track(title="c", series="Shingeki no Kyojin: The Final Season", series_id=16498,
                            category="Anime")])
     session.flush()
-    aliases.tidy(session)
-    assert aliases.canonical(session, "series", "進撃の巨人 The Final Season") == "Shingeki no Kyojin"
+    _start(session)
+    # (in the form a series is shown: anime.series_display)
+    assert aliases.canonical(session, "series", "進撃の巨人 The Final Season") == "Shingeki No Kyojin"
 
 
 def test_a_season_name_learned_on_its_own_joins_its_anime(session):
@@ -591,7 +620,7 @@ def test_two_songs_with_one_title_have_names_of_their_own(env, session, monkeypa
     for name, source in (("again", "Anime News Network"), ("アゲイン", "store"), ("uwu", "manual")):
         session.add(Alias(kind="title", canonical="again", name=name, name_key=aliases.key(name), source=source))
     session.commit()
-    aliases.tidy(session)
+    _start(session)
     session.commit()
     assert _group(session, aliases.title_kind(april), "Again") == {"Again", "アゲイン", "uwu"}
     assert _group(session, aliases.title_kind(yui), "again") == {"again", "uwu"}
@@ -664,3 +693,15 @@ def test_a_library_name_without_other_names_says_why_it_is_kept(env, session):
         page = client.get("/names?kind=artist").text
     assert ">Reol<" in page and "Kept as the spelling new songs get" in page
     assert "Kept because you said it is not\n        LiSA." in page
+
+
+def test_one_time_fixes_run_once(session):
+    """A migration is recorded as done: an old-style name saved after it is left alone (only old data has it)."""
+    from music_organizer.db import migrations
+    from music_organizer.db.models import Migration
+    migrations.run(session)
+    assert set(session.exec(select(Migration.name))) == set(migrations.ONCE)
+    session.add(Alias(kind="artist", canonical="Reol", name="れをる", name_key="れをる", source="library"))
+    session.flush()
+    migrations.run(session)
+    assert not session.exec(select(Alias.guess).where(Alias.name == "れをる")).one()

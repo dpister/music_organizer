@@ -8,7 +8,7 @@ What they should look like: [naming.md](naming.md). How a search finds them: [ma
 |---|---|---|
 | Automatic | the app | Rebuilt from the video at the start of every database check (`naming.start_from_video`). |
 | Hint (lightbulb, `hinted_fields`) | you (Enter in an edit box) | Searched with; a match may correct it, and the corrected value stays a hint (hint "lisa" → match "LiSA - Gurenge": "LiSA" hint, "Gurenge" automatic). |
-| Locked (`locked_fields`) | you | Taken as true; never changed automatically. |
+| Locked (`locked_fields`) | you | Taken as true; never changed automatically. Only the format clean-up at start rewrites a locked artist's spelling (comma list), through `set_field(force=True)`; it stays locked. |
 
 - Every edit goes through `services/edits.set_field`, inside the action it belongs to (History, Undo on the song page: [history.md](history.md)).
 - Same buttons wherever a field is edited (table cell, bulk edit, song page): hint, lock, reset (trash: `naming.reset_field`,

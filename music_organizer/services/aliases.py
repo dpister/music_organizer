@@ -596,10 +596,12 @@ def hints(session: Session, kind: str) -> list[tuple[str, str, str]]:
 
 
 def tidy(session: Session) -> int:
-    """At app start, for names learned before the rules above existed. Returns how many names changed.
-    - Artist names that are a credit of several artists are forgotten (not your own).
-    - Song titles learned before they belonged to their song are given to their songs (`_titles_to_songs`), and
-      the titles of a song that is gone are forgotten.
+    """At app start (the only tidying of names), for names learned before the rules above existed. Returns how many
+    names changed.
+    - Series library names are shown clean ('OVERLORD III ED/' -> 'Overlord', `anime.series_display`).
+    - Artist names that aren't one artist's name are forgotten, not your own (`_bad_artist_name`), so the real name is
+      learned again.
+    - The titles of a song that is gone are forgotten.
     - A title group is named after the title its song shows ("'サイサキ / Saisaki' Music Video" -> 'SAISAKI').
     - A song title without any other name says nothing and is forgotten (not your own, not one in a hint).
       An artist or series alone stays: it is the spelling new songs get ('REOL' -> 'Reol').
@@ -609,20 +611,23 @@ def tidy(session: Session) -> int:
     - Series: a group gets the anime its songs are filed under (their AniList id), and two groups of one anime
       are joined."""
     from music_organizer.db.models import Track  # noqa: PLC0415
-    changed = _titles_to_songs(session)
+    changed = 0
     tracks = list(session.exec(select(Track)))
     ids = {t.id for t in tracks}
     for kind in kinds(session):
         if song_id(kind) is not None and song_id(kind) not in ids:
             changed += forget_song(session, song_id(kind))
+    from music_organizer.metadata.anime import series_display  # noqa: PLC0415
+    for a in session.exec(select(Alias).where(Alias.kind == "series")):
+        clean = series_display(a.canonical)
+        if clean and clean != a.canonical:
+            a.canonical = clean
+            session.add(a)
+            changed += 1
     for a in session.exec(select(Alias).where(Alias.kind == "artist", Alias.source != "manual")):
-        if not (single_artist(a.name) and single_artist(a.canonical)):
+        if _bad_artist_name(a):
             session.delete(a)
             changed += 1
-    for a in session.exec(select(Alias).where(Alias.guess == False,  # noqa: E712
-                                              Alias.source.in_(("library", "YouTube title")))):
-        a.guess = True  # learned by comparing how names read, before that was recorded
-        session.add(a)
     session.flush()
     for name, series_id in set(session.exec(select(Track.series, Track.series_id).where(
             Track.series_id != None))):  # noqa: E711 - groups learned before they were tied to their anime
@@ -705,7 +710,26 @@ def tidy(session: Session) -> int:
     return changed
 
 
-def _titles_to_songs(session: Session) -> int:
+def _bad_artist_name(a: Alias) -> bool:
+    """An artist name tidy forgets: a group named after a badly parsed piece ('(Attack on Titan anime theme) - 進撃の巨人
+    YOSHIKI'), a name that isn't the group's artist ('deadman 死人' filed under 'Noah Ryan Murphy'), or a credit of
+    several artists."""
+    return (junk_artist_name(a.canonical) or not same_artist_name(a.name, a.canonical)
+            or not (single_artist(a.name) and single_artist(a.canonical)))
+
+
+def mark_guesses(session: Session) -> int:
+    """Once (db/migrations.py): names learned by comparing how names read, before `guess` was recorded."""
+    rows = list(session.exec(select(Alias).where(Alias.guess == False,  # noqa: E712
+                                                 Alias.source.in_(("library", "YouTube title")))))
+    for a in rows:
+        a.guess = True
+        session.add(a)
+    session.flush()
+    return len(rows)
+
+
+def titles_to_songs(session: Session) -> int:
     """Song titles learned before they belonged to their song (kind 'title', shared by every song of that name):
     each song gets the groups its title or its former titles are in, as one group named after its title (groups
     you kept apart stay apart). Of a group shared by two songs ('Again', 'again'), a song gets the names it was

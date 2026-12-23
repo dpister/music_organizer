@@ -37,6 +37,7 @@ from music_organizer.config import (
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Action, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db import migrations
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
@@ -55,7 +56,7 @@ from music_organizer.services.library import (
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
-    approve, check_track, forget_wrong_entries, has_entry, judge_unjudged, mark_not_found, might_be_found_now,
+    approve, check_track, forget_wrong_entries, has_entry, mark_not_found, might_be_found_now,
     redetect_cover,
     remove_cover, remove_entry, unapprove, use_thumbnail,
 )
@@ -63,7 +64,7 @@ from music_organizer.services import aliases as alias_service
 from music_organizer.services import rows as rows_service
 from music_organizer.services.naming import (
     NAME_FIELDS, apply_playlist_category, reset_field,
-    start_from_video, tidy_series_aliases,
+    start_from_video,
 )
 from music_organizer.sources import youtube_account
 from music_organizer.sources.download import DownloadError, download_track, usable_preview
@@ -97,7 +98,7 @@ async def lifespan(_app: FastAPI):
         if not (note.get("job") and jobs.finish_job(note["job"], note["message"])):
             jobs.submit("notice", note["label"], lambda _ctx, msg=note["message"]: msg)
     with Session(get_engine()) as s:
-        if tidy_series_aliases(s) | judge_unjudged(s):
+        if migrations.run(s) | alias_service.tidy(s):
             s.commit()
         todo = artist_cleanup_needed(s)
     if todo:
@@ -3441,13 +3442,28 @@ def names_split(request: Request, alias_id: int, session: SessionDep, kind: Anno
 # ---------------- artist cleanup ----------------
 
 def artist_cleanup_needed(session: Session) -> list[int]:
-    """Songs whose artist/title aren't in the clean format yet (comma list, no feat. in the title...)."""
+    """Songs whose artist/title aren't in the clean format yet (comma list, no feat. in the title...). Not a song
+    whose names are what an undone clean-up put back: you want them as they are (a variant that no longer exists is
+    cleaned up all the same)."""
+    kept = _undone_cleanups(session)
     todo = []
     for t in session.exec(select(Track)):
         artist, title = finalize(t.artist, t.title, t.variant)
+        if t.variant in VARIANTS and any(all(getattr(t, f) == v for f, v in names.items()) for names in kept.get(t.id, [])):
+            continue
         if artist != t.artist or (title != t.title and not t.is_locked("title")) or t.variant not in VARIANTS:
             todo.append(t.id)
     return todo
+
+
+def _undone_cleanups(session: Session) -> dict[int, list[dict[str, str]]]:
+    """Per song, the names each undone format clean-up put back (field -> value)."""
+    out: dict[int, list[dict[str, str]]] = {}
+    for act in session.exec(select(Action).where(Action.key == "cleanup", Action.undone_by != None)):  # noqa: E711
+        names = {r.field: r.old_value for r in history.rows_of(session, act) if r.kind == "field"}
+        if names and not history.in_effect(session, act):
+            out.setdefault(act.track_id, []).append(names)
+    return out
 
 
 def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:

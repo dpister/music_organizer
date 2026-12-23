@@ -75,6 +75,7 @@ Steps 3–6 accept only an entry that fits the video; otherwise it is a doubt an
   is Japanese, the video writes it in Latin and the artist agrees or none is named ("僕の戦争" / "My War").
   **Doubt** if the video names another title, another artist (voice synths excepted), or the variant differs.
 - A recording the fingerprint disputes can't be confirmed afterwards by a name search.
+- The note names the confidence of the recording used, not the best one of the fingerprint.
 
 ## Voice synths
 Voices (`metadata/voices.py`: Vocaloid, UTAU, Synthesizer V, CeVIO, VOICEROID, VOICEVOX) named in the video are taken

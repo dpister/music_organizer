@@ -3,6 +3,7 @@ import threading
 import time
 
 import pytest
+from conftest import has_action
 from fastapi.testclient import TestClient
 from sqlmodel import Session
 
@@ -142,7 +143,7 @@ def test_stop_button_in_the_jobs_panel(env):
         job_id = jobs.submit("check", "Panel job", lambda ctx: (gate.wait(5), ctx.progress(1, 2))[-1])
         _wait_for(lambda: jobs.running_label() == "Panel job")
         html = client.get("/jobs").text
-        assert f'hx-post="/jobs/{job_id}/stop"' in html and "</svg> Stop" in html
+        assert f'hx-post="/jobs/{job_id}/stop"' in html and has_action(html, "job_stop")
         html = client.post(f"/jobs/{job_id}/stop").text
         assert "stopping…" in html
         gate.set()

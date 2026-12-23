@@ -54,6 +54,8 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 - the cover or file from before is no longer kept, the upload from before is unknown, or belongs to another song now
 - a merge; an entry with nothing LibSync can undo (only YouTube steps, or only uploads it found)
 
+**An undone format clean-up** isn't done again at the next start while the names are what the Undo put back.
+
 **What Undo can't take back:** uploads an action found stay the song's uploads (unused). Import, Merge, Delete Song and
 the deletion of untracked songs have no Undo.
 
@@ -87,7 +89,8 @@ not offered without the sign-in. Ticked, `job_undo_youtube` reverses the steps n
 taken out, one it took out goes back to its position) and writes them as steps of the Undo, so a redo can do them
 again. What YouTube refuses is in the jobs panel and shows as a mismatch on the song. Unticked, the song shows what
 differs (*Not in playlist* / *Still in playlist*). YouTube can't take back a video that is gone, and a playlist YouTube
-sorts itself gets the video back, not its place.
+sorts itself gets the video back, not its place. An Undo of an import's video change goes back to the old video while the YouTube
+playlist has the new one: the song shows *Not in playlist*, as it should.
 
 ## Entries from before actions were kept
 Once, when the `action_id` column is added (`db/session.py` → `history.migrate_legacy`), every old row becomes an

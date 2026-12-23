@@ -1,4 +1,5 @@
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -15,6 +16,47 @@ os.environ["LIBSYNC_LOCAL"] = tempfile.mkdtemp(prefix="libsync-tests-")
 
 # A valid MPEG-1 Layer III frame (128 kbps, 44.1 kHz): 4-byte header + padding to 417 bytes.
 _FRAME = bytes([0xFF, 0xFB, 0x90, 0x64]) + bytes(413)
+
+
+# ---------- what a page shows, by the app's own names (app.ACTIONS, app.icon): tests don't spell out markup ----------
+
+def _label(key: str) -> str:
+    from music_organizer.app import ACTION_LABELS
+    return str(ACTION_LABELS[key])
+
+
+def _whole(text: str) -> str:
+    """text, not the start of a longer name ('Forget' isn't found in 'Forget wrong sources')."""
+    return re.escape(text) + r"(?!\s?\w)"
+
+
+def has_action(html: str, key: str) -> bool:
+    """The button or menu entry of app.ACTIONS[key] (its icon and name) is in the page."""
+    return re.search(_whole(_label(key)), html) is not None
+
+
+def actions_in(html: str, key: str) -> int:
+    """How many buttons of app.ACTIONS[key] the page has."""
+    return len(re.findall(_whole(_label(key)), html))
+
+
+def action_at(html: str, key: str) -> int:
+    """Where the button of app.ACTIONS[key] is in the page (to compare the order of buttons)."""
+    found = re.search(_whole(_label(key)), html)
+    assert found, f"no {key} button"
+    return found.start()
+
+
+def step(text: str) -> str:
+    """A State menu as the row shows it: its text and the caret ('Not in DB', 'Data?')."""
+    from music_organizer.app import icon
+    return f"{text} {icon('chevron-down', 'caret')}"
+
+
+def has_mark(html: str, icon_name: str) -> bool:
+    """A field carries the mark (`lightbulb`: your hint, `lock`: locked)."""
+    from music_organizer.app import icon
+    return re.search(r'<span class="lock"[^>]*>' + re.escape(str(icon(icon_name))), html) is not None
 
 
 def make_mp3(path: Path, frames: int = 40) -> Path:

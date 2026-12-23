@@ -78,12 +78,12 @@ File (downloaded) · Download (not yet) · File struck through (can't: video dea
 ## App start
 No song is searched and no name, entry or cover of a checked song changes (`app.lifespan`). Only:
 - interrupted jobs are marked failed (`jobs.mark_interrupted_jobs`);
-- alternative names are tidied (`naming.tidy_series_aliases` → `aliases.tidy`): clean series names, junk and
-  multi-artist names forgotten, two groups of one name joined, title names moved to their song, series groups tied to
-  their AniList id ([aliases.md](aliases.md));
-- songs with a search result but no Data judgement are judged (`judge_unjudged`);
+- one-time fixes of data saved by older versions, each once per library (`migrations.run`, [migrations.md](migrations.md));
+- alternative names are tidied (`aliases.tidy`): clean series names, junk and
+  multi-artist names forgotten, two groups of one name joined, series groups tied to their AniList id
+  ([aliases.md](aliases.md));
 - a format cleanup job for artist/title not in the clean format yet (comma list, "feat." to artists; spelling only,
-  never Check DB);
+  never Check DB; not for names an undone clean-up put back: `app.artist_cleanup_needed`);
 - `auto_check`: library folder and playlists compared ([sync.md](sync.md)): a known video can become gone (or back),
   a wrong link in a file is corrected; nothing imported;
 - sound comparison for [possible duplicates](duplicates.md).

@@ -1,0 +1,8 @@
+{"resultCount": 3, "results": [
+  {"kind": "song", "trackId": 1459508076, "trackName": "Gurenge", "artistName": "LiSA",
+   "collectionName": "Gurenge - EP", "trackTimeMillis": 239000, "releaseDate": "2019-07-03T12:00:00Z",
+   "trackViewUrl": "https://music.apple.com/jp/album/gurenge/1459508071?i=1459508076",
+   "artworkUrl100": "https://is1-ssl.mzstatic.com/image/thumb/x/100x100bb.jpg"},
+  {"kind": "music-video", "trackId": 2, "trackName": "Gurenge (Music Video)", "artistName": "LiSA"},
+  {"kind": "song", "trackId": 3, "trackName": "Duet", "artistName": "Singer A & Singer B"}
+]}

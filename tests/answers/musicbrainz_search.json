@@ -1,0 +1,12 @@
+{"count": 2, "recordings": [
+  {"id": "0b1e8a5a-77c1-4c63-9e70-4b3c3e1a0b11", "title": "不可思議のカルテ", "length": 263000,
+   "artist-credit": [
+     {"name": "桜島麻衣", "joinphrase": " (CV: ", "artist": {"id": "a1", "name": "桜島麻衣", "sort-name": "Sakurajima, Mai"}},
+     {"name": "瀬戸麻沙美", "joinphrase": ")", "artist": {"id": "a2", "name": "瀬戸麻沙美", "sort-name": "Seto, Asami"}}],
+   "releases": [
+     {"id": "r2", "title": "不可思議のカルテ", "date": "2018-11-21", "release-group": {"id": "rg1"}},
+     {"id": "r1", "title": "Seishun Buta Yarou OST", "date": "2018-10-24"}]},
+  {"id": "1c2d3e4f-0000-4000-8000-000000000002", "title": "Lemon",
+   "artist-credit": [{"name": "米津玄師", "joinphrase": "", "artist": {"id": "a3", "name": "米津玄師", "sort-name": "Yonezu, Kenshi"}}],
+   "releases": [{"id": "r3", "title": "Lemon"}]}
+]}

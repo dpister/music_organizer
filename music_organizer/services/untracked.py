@@ -30,11 +30,11 @@ from music_organizer.config import Config
 from music_organizer.db.models import AudioFile, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.importers.files import link_in, names_in
 from music_organizer.importers.youtube_playlist import ImportReport, PlaylistGone, fetch_playlist, found_only, update_known
-from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs
 from music_organizer.metadata.title_parser import parse_title
 from music_organizer.services import file_info, history, jobs, replay
+from music_organizer.services.duplicates import Names
 from music_organizer.services.library import create_playlist, forget_playlist, preferred_source, sync_track_file
 from music_organizer.sources import youtube_account
 from music_organizer.sources.ytdlp import entry_is_dead
@@ -160,6 +160,12 @@ _KEPT = ("id", "title", "channel", "uploader", "channel_id", "duration", "descri
          "upload_date")
 
 
+def _kept(entry: dict) -> dict:
+    """What an Untracked video keeps of a playlist entry: the filled-in _KEPT fields and the largest thumbnail."""
+    thumbs = [t for t in entry.get("thumbnails") or [] if t.get("url")]
+    return {k: entry[k] for k in _KEPT if entry.get(k) not in (None, "")} | {"thumbnails": thumbs[-1:]}
+
+
 def compare(session: Session, pl: Playlist, entries: list[dict]) -> list[str]:
     """Keep which videos a playlist has, as YouTube lists it now, and the state of the videos the library knows.
     Returns the songs whose video is newly gone."""
@@ -185,8 +191,7 @@ def compare(session: Session, pl: Playlist, entries: list[dict]) -> list[str]:
             row.title = entry.get("title") or ""
             row.artist = entry.get("channel") or entry.get("uploader") or ""
             row.duration = entry.get("duration")
-        thumbs = [t for t in entry.get("thumbnails") or [] if t.get("url")]
-        row.entry = {k: entry[k] for k in _KEPT if entry.get(k) not in (None, "")} | {"thumbnails": thumbs[-1:]}
+        row.entry = _kept(entry)
         if pl.id not in row.playlist_ids:
             row.playlist_ids = [*row.playlist_ids, pl.id]
         session.add(row)
@@ -400,10 +405,9 @@ def _now_in(session: Session, pl: Playlist, src: Source) -> None:
     if row is None:
         entry = {"id": src.external_id, "title": src.title, "channel": src.uploader, "channel_id": src.channel_id,
                  "duration": src.duration, "description": src.description, "view_count": src.view_count,
-                 "upload_date": src.upload_date}
+                 "upload_date": src.upload_date, "thumbnails": [{"url": src.thumbnail_url}]}
         row = Untracked(kind="video", key=src.external_id, title=src.title, artist=src.uploader, duration=src.duration,
-                        entry={k: v for k, v in entry.items() if v not in (None, "")}
-                        | {"thumbnails": [{"url": src.thumbnail_url}] if src.thumbnail_url else []})
+                        entry=_kept(entry))
     if pl.id not in row.playlist_ids:
         row.playlist_ids = [*row.playlist_ids, pl.id]
     session.add(row)
@@ -505,18 +509,18 @@ def _videos(row: Untracked) -> list[str]:
 
 def _mark_twins(items: list[Item]) -> None:
     """Two new entries that look like the same song: two uploads of it, or a file that names another video."""
-    seen: dict[tuple[str, str], list[tuple[Item, set[str]]]] = {}
+    seen: dict[tuple[str, str], list[tuple[Item, Names]]] = {}
     for item in items:
         if item.song is not None or not item.can_import:
             continue
-        title, variant, artists = _names(item.row)
-        if not title:
+        names = _names(item.row)
+        if not names.key:
             continue
-        for other, theirs in seen.setdefault((title, variant), []):
-            if artists & theirs and not {item.row.id, other.row.id} & {x.other.id for x in (item, other) if x.other} and (not item.video_id or item.video_id != other.video_id):
+        for other, theirs in seen.setdefault(names.key, []):
+            if names.alike(theirs) and not {item.row.id, other.row.id} & {x.other.id for x in (item, other) if x.other} and (not item.video_id or item.video_id != other.video_id):
                 item.twin = item.twin or other.row.title or other.row.key
                 other.twin = other.twin or item.row.title or item.row.key
-        seen[title, variant].append((item, artists))
+        seen[names.key].append((item, names))
 
 
 def songs_of(items: list[Item], row_ids: list[int]) -> list[tuple[Item | None, Item | None]]:
@@ -542,26 +546,22 @@ def count(session: Session, cfg: Config) -> int:
 
 
 def _twin(by_title: dict[str, list[Track]], row: Untracked) -> Track | None:
-    """A song of the library with the same title and variant and an artist in common: probably the same song."""
-    title, variant, artists = _names(row)
-    return next((t for t in by_title.get(title, []) if title and t.variant == variant
-                 and artists & {fold(a) for a in split_artists(t.artist)}), None)
+    """A song of the library with the same names (duplicates.Names): probably the same song."""
+    names = _names(row)
+    return next((t for t in by_title.get(names.title, []) if names.alike(Names.of(t.title, t.variant, t.artist))), None)
 
 
-def _names(row: Untracked) -> tuple[str, str, set[str]]:
-    """(title, variant, artists) to compare an entry by, as its video title or file says them."""
+def _names(row: Untracked) -> Names:
+    """The names to compare an entry by, as its video title or file says them."""
     p = parse_title(row.title, row.artist if row.kind == "video" else "")
-    artists = {fold(a) for a in split_artists(p.artist)}
-    if row.kind == "file":
-        artists |= {fold(a) for a in split_artists(row.artist)}
-    return fold(p.title), p.variant, artists - {""}
+    return Names.of(p.title, p.variant, p.artist, row.artist if row.kind == "file" else "")
 
 
 def same_names(session: Session, track: Track) -> Track | None:
-    """Another song of the library with the same title and variant and an artist in common."""
-    title, artists = fold(track.title), {fold(a) for a in split_artists(track.artist)}
+    """Another song of the library with the same names (duplicates.Names)."""
+    names = Names.of(track.title, track.variant, track.artist)
     return next((t for t in session.exec(select(Track).where(Track.variant == track.variant, Track.id != track.id))
-                 if title and fold(t.title) == title and artists & {fold(a) for a in split_artists(t.artist)}), None)
+                 if names.alike(Names.of(t.title, t.variant, t.artist))), None)
 
 
 def playlist_named(session: Session, name: str) -> Playlist:

@@ -1,4 +1,5 @@
 import pytest
+from conftest import has_action
 from sqlmodel import select
 
 from music_organizer.db.models import Source, Track
@@ -216,7 +217,7 @@ def test_bulk_reset_is_not_in_db_for_each_song(env, session, track, monkeypatch)
     session.commit()
     with TestClient(app_module.app) as client:
         html = client.get("/").text
-        assert "</svg> Mark wrong DB Entry" in html
+        assert has_action(html, "db_wrong")
         client.post("/tracks/bulk", data={"ids": [track.id], "action": "reset"})
         app_module.jobs.wait_idle()  # (a job: Mark wrong DB Entry of the selected songs)
     session.expire_all()

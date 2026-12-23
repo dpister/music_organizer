@@ -24,6 +24,7 @@ in [failures/](failures/) (one file per run), ideas not built in [plans/open.md]
 | **App** | |
 | [app-lifecycle.md](app-lifecycle.md) | Launcher, server, window, tray, quit/restart, logs, setup/uninstall |
 | [data-locations.md](data-locations.md) | Library vs computer data, settings, backups, sync conflicts, moving, programs |
+| [migrations.md](migrations.md) | One-time fixes of data saved by older versions, and when to delete them |
 | [jobs.md](jobs.md) | Background jobs, lanes, stopping, the jobs panel |
 | [replay.md](replay.md) | Replay units: no database write lock while online |
 | [pages.md](pages.md) | How the big pages load: rows in bulk and while scrolling, the live poll |

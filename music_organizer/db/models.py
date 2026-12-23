@@ -288,3 +288,9 @@ class AliasPair(SQLModel, table=True):
     verdict: str = "different"
     a_name: str = ""  # the names as written, for the Names page (a name you removed has no other record)
     b_name: str = ""
+
+
+class Migration(SQLModel, table=True):
+    """A one-time fix of data saved by an older version that is done (db/migrations.py)."""
+    name: str = Field(primary_key=True)
+    done_at: datetime = Field(default_factory=utcnow)

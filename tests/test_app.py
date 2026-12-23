@@ -4,6 +4,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
+from conftest import action_at, actions_in, has_action, has_mark, step
 from music_organizer.app import app
 from music_organizer.db.models import EDITABLE_FIELDS, Track
 
@@ -28,9 +29,9 @@ def test_inline_edit_hint_lock_and_empty_title(lemon):
     with TestClient(app) as client:
         assert "<input" in client.get(f"/tracks/{lemon.id}/edit/title").text
         r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": "Lemon (Remastered)"})  # Enter = hint
-        assert r.status_code == 200 and "Lemon (Remastered)" in r.text and 'lightbulb"></use></svg></span>' in r.text
+        assert r.status_code == 200 and "Lemon (Remastered)" in r.text and has_mark(r.text, "lightbulb")
         r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": "Lemon (Remastered)", "mark": "lock"})
-        assert 'lock"></use></svg></span>' in r.text and 'lightbulb"></use></svg></span>' not in r.text
+        assert has_mark(r.text, "lock") and not has_mark(r.text, "lightbulb")
         r = client.post(f"/tracks/{lemon.id}/field/title", data={"value": ""})
         assert "can&#39;t be empty" in r.text or "can't be empty" in r.text
         assert client.post(f"/tracks/{lemon.id}/act/approve").status_code == 200
@@ -87,13 +88,12 @@ def test_step_menus_order_and_options(env, session):
     with TestClient(the_app) as client:
         html = client.get("/").text
         row = html[html.index(f'id="track-{t.id}"'):]
-        order = [row.index(x) for x in ("No video <svg class=\"i caret\"", "Not in DB <svg class=\"i caret\"", "Data? <svg class=\"i caret\"", "No cover <svg class=\"i caret\"", "Download</button>")]
+        order = [row.index(step(x)) for x in ("No video", "Not in DB", "Data?", "No cover")] + [row.index("Download</button>")]
         assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
-        assert "</svg> Mark wrong DB Entry" not in row and "</svg> Remove DB Entry" not in row  # it has no entry
-        for option in ("</svg> Search Databases", "</svg> Add own DB Entry", "</svg> Approve without DB Entry", "</svg> Approve Data",
-                       "</svg> Fill in Data automatically", "</svg> Automatic Cover",
-                       "</svg> Use YouTube thumbnail", "</svg> Upload my own Cover", "</svg> No cover"):
-            assert option in row
+        assert not has_action(row, "db_wrong") and not has_action(row, "db_remove")  # it has no entry
+        for key in ("db_search", "db_own", "db_approve", "data_approve", "data_auto", "cover_auto", "cover_thumbnail",
+                    "cover_upload", "cover_none"):
+            assert has_action(row, key), key
         assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
         assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/approve")
@@ -232,7 +232,7 @@ def test_db_approve_removes_a_found_entry(env, session):
     session.commit()
     with TestClient(app) as client:
         row = client.post(f"/tracks/{t.id}/act/approve").text
-        assert "DB approved <svg class=\"i caret\"" in row and "Check DB" not in row and "Data?" not in row
+        assert step("DB approved") in row and "Check DB" not in row and "Data?" not in row
     session.expire_all()
     t = session.get(Track, t.id)
     assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "", "", [])
@@ -246,9 +246,9 @@ def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
     with TestClient(app) as client:
         html = client.get("/").text
         assert 'Data to check <span class="count" data-tab="data">1</span>' in html
-        assert "Data? <svg class=\"i caret\"" in html and "Conflicting data: The video names A, not B" in html
+        assert step("Data?") in html and "Conflicting data: The video names A, not B" in html
         row = client.post(f"/tracks/{t.id}/act/data-approve").text
-        assert "Data? <svg class=\"i caret\"" not in row and "Remove Data approval" in row
+        assert step("Data?") not in row and "Remove Data approval" in row
         assert client.get("/library-state").json()["counts"]["data"] == 0
 
 
@@ -389,8 +389,8 @@ def _state(session, track_id):
 def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db-remove").text
-        assert "Check DB <svg class=\"i caret\"" in row and "Data? <svg class=\"i caret\"" in row and "Thumbnail <svg class=\"i caret\"" in row
-        assert "</svg> Remove DB Entry" not in row and "</svg> Mark wrong DB Entry" not in row  # nothing left to remove
+        assert step("Check DB") in row and step("Data?") in row and step("Thumbnail") in row
+        assert not has_action(row, "db_remove") and not has_action(row, "db_wrong")  # nothing left to remove
     t, state = _state(session, matched_song.id)
     assert state == ("", "", False, "", False, "youtube")
     assert (t.title, t.artist, t.series) == ("gurenge", "lisa", "Demon Slayer")  # the video's names; the hint stays
@@ -415,11 +415,11 @@ def test_bulk_remove_db_entry_runs_in_the_jobs_panel(matched_song, session):
 def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db-notfound").text
-        assert "Not in DB <svg class=\"i caret\"" in row and "</svg> Forget wrong DB Entries" in row
+        assert step("Not in DB") in row and has_action(row, "db_forget")
         page = client.get(f"/tracks/{matched_song.id}").text
         assert "Wrong DB entries" in page and "https://www.deezer.com/track/1" in page and "deezer:7" in page
         row = client.post(f"/tracks/{matched_song.id}/act/db-forget").text
-        assert "Check DB <svg class=\"i caret\"" in row and "</svg> Forget wrong DB Entries" not in row
+        assert step("Check DB") in row and not has_action(row, "db_forget")
     t, state = _state(session, matched_song.id)
     assert state == ("not_found", "", False, "unverified", False, "youtube")
     assert t.title == "gurenge" and t.db_rejected == [] and t.db_dirty
@@ -480,16 +480,13 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
     assert (t.db_rejected, t.hinted_fields, t.locked_fields, t.year) == ([], [], [], "")
     with TestClient(app) as client:
         html = client.get("/").text
-        for label in ("</svg> Reset Song", "</svg> Add own DB Entry", "</svg> Remove DB Entry", "</svg> Forget wrong DB Entries",
-                      "</svg> Remove Data approval", "</svg> Fill in Data automatically", "</svg> Remove DB approval"):
-            assert label in html
+        for key in ("reset_song", "db_own", "db_remove", "db_forget", "data_unapprove", "data_auto", "db_unapprove"):
+            assert has_action(html, key), key
         box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Edit data</legend>")]
-        order = [box.index(f"</svg> {x}") for x in ("Use found DB Entry", "Search Databases", "Add own DB Entry",
-                                        "Approve without DB Entry", "Remove DB approval", "Remove DB Entry",
-                                        "Mark wrong DB Entry", "Forget wrong DB Entries",
-                                        "Fill in Data automatically", "Approve Data", "Remove Data approval",
-                                        "Automatic Cover", "Use YouTube thumbnail",
-                                        "Upload my own Cover", "No cover", "Download", "Reset Song")]
+        order = [action_at(box, key) for key in ("db_accept", "db_search", "db_own", "db_approve", "db_unapprove",
+                                                 "db_remove", "db_wrong", "db_forget", "data_auto", "data_approve",
+                                                 "data_unapprove", "cover_auto", "cover_thumbnail", "cover_upload",
+                                                 "cover_none", "download", "reset_song")]
         assert order == sorted(order)
 
 
@@ -505,8 +502,8 @@ def test_approved_without_entry_is_left_alone_by_searches(matched_song, session,
                         [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:2", "u", "Gurenge", "LiSA", cover_url="c")]])
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/approve").text
-        assert "DB approved <svg class=\"i caret\"" in row and "</svg> Remove DB approval" in row
-        assert "</svg> Approve Data" not in row and "</svg> Search Databases" not in row
+        assert step("DB approved") in row and has_action(row, "db_unapprove")
+        assert not has_action(row, "data_approve") and not has_action(row, "db_search")
         t, state = _state(session, matched_song.id)
         # the entry is removed, not marked as wrong; names and cover as without an entry
         assert state == ("", "", True, "", False, "youtube") and t.db_rejected == ["deezer:7"]
@@ -658,10 +655,10 @@ def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(mat
                         [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c")]])
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/cover-thumbnail").text
-        assert "My thumbnail <svg class=\"i caret\"" in row
+        assert step("My thumbnail") in row
         job_check_db(_Ctx(), [matched_song.id])
         assert _state(session, matched_song.id)[1][5] == "thumbnail"  # the match didn't replace your choice
-        assert "Cover <svg class=\"i caret\"" in client.post(f"/tracks/{matched_song.id}/act/cover-auto").text
+        assert step("Cover") in client.post(f"/tracks/{matched_song.id}/act/cover-auto").text
         assert _state(session, matched_song.id)[1][5] == "database"
         client.post(f"/tracks/{matched_song.id}/act/db-remove")
         assert _state(session, matched_song.id)[1][5] == "youtube"  # automatic: it left with the entry
@@ -684,11 +681,11 @@ def test_not_in_db_goes_back_to_check_db_when_it_might_be_found(matched_song, se
     t.db_status, t.db_id = "not_found", ""
     session.commit()
     with TestClient(app) as client:
-        assert "Not in DB <svg class=\"i caret\"" in client.get(f"/tracks/{t.id}/row").text
+        assert step("Not in DB") in client.get(f"/tracks/{t.id}/row").text
         assert might_be_found_now(session, t)  # e.g. it was downloaded: the audio can be listened to
         session.commit()
         row = client.get(f"/tracks/{t.id}/row").text
-        assert "Check DB <svg class=\"i caret\"" in row and "may be found now" in row
+        assert step("Check DB") in row and "may be found now" in row
     # your hint is overwritten: still "Check DB", the other reason stands
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
     fill_data(session, t, env)
@@ -808,7 +805,7 @@ def test_song_page_forgets_one_wrong_entry(env, session):
     session.commit()
     with TestClient(app) as client:
         page = client.get(f"/tracks/{t.id}").text
-        assert page.count("</svg> Forget</button>") == 2 and 'controlslist="nodownload noplaybackrate"' not in page  # no file
+        assert actions_in(page, "source_forget") == 2 and 'controlslist="nodownload noplaybackrate"' not in page  # no file
         client.post(f"/tracks/{t.id}/forget-entry", data={"entry": "deezer:1"})
         client.post(f"/tracks/{t.id}/forget-entry", data={"entry": "not on the list"})
     session.expire_all()

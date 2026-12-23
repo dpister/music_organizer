@@ -52,7 +52,6 @@ def _create_engine() -> Engine:
             with engine.begin() as conn:
                 conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
                                      "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
-        _migrate_hints(engine)
         if ("source", "sound_note") in added:
             # Why a sound comparison failed was kept in unavailable_reason: it gets its own column, once.
             with engine.begin() as conn:
@@ -67,22 +66,6 @@ def _create_engine() -> Engine:
         _engine = engine
         rows.changes.touch_all()  # another library, or the same one opened again: every row may differ
     return _engine
-
-
-def _migrate_hints(engine: Engine) -> None:
-    """Hints (💡) replaced unlocked manual edits ("guesses"): a field you last edited by hand without locking it
-    becomes a hint, once (hinted_fields is NULL until then)."""
-    import json  # noqa: PLC0415
-    with engine.begin() as conn:
-        todo = conn.exec_driver_sql("SELECT id, locked_fields FROM track WHERE hinted_fields IS NULL").fetchall()
-        for track_id, locked in todo:
-            locked = set(json.loads(locked) if isinstance(locked, str) else locked or [])
-            last: dict[str, str] = {}
-            for field, origin in conn.exec_driver_sql(
-                    "SELECT field, origin FROM changelog WHERE track_id = ? ORDER BY id", (track_id,)):
-                last[field] = origin
-            hinted = sorted(f for f, o in last.items() if o == "manual" and f not in locked)
-            conn.exec_driver_sql("UPDATE track SET hinted_fields = ? WHERE id = ?", (json.dumps(hinted), track_id))
 
 
 # Columns that were removed from the model. Kept here so older databases lose them (an insert would fail on a NOT NULL

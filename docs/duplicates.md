@@ -9,7 +9,8 @@ Each sign is enough on its own:
   matter). Measured on 183 songs: two uploads of one song 92 %, the most alike other pair 57 %. TV size, live or sped-up
   versions don't sound the same.
 - **Entry:** both matched (not Unsure) to the same database entry, same variant.
-- **Names:** same title and variant and an artist in common (any script, `romaji.fold`). The title alone says nothing
+- **Names:** same title and variant and an artist in common (any script, `romaji.fold`; `duplicates.Names`, also used
+  before an import). The title alone says nothing
   ("Again" by YUI and by Masaru Yokoyama).
 
 Names and entries are compared whenever songs are shown. The sound is compared in the background
@@ -82,6 +83,6 @@ Unticked: the song shows *Not in playlist* where its video is missing; the Impor
 "its song was merged into …" (`Item.what == "merged"`), not as a new song.
 
 ## Before an import
-"Maybe you already have it" (a library song with the same title, variant and an artist in common) and "Looks like the
+"Maybe you already have it" (a library song with the same [names](#possible-duplicates)) and "Looks like the
 same song as … in this list" (two new entries alike: two uploads, or a file naming another video). Importing makes a
 second song. ([sync.md](sync.md#the-list))

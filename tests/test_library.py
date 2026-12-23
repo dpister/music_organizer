@@ -205,6 +205,51 @@ def test_cover_trims_letterbox_and_squares():
     assert r > 150
 
 
+def test_cover_download_takes_the_first_real_image(monkeypatch):
+    from music_organizer.metadata import covers
+    from music_organizer.metadata.http import LimitReached
+    served = {"https://a/max.jpg": b"x" * 1000,  # YouTube's tiny placeholder for a size it doesn't have
+              "https://a/sd.jpg": OSError("404"), "https://a/hq.jpg": b"j" * 5000}
+    asked = []
+
+    def get_bytes(url, provider, **_k):
+        asked.append((url, provider))
+        answer = served[url]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+    monkeypatch.setattr(covers, "get_bytes", get_bytes)
+    assert covers.fetch_image(["", *served]) == b"j" * 5000
+    assert [u for u, _p in asked] == list(served) and {p for _u, p in asked} == {"images"}
+    served["https://a/max.jpg"] = LimitReached("images")  # the day's budget is used: no more tries
+    asked.clear()
+    assert covers.fetch_image(list(served)) is None and len(asked) == 1
+    assert covers.youtube_thumbnail_urls("abc")[0] == "https://i.ytimg.com/vi/abc/maxresdefault.jpg"
+
+
+def test_cover_is_saved_by_song(tmp_path):
+    from music_organizer.metadata.covers import save_cover
+    assert save_cover(tmp_path, 7, b"jpeg") == "covers/7.jpg"
+    assert (tmp_path / "covers" / "7.jpg").read_bytes() == b"jpeg"
+
+
+def test_export_skips_missing_files_and_rewrites_tags_only_when_playlists_change(env, session):
+    from music_organizer.db.models import Source
+    t = add_track_with_file(session, env, title="Lemon", artist="Kenshi Yonezu")
+    gone = add_track_with_file(session, env, title="Gone", artist="X")
+    session.add(Source(track_id=t.id, platform="youtube", external_id="abc", url="u", duration=176.4))
+    pl = create_playlist(session, "Mix")
+    for song in (t, gone):
+        add_to_playlist(session, pl.id, song.id)
+    session.commit()
+    (env.library_path / session.exec(select(AudioFile).where(AudioFile.track_id == gone.id)).one().path).unlink()
+    report = export_all(session, env)
+    assert (report.entries_written, report.missing_files, report.tags_updated) == (1, 1, 1)
+    m3u = (env.library_path / "Mix.m3u").read_text(encoding="utf-8").splitlines()
+    assert m3u[3] == "#EXTINF:176,Kenshi Yonezu - Lemon"  # the video's length, whole seconds
+    assert export_all(session, env).tags_updated == 0  # nothing changed: no file is written again
+
+
 def test_entry_without_title_is_imported_as_unavailable(env, session):
     pl = create_playlist(session, "P")
     session.commit()

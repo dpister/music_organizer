@@ -18,7 +18,8 @@ from sqlmodel import Session, select
 from music_organizer.config import Config
 from music_organizer.db.models import ChangeLog, Playlist, PlaylistEntry, Track
 from music_organizer.metadata.anime import (
-    LookupUnavailable, anilist_url, clean_series_name, lookup_theme, season_from, season_of, series_info, theme_label, title_case,
+    LookupUnavailable, anilist_url, clean_series_name, lookup_theme, season_from, season_of, series_display, series_info,
+    theme_label, title_case,
 )
 from music_organizer.metadata.artists import finalize, join_artists, split_artists
 from music_organizer.metadata import voices
@@ -134,12 +135,6 @@ def detect(raw_title: str, uploader: str, cfg: Config, session: Session | None =
             credit = voices.credit([producer, *credit])
     d.values["artist"] = join_artists(credit)
     return d
-
-
-def series_display(name: str) -> str:
-    """How a series name is shown: clean, without a season, every word capitalized."""
-    base, _season = season_of(clean_series_name(name))
-    return title_case(base) if base else ""
 
 
 CATEGORY_GUESS_SOURCES = ("", "guess", "playlist")
@@ -259,29 +254,3 @@ def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool
     if field == "title" and not value:
         return False
     return set_field(session, track, field, value, origin="reset")
-
-
-def tidy_series_aliases(session: Session) -> int:
-    """The alternative names, tidied (never a song). Series names point to clean canonical names
-    ('OVERLORD III ED/' -> 'Overlord'); names saved before a rule existed are fixed once (`aliases.tidy`).
-    Returns how many were changed."""
-    from music_organizer.db.models import Alias  # noqa: PLC0415
-    changed = 0
-    for a in session.exec(select(Alias).where(Alias.kind == "series")):
-        clean = series_display(a.canonical)
-        if clean and clean != a.canonical:
-            a.canonical = clean
-            session.add(a)
-            changed += 1
-    # Artist groups named after a badly parsed piece ('(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI'): the
-    # group is forgotten (not your own names), so the real name is learned again
-    from music_organizer.services.aliases import junk_artist_name, same_artist_name  # noqa: PLC0415
-    for a in session.exec(select(Alias).where(Alias.kind == "artist", Alias.source != "manual")):
-        if junk_artist_name(a.canonical):
-            session.delete(a)
-            changed += 1
-        elif not same_artist_name(a.name, a.canonical):  # 'deadman 死人' filed under 'Noah Ryan Murphy'
-            session.delete(a)
-            changed += 1
-    session.flush()
-    return changed + aliases.tidy(session)  # credits of several artists, two groups for one name
