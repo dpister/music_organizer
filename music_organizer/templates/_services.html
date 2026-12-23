@@ -36,7 +36,7 @@
   <h3>Kept answers</h3>
   <p class="muted small">The answers of the music and anime databases are kept on this computer: searches for
     {{ kept.search_days }} days, entries for {{ kept.entry_days }}. A song searched again, or another song by the same
-    artist, asks nothing. Search Databases of a single song always asks again.</p>
+    artist, asks nothing. Search DB of a single song always asks again.</p>
   <form method="post" action="/services/forget-answers" class="row">
     <span class="small">{{ kept.answers }} answer{{ '' if kept.answers == 1 else 's' }} kept ({{ '%.1f'|format(kept.mb) }} MB)</span>
     <button {% if not kept.answers %}disabled{% endif %} {{ confirm("Empty the kept answers?", "Every search asks the databases again, which uses up more of their daily limits.", "", "Empty") }}

@@ -25,7 +25,7 @@ What each service is used for, its limits and what is sent. How the answers are 
 | Jikan (MyAnimeList) | `jikan` | Themes of a series | `api.jikan.moe/v4/anime` |
 | AniList | `anilist` | Official names, id, season (prequel chain), "is this an anime?" | `graphql.anilist.co` (POST) |
 | VocaDB | `vocadb` | Producer of a voices-only song: one title search per check | `vocadb.net/api/songs` |
-| YouTube (yt-dlp) | `youtube` | Playlist import/check, video details, downloads (IPv4 first), *Check Video* (one call per upload), *Find another Upload* (≤ 3 searches + preview audio) | yt-dlp; optional cookies |
+| YouTube (yt-dlp) | `youtube` | Playlist import/check, video details, downloads (IPv4 first), *Check Video* (one call per source), *Find another source* (≤ 3 searches + preview audio) | yt-dlp; optional cookies |
 | YouTube Data API | `youtube_api` | Optional own Google app: sign-in, channel name, owned playlists, the state of every video (`videos.list`, 50 per call, once a day; country blocks judged locally), removing / inserting playlist items ([youtube-account.md](youtube-account.md)). Playlists are still read with yt-dlp | `accounts.google.com`, `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` |
 | Wayback Machine | `archive` | What a video was that died before LibSync saw it: copy list, then binary search (≤ ~10 reads) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` |
 | Cover images | `images` | YouTube thumbnails, Cover Art Archive, Deezer and Apple images | image URLs |
@@ -58,7 +58,7 @@ up a call to another. The limits are per computer (IP address, key), not per con
 | Wayback Machine | 1 s | 15 | 500 | ours (slows busy clients) |
 | other | 1 s | 30 | 1 000 | default |
 
-AniList and iTunes set the pace of a full check (a few seconds per song).
+AniList and iTunes set the pace of a full search (a few seconds per song).
 
 ## Failures
 - Daily budget used: `LimitReached`, the service is skipped until tomorrow; the check goes on with the others.
@@ -77,7 +77,7 @@ AniList and iTunes set the pace of a full check (a few seconds per song).
   kept: searches (a URL with search / query= / term= / q= / filter, or a POST body) for 30 days, an entry by its id
   for 90. A song searched again, or another song by the same artist, asks nothing ("kept" in the log's call counts).
 - Never kept: errors (also 404), your YouTube account, images, downloads, the Wayback Machine, GitHub.
-- Asked again: Search Databases of one song (row menu, song page: `job_check_db(fresh=True)`, `answers.fresh()`);
+- Asked again: Search DB of one song (row menu, song page: `job_check_db(fresh=True)`, `answers.fresh()`);
   Check now never uses them. The Services page shows their number and size, with **Empty** (asks first).
 - Too old to be used: deleted at app start.
 
@@ -93,7 +93,7 @@ AniList and iTunes set the pace of a full check (a few seconds per song).
 ## What is sent
 - Search terms (titles, artists, anime names, video ids/URLs). AcoustID: fingerprint, length and your key. VocaDB: the
   title. Wayback Machine: the video's watch URL. GitHub: the release URLs.
-- Cookies: only to YouTube via yt-dlp, only where needed ([uploads.md](uploads.md#18-and-cookies)).
+- Cookies: only to YouTube via yt-dlp, only where needed ([sources.md](sources.md#18-and-cookies)).
 - YouTube Data API: your sign-in and playlist ids; the ids of the library's videos (daily check); video ids and
   positions when changing a playlist.
-- Sound comparison of uploads and duplicate detection run locally. Nothing else: no library contents, paths or account data.
+- Sound comparison of sources and duplicate detection run locally. Nothing else: no library contents, paths or account data.

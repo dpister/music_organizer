@@ -14,7 +14,7 @@ from music_organizer.services.library import audio_file_for, playlists_of, prefe
 
 
 def _library(session, lib):
-    """Songs with every kind of upload, file and playlist the rows show."""
+    """Songs with every kind of source, file and playlist the rows show."""
     yt = Playlist(name="From YouTube", origin_url="https://www.youtube.com/playlist?list=PL1", video_count=3)
     mine = Playlist(name="Mine")
     session.add_all([yt, mine])
@@ -200,7 +200,7 @@ def test_big_library_pages_stay_fast(env, session):
     pl = Playlist(name="All")
     session.add(pl)
     session.commit()
-    ids = range(1, 5001)  # (ids given: the songs, then their uploads and places, each in one go)
+    ids = range(1, 5001)  # (ids given: the songs, then their sources and places, each in one go)
     session.add_all([Track(id=i, title=f"Song {i}", artist=f"Artist {i % 700}", db_status="matched" if i % 3 else "",
                            preferred_source_id=i) for i in ids])
     session.flush()

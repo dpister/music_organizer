@@ -10,7 +10,7 @@
     <div class="row"><button class="primary">Import</button></div>
   </form>
   <form id="fileimport" method="post" action="/import/files" class="box">
-    <h3>Files</h3>
+    <h3>Audio files</h3>
     <p class="muted small">mp3, m4a or opus. LibSync creates a copy in the library folder.</p>
     <div class="row">
       <label class="btnlike">{{ L.files_choose }}<input type="file" id="pickfiles" multiple accept="{{ AUDIO_EXTENSIONS|join(',') }}" hidden></label>
@@ -60,7 +60,7 @@
       b.disabled = busy || !can[b.dataset.selected];
       if (b.dataset.selected !== 'delete') return;
       b.dataset.tip ??= b.title;
-      b.title = videosLocked ? `Not possible now: ${list.dataset.ytWhy}. Untick the videos to delete only the files.` : b.dataset.tip;
+      b.title = videosLocked ? `Not possible now: ${list.dataset.ytWhy}. Untick the videos to delete only the audio files.` : b.dataset.tip;
     });
     const count = list.querySelector('[data-count]');
     if (count) count.textContent = rows.length ? `${rows.length} selected` : 'Tick songs to use these buttons';
@@ -73,7 +73,7 @@
     if (videos.length && !list.hasAttribute('data-signedin')) {
       e.preventDefault(); e.stopImmediatePropagation();
       appAlert('Only you can remove videos from your YouTube playlists: sign in first (Settings → This computer → YouTube playlists).'
-        + (files.length ? ' The ticked files can be deleted without it: untick the videos.' : ''));
+        + (files.length ? ' The ticked audio files can be deleted without it: untick the videos.' : ''));
       return;
     }
     const one = (r, many) => r.length === 1 ? `“${r[0].dataset.name}”` : `${r.length} ${many}`, are = r => r.length === 1 ? 'is' : 'are';
@@ -85,11 +85,11 @@
       if (dead.length) note.push((videos.length === 1 ? 'This video is gone from YouTube, so it' : `${dead.length} of them ${are(dead)} gone from YouTube and`) + ' can never be added again.');
     }
     if (files.length) {
-      text.push(`${one(files, 'files')} ${are(files)} deleted from the library folder and moved to the Recycle Bin.`);
+      text.push(`${one(files, 'audio files')} ${are(files)} deleted from the library folder and moved to the Recycle Bin.`);
       note.push('A drive without a Recycle Bin (a network folder, a USB stick) deletes files for good.');
     }
     if (rows.some(r => r.hasAttribute('data-insong'))) note.push('Songs that are in your library stay there.');
-    Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this file?') : `Delete ${rows.length} songs?`,
+    Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this audio file?') : `Delete ${rows.length} songs?`,
       confirmText: text.join(' '), confirmNote: note.join(' '), confirmOk: 'Delete'});
   }
   // Files imported into no playlist: ask first. (A video goes into its YouTube playlist, a missing file to its song.)

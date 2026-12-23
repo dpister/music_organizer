@@ -1,7 +1,7 @@
 """Database models.
 
 Track  = the song itself (stable forever, what playlists point to)
-Source = one upload of a song (a YouTube video etc.); can die, can be replaced
+Source = one source of a song (a YouTube video etc.); can die, can be replaced
 AudioFile = the file on disk for a track
 """
 from __future__ import annotations
@@ -54,11 +54,11 @@ class Track(SQLModel, table=True):
     db_note: str = ""
     db_cover_url: str = ""
     db_checked_at: datetime | None = None
-    db_dirty: bool = False  # something the last check relied on changed since: the Database state is "Check DB"
-    # You edited a name (hint 💡 or lock 🔒) since the last check: "Recheck changed songs" searches these.
+    db_dirty: bool = False  # something the last check relied on changed since: the Database state is "Search DB"
+    # You edited a name (hint 💡 or lock 🔒) since the last check: "Search DB for changed songs" searches these.
     db_edited: bool = False
-    # Something other than your edits changed, so a song that was "Not in DB" might be found now: a download (the
-    # audio can be listened to), another upload, forgotten wrong entries, a new AcoustID key.
+    # Something other than your hints and locks changed, so a song that was "Not in DB" might be found now: a download (the
+    # audio can be listened to), another source, forgotten wrong entries, a new AcoustID key.
     db_stale: bool = False
     # Entries the user said are wrong ("Mark as not found"): never matched again.
     db_rejected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
@@ -125,17 +125,17 @@ class Source(SQLModel, table=True):
     upload_date: str = ""
     best_abr: float | None = None
     best_acodec: str = ""
-    alive: bool = True  # LibSync can use this upload (False: gone, blocked here, members only)
+    alive: bool = True  # LibSync can use this source (False: gone, blocked here, members only)
     unavailable_reason: str = ""  # why it can't be used (or why it is 18+), with the Wayback Machine's notes
     # Why it can't be used, or 18+ (alive, needs cookies): "" | gone | blocked | members | age (sources/ytdlp.classify)
     video_state: str = ""
-    rejected: bool = False  # user said "wrong song": never suggest again
-    rejected_at: datetime | None = None  # when: "Previous upload" in the upload window goes back to the last one
-    # "Find another Upload" found it; not used until you (or a sound match) choose it
+    rejected: bool = False  # you said "Mark wrong source": never suggest again
+    rejected_at: datetime | None = None  # when: "Previous source" in the source window goes back to the last one
+    # "Find another source" found it; not used until you (or a sound match) choose it
     suggested: bool = False
-    # Stands in for a dead upload: gives the audio and the playlist slot, the names stay the song's own video's
+    # Stands in for a dead source: gives the audio and the playlist slot, the names stay the song's own video's
     replacement: bool = False
-    # Where it came from: "" the import (a playlist), "search" (Find another Upload), "link" (Add video link).
+    # Where it came from: "" the import (a playlist), "search" (Find another source), "link" (Add source link).
     # Reset Song keeps only the imported ones.
     origin: str = ""
     sound_match: float | None = None  # fingerprint similarity to the song's file (1.0 = the same sound)

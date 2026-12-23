@@ -36,7 +36,7 @@ A group = the names of one artist, series or song title with one library name (`
 ## Artists
 - **Same person, other spelling:** a database name whose words are those of a library artist, in any order, joined or
   with a project tag, becomes the library name ("SawanoHiroyuki[nZk]" → "Hiroyuki Sawano"); stored as a guess so new
-  videos get it at import. Runs when a song with that artist is checked, and once more after every database fill.
+  videos get it at import. Runs when a song with that artist is searched, and once more after every database fill.
 - A mixed name ("deadman 死人") is never put under a different name (legal names only if the artist goes by them);
   `add` and `join` refuse it.
 

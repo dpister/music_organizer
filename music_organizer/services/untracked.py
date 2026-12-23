@@ -8,7 +8,7 @@ file's tags, and the file. The database decides:
   back). One listing per playlist.
 The Import page shows (`listed`, compared anew each time) the files and videos no song has, the songs that
 aren't in the LibSync playlist of their YouTube playlist (you removed them), and the videos whose song uses another
-one now ("Replace song locally"). Nothing is imported by itself. `replace_on_youtube` swaps a song's video in the
+one now ("Replace Video locally"). Nothing is imported by itself. `replace_on_youtube` swaps a song's video in the
 YouTube playlist.
 """
 from __future__ import annotations
@@ -229,7 +229,7 @@ def delete_file(session: Session, cfg: Config, row: Untracked) -> None:
             raise ValueError("it belongs to a song of the library now")
         st = path.stat()
         if row.stamp != f"{st.st_size}:{st.st_mtime_ns}":
-            raise ValueError("the file was changed since the last check: check again first")
+            raise ValueError("the audio file was changed since the last check: check again first")
         recycle.recycle(path)
         remove_empty_dirs(path.parent, stop=root)
     session.delete(row)
@@ -312,7 +312,7 @@ def change_on_youtube(session: Session, cfg: Config, pl: Playlist, video_id: str
 
 def replaceable(session: Session, track: Track, new: Source | None = None) -> list[tuple[Playlist, list[Untracked]]]:
     """The YouTube playlists of the song that still have another of its videos than `new`, with those videos: there
-    "Replace song on Youtube" can swap it. (A video you said is another song is never touched.)"""
+    "Replace Video on YouTube" can swap it. (A video you said is another song is never touched.)"""
     old = {s.external_id for s in session.exec(select(Source).where(Source.track_id == track.id, Source.platform == "youtube"))
            if not s.rejected and not s.suggested and (new is None or s.id != new.id)}
     if not old:
@@ -420,9 +420,9 @@ class Item:
     row: Untracked
     playlists: list[Playlist] = field(default_factory=list)  # a video: the YouTube playlists it is in and the song isn't
     song: Track | None = None  # the song of the library it belongs to, or looks like
-    # "" new | fileless (becomes that song's file) | double (that song has its file) | upload (found before as another
-    # upload of that song) | removed (that song isn't in those playlists) | replaced (that song has another video now)
-    # | merged (an upload of a song merged into that one, which uses another video) | maybe (a song with the same names)
+    # "" new | fileless (becomes that song's file) | double (that song has its file) | source (found before as another
+    # source of that song) | removed (that song isn't in those playlists) | replaced (that song has another video now)
+    # | merged (a source of a song merged into that one, which uses another video) | maybe (a song with the same names)
     what: str = ""
     twin: str = ""  # another entry of the list that looks like the same song (the same names)
     other: Untracked | None = None  # imported with it: the file of this video, or the video of this file
@@ -473,7 +473,7 @@ def listed(session: Session, cfg: Config, names: bool = True) -> list[Item]:
             if not item.playlists:
                 continue  # in the library, in all its playlists / its playlist was deleted
             if not in_library and src is not None and not src.rejected:
-                item.song, item.what = session.get(Track, src.track_id), "upload"
+                item.song, item.what = session.get(Track, src.track_id), "source"
         else:
             if row.key.lower() in paths:
                 continue
@@ -508,7 +508,7 @@ def _videos(row: Untracked) -> list[str]:
 
 
 def _mark_twins(items: list[Item]) -> None:
-    """Two new entries that look like the same song: two uploads of it, or a file that names another video."""
+    """Two new entries that look like the same song: two sources of it, or a file that names another video."""
     seen: dict[tuple[str, str], list[tuple[Item, Names]]] = {}
     for item in items:
         if item.song is not None or not item.can_import:

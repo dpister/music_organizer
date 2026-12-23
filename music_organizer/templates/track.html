@@ -48,12 +48,12 @@
 
     <div class="row actions">
       <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/do/reset_song" data-confirm="Reset this song?" data-confirm-text="Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten."
-            data-confirm-note="Names and cover go back to what the video says. The downloaded file stays." data-confirm-ok="Reset song">
-        <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The downloaded file stays.">{{ L.reset_song }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/do/reset_song" data-confirm="Reset this song?" data-confirm-text="Back to the imported video. Its database entry, found sources, wrong marks, hints, locks, approvals and own cover are forgotten."
+            data-confirm-note="Names and cover go back to what the video says. The audio file stays." data-confirm-ok="Reset Song">
+        <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The audio file stays.">{{ L.reset_song }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/delete" onsubmit="this.elements.back.value = localStorage.getItem('libraryView') || ''">
         <input type="hidden" name="back">
-        <button class="danger" title="Take the song out of the library (the database). You choose whether its file and YouTube video stay."
+        <button class="danger" title="Take the song out of the library (the database). You choose whether its audio file and YouTube video stay."
                 {{ ask_delete_song(yt, r) }}>{{ L.song_delete }}</button></form>
     </div>
 
@@ -74,15 +74,15 @@
         {% elif entry_url(e) %}<div class="entrypreview" hx-get="/tracks/{{ t.id }}/entry-preview?entry={{ e|urlencode }}" hx-trigger="load"></div>{% endif %}
       {%- endmacro %}
       {% if t.db_stale and t.db_dirty %}<p><strong>Something changed since the last search</strong> (a download, another video, forgotten wrong entries): the song may be found now. Search again.</p>
-      {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last check.</strong> Check again to update the result.</p>{% endif %}
+      {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last search.</strong> Search again to update the result.</p>{% endif %}
       {% if t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you without a database entry.</p>{% endif %}
-      {% if not t.db_status %}<p>Not checked yet.</p>
+      {% if not t.db_status %}<p>Not searched yet.</p>
       {% elif t.db_status == 'matched' %}<p>{{ icon('check', 'ok') }} Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
         {% if t.db_note %}<span class="muted small">{{ t.db_note }}</span>{% endif %}</p>
       {% elif t.db_status == 'doubt' %}<p>{{ icon('triangle-alert', 'warn') }} Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
         but it doesn't fit: {{ t.db_note }}</p>
-      {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Check again later.</p>
-      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and check again, or approve the name yourself.</p>{% endif %}
+      {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Search again later.</p>
+      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or variant above and search again, or approve the name yourself.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
         'youtube': 'YouTube thumbnail', 'file': 'from the imported file', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
@@ -121,7 +121,7 @@
         <strong>conflicting data</strong>: {{ t.data_note }}</p>
       {% elif t.data_status == 'confident' %}<p>{{ icon('check', 'ok') }} {{ t.data_note }}.</p>
       {% elif t.data_approved or t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you.</p>
-      {% else %}<p>{{ t.data_note or 'Not judged yet: check the database' }}.</p>{% endif %}
+      {% else %}<p>{{ t.data_note or 'Not judged yet: search the databases' }}.</p>{% endif %}
       <div class="row">
         <form method="post" action="/tracks/{{ t.id }}/do/data_auto"><button title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button></form>
         {% if t.data_approved or t.data_conflict %}<form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
@@ -141,20 +141,20 @@
     </div>
 
     {% macro length(sec) %}{% if sec %}{{ (sec // 60)|int }}:{{ '%02d'|format((sec % 60)|int) }}{% endif %}{% endmacro %}
-    {% macro sound(s) %}{% if s.sound_match is not none %}<span title="How alike it sounds to your file (from 90 % on: the same recording)">sound {{ (s.sound_match * 100)|round|int }} %{% if s.sound_match >= 0.9 %} (the same){% endif %}</span>{% endif %}{% endmacro %}
-    <h3 id="sources" title="The uploads of this song: the star is the one in use">Sources</h3>
+    {% macro sound(s) %}{% if s.sound_match is not none %}<span title="How alike it sounds to your audio file (from 90 % on: the same recording)">sound {{ (s.sound_match * 100)|round|int }} %{% if s.sound_match >= 0.9 %} (the same){% endif %}</span>{% endif %}{% endmacro %}
+    <h3 id="sources" title="The sources of this song: the star is the one in use">Sources</h3>
     {% if r.dead or r.age %}<p class="muted small srcnote">{{ r.video }}: {{ (r.src.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}.
-      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another upload.{% endif %}</p>
+      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another source.{% endif %}</p>
     <div class="row srcactions">
-      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other uploads this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other uploads of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
+      <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and variant) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video and paste it below">{{ L.video_search }}</a>{% endif %}
     </div>{% endif %}
     <table class="sources">
-      <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Source</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
       {% for s in sources if not s.suggested and not s.rejected %}
       <tr class="{% if not s.alive %}dead{% endif %}">
-        <td>{% if r.src and r.src.id == s.id %}<span title="The upload in use">{{ icon('star') }}</span>{% endif %}</td>
-        <td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or s.external_id }}</a>{% if r.has_file and r.file.source_id == s.id %} <span class="pill filefrom" title="The song's file is the audio of this upload">{{ icon('music') }} Your file</span>{% endif %}<div class="muted small">{{ s.platform }}:{{ s.external_id }}{% if s.origin == 'merge' %} · from a merged song{% endif %}{% if s.replacement %} · stands in for the video that is gone (the names stay the old one's){% endif %}</div>
+        <td>{% if r.src and r.src.id == s.id %}<span title="The source in use">{{ icon('star') }}</span>{% endif %}</td>
+        <td><a href="{{ s.url }}" target="_blank" rel="noopener">{{ s.title or s.external_id }}</a>{% if r.has_file and r.file.source_id == s.id %} <span class="pill filefrom" title="The song's file is the audio of this source">{{ icon('music') }} Your file</span>{% endif %}<div class="muted small">{{ s.platform }}:{{ s.external_id }}{% if s.origin == 'merge' %} · from a merged song{% endif %}{% if s.replacement %} · stands in for the video that is gone (the names stay the old one's){% endif %}</div>
           {% if s.description %}<details class="videodesc"><summary class="small">Video description</summary><pre class="desc">{{ s.description }}</pre></details>{% endif %}</td>
         <td>{{ s.uploader }}</td>
         <td>{{ length(s.duration) }}</td>
@@ -163,8 +163,8 @@
             {% elif s.alive %}available{% if s.sound_match is not none and not (r.src and r.src.id == s.id) %} · {{ sound(s) }}{% endif %}
             {% else %}<span title="{{ s.unavailable_reason }}">{{ {'gone': 'gone', 'blocked': 'blocked here', 'members': 'members only'}.get(s.video_state, 'unavailable') }}</span>{% endif %}</td>
         <td><div class="row">
-          {% if not (r.src and r.src.id == s.id) %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button title="This upload becomes the song's video again{{ '' if s.alive else ' (it is gone: the song is Video gone again)' }}. Undo in the History does the same">Use this</button></form>{% endif %}
-          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This upload isn't this song: it is never used or suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
+          {% if not (r.src and r.src.id == s.id) %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button title="This source becomes the song's video again{{ '' if s.alive else ' (it is gone: the song is Video gone again)' }}. Undo in the History does the same">Use this</button></form>{% endif %}
+          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This source isn't this song: it is never used or suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
         </div></td>
       </tr>
       {% endfor %}
@@ -175,9 +175,9 @@
       {% if r.src %}<button formaction="/tracks/{{ t.id }}/do/video_check" formnovalidate title="Ask YouTube whether the video is still there">{{ L.video_check }}</button>{% endif %}
     </form>
     {% if suggestions %}
-    <h3 id="suggestions" title="Uploads Find another Upload found for this song, best first">Suggestions</h3>
+    <h3 id="suggestions" title="Sources Find another source found for this song, best first">Suggestions</h3>
     <table class="sources">
-      <thead><tr><th></th><th>Upload</th><th>Channel</th><th>Length</th><th>Sound</th><th></th></tr></thead>
+      <thead><tr><th></th><th>Source</th><th>Channel</th><th>Length</th><th>Sound</th><th></th></tr></thead>
       {% for s in suggestions %}
       <tr class="suggested">
         <td>{{ loop.index }}</td>
@@ -186,8 +186,8 @@
         <td>{{ length(s.duration) }}</td>
         <td>{{ sound(s) }}</td>
         <td><div class="row">
-          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button class="primary" title="This upload becomes the song's video{{ ' (the names stay those of the video that is gone)' if r.dead or r.age else '' }}; the other suggestions are discarded">{{ L.video_local }}</button></form>
-          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This upload isn't this song: it is never suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
+          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button class="primary" title="This source becomes the song's video{{ ' (the names stay those of the video that is gone)' if r.dead or r.age else '' }}; the other suggestions are discarded">{{ L.video_local }}</button></form>
+          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This source isn't this song: it is never suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
         </div></td>
       </tr>
       {% endfor %}
@@ -208,7 +208,7 @@
     <h3 id="duplicates" title="Songs of your library that may be this one too">Possible duplicates</h3>
     {% if others %}
     <table class="sources dups">
-      <thead><tr><th>Song</th><th>Playlists</th><th>File</th><th></th></tr></thead>
+      <thead><tr><th>Song</th><th>Playlists</th><th>Audio file</th><th></th></tr></thead>
       {% macro duprow(v, d, name, info, differs) %}
         <td><div class="duphead">{% if v.t.cover_path %}<img class="thumb" src="/covers/{{ v.t.id }}?v={{ v.t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}
             <strong>{% if name %}<a href="/tracks/{{ v.t.id }}">{{ name }}</a>{% else %}This song{% endif %}</strong></div>
@@ -223,7 +223,7 @@
         <td>{{ v.playlists|join(', ') or '—' }}</td>
         <td>{% if v.has_file %}<audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="metadata" src="/audio/{{ v.t.id }}"></audio>{% else %}<span class="muted">not downloaded</span>{% endif %}</td>
       {% endmacro %}
-      {% macro mergebutton(ask, label, keep) %}<button {{ ask }} title="One song with both uploads and all playlists">{{ I.dup_merge }} <span>{{ label }}<br><span class="small">(keep {{ keep }})</span></span></button>{% endmacro %}
+      {% macro mergebutton(ask, label, keep) %}<button {{ ask }} title="One song with both sources and all playlists">{{ I.dup_merge }} <span>{{ label }}<br><span class="small">(keep {{ keep }})</span></span></button>{% endmacro %}
       {# This song: a duplicate merged into it (several: pick which) #}
       <tr>{{ duprow(r, None, '', this_info, others|map(attribute='2.differs')|map('list')|sum(start=[])) }}
         <td><div class="row">

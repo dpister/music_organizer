@@ -9,7 +9,7 @@ Signing in is optional. You do it with a Google app that you registered yourself
 - **What it does with it:** it reads the name of your channel and which playlists belong to it, reads the entries of your
   imported playlists, reads whether the videos of your songs are still available (deleted, private, age-restricted or
   blocked in your country; once a day), removes a video from a playlist when you click Delete and confirm it, puts another video in the
-  place of a song's old one when you click "Replace song on Youtube", and adds or removes a song's video when you add, remove
+  place of a song's old one when you click "Replace Video on YouTube", and adds or removes a song's video when you add, remove
   or delete the song and choose in the confirmation window that YouTube changes too, or when you undo such a change and
   tick "Also undo on YouTube". When you merge two songs and tick "Also on YouTube", it puts the kept song's video in
   the place of the other song's in your playlists, and removes the other song's video. Nothing else is changed.

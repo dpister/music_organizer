@@ -1,4 +1,4 @@
-"""Possible duplicates: two songs of the library that are probably the same one (two uploads of it, usually).
+"""Possible duplicates: two songs of the library that are probably the same one (two sources of it, usually).
 
 Three signs, each enough on its own (docs/duplicates.md):
   - sound: the two files sound the same (their stored fingerprints, compared on this computer)
@@ -215,7 +215,7 @@ def youtube_plan(new: str, can_insert: bool, old: dict[str, list[int]], there: s
 
 
 def merge(session: Session, keep: Track, other: Track, use_other_file: bool = False) -> list[str]:
-    """The other song becomes part of this one: its uploads, its places in playlists, its History. The song keeps
+    """The other song becomes part of this one: its sources, its places in playlists, its History. The song keeps
     its names, its cover, its video, its DB entry and its file; what it lacks it takes from the other one: its video
     as a replacement (only if the song's own doesn't play), names it has none of (filled_names: as hints, locked
     where the other song had them locked), its DB entry, its cover, its file (also with use_other_file). The other song
@@ -235,7 +235,7 @@ def merge(session: Session, keep: Track, other: Track, use_other_file: bool = Fa
         session.add(src)
     if "video" in taken:
         session.flush()
-        videos.use_upload(session, keep, video)
+        videos.use_source(session, keep, video)
         video.replacement = True  # it stands in: the names stay the song's own
         keep.preferred_source_id = video.id  # (without a video of its own, the song already fell back on it)
         session.add(video)

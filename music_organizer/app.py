@@ -135,7 +135,7 @@ templates = Jinja2Templates(directory=HERE / "templates")
 # (icon + name), N.<action> the plain name for titles and confirmations, I.<action> the icon alone (its name on hover). Icons: static/icons.svg (Lucide).
 ACTIONS = {
     "db_accept": ("check", "Use found DB Entry"),
-    "db_search": ("search", "Search Databases"),
+    "db_search": ("search", "Search DB"),
     "db_own": ("plus", "Add own DB Entry"),
     "db_approve": ("circle-check", "Approve without DB Entry"),
     "db_unapprove": ("x", "Remove DB approval"),
@@ -148,24 +148,24 @@ ACTIONS = {
     "cover_auto": ("wand-sparkles", "Automatic Cover"),
     "cover_thumbnail": ("square-play", "Use YouTube thumbnail"),
     "cover_upload": ("upload", "Upload my own Cover"),
-    "cover_none": ("image-off", "No cover"),
+    "cover_none": ("image-off", "No Cover"),
     "download": ("download", "Download"),
     "video_check": ("refresh-cw", "Check Video"),
-    "video_find": ("search", "Find another Upload"),
-    "video_show": ("music", "Show alternative uploads"),  # instead of video_find once there are some
+    "video_find": ("search", "Find another source"),
+    "video_show": ("music", "Show alternative sources"),  # instead of video_find once there are some
     "video_search": ("external-link", "Search on YouTube"),
-    "video_add": ("link", "Add video link"),
-    "video_youtube": ("square-play", "Replace song on Youtube"),
-    "video_local": ("check", "Replace song locally"),
+    "video_add": ("link", "Add source link"),
+    "video_youtube": ("square-play", "Replace Video on YouTube"),
+    "video_local": ("check", "Replace Video locally"),
     "video_next": ("arrow-right", "Show next"),
-    "video_next_search": ("search", "Find something else"),  # instead of video_next on the last upload
-    "video_back": ("arrow-left", "Previous upload"),
-    "source_wrong": ("ban", "Wrong song"),
+    "video_next_search": ("search", "Find something else"),  # instead of video_next on the last source
+    "video_back": ("arrow-left", "Previous source"),
+    "source_wrong": ("ban", "Mark wrong source"),
     "source_forget": ("undo-2", "Forget"),
     "sources_forget": ("undo-2", "Forget wrong sources"),
-    "dup_merge": ("merge", "Merge into this song"),  # (the History entry of the song that stays)
-    "dup_merge_into": ("merge", "Merge this song into {name}"),
-    "dup_merge_from": ("merge", "Merge {name} into this song"),
+    "dup_merge": ("merge", "Merge into this Song"),  # (the History entry of the song that stays)
+    "dup_merge_into": ("merge", "Merge this Song into {name}"),
+    "dup_merge_from": ("merge", "Merge {name} into this Song"),
     "dup_different": ("x", "Not a duplicate"),
     "dup_forget": ("undo-2", "Might be a duplicate"),
     "reset_song": ("rotate-ccw", "Reset Song"),
@@ -194,7 +194,7 @@ ACTIONS = {
     "untracked_delete": ("trash-2", "Delete"),
     "delete_selected": ("trash-2", "Delete selected"),
     "check_untracked": ("refresh-cw", "Check now"),
-    "files_choose": ("upload", "Choose files"),
+    "files_choose": ("upload", "Choose audio files"),
     "folder_choose": ("folder-open", "Choose a folder"),
     "youtube_sign_in": ("external-link", "Sign in with Google"),
     "youtube_sign_out": ("x", "Sign out"),
@@ -210,8 +210,8 @@ history.NAMES.update({k: name for k, (_icon, name) in ACTIONS.items()})
 # its own: {{ confirm("Title?", "Text", "Note", "OK") }}.
 CONFIRMS = {
     "cover_none": ("Remove the cover?", "The song gets no cover at all, and a database search never adds one.",
-                   "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover"),
-    "cover_own": ("Replace your own cover?", "The cover you uploaded is deleted.", "", "Replace cover"),
+                   "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove Cover"),
+    "cover_own": ("Replace your own cover?", "The cover you uploaded is deleted.", "", "Replace Cover"),
 }
 
 
@@ -315,16 +315,16 @@ def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
     def question(many: bool) -> tuple:
         s, its, options = "s" if many else "", "Their" if many else "Its", []
         if r is None or r["has_file"]:
-            options.append(confirm_option("keep_file", f"Keep the file{s}", True))
+            options.append(confirm_option("keep_file", f"Keep the audio file{s}", True))
         if r is None or r["on_youtube"]:
             lists = "s" if many or (r and len(r["on_youtube"]) > 1) else ""
             options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}", True,
                                           yt.why))
-        note = (f"What you keep is listed under Untracked songs on the Import page. {'Deleted files go' if many else 'A deleted file goes'} "
+        note = (f"What you keep is listed under Untracked songs on the Import page. {'Deleted audio files go' if many else 'A deleted audio file goes'} "
                 "to the Recycle Bin; there is no undo on YouTube.") if options else ""
         text = (f"They leave the library and their playlists. {its} names, hints, history and covers are lost." if many else
                 f"{f'“{r['t'].title}”' if r else 'It'} leaves the library and its playlists. {its} names, hints, history and cover are lost.")
-        return f"Delete {'the selected songs' if many else 'this song' if r else 'the selected song'}?", text, note, f"Delete song{s}", options
+        return f"Delete {'the selected songs' if many else 'this song' if r else 'the selected song'}?", text, note, f"Delete Song{s}", options
     return confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
 
 
@@ -405,12 +405,12 @@ def _merge_ask(session: Session, k: dict, o: dict, kn: str, on: str, yt: YouTube
     if k["has_file"] or o["has_file"]:
         kf, of = (Path(v["file"].path).name if v["has_file"] else "none" for v in (k, o))
         after = kf if k["has_file"] else of
-        rows.append(["File", of, kf, after + (" (the other one to the Recycle Bin)" if both_files else ""),
+        rows.append(["Audio File", of, kf, after + (" (the other one to the Recycle Bin)" if both_files else ""),
                      {"use_other_file": of + " (the other one to the Recycle Bin)"} if both_files else None])
-    uploads = {t.id: [video(src) for src in session.exec(select(Source).where(Source.track_id == t.id, Source.suggested == False)  # noqa: E712
+    sources = {t.id: [video(src) for src in session.exec(select(Source).where(Source.track_id == t.id, Source.suggested == False)  # noqa: E712
                                                     .order_by(Source.id))] for t in (keep, other)}
-    rows.append(["Uploads", uploads[other.id] or "none", uploads[keep.id] or "none",  # (lists: one entry each)
-                 uploads[keep.id] + uploads[other.id] or "none"])
+    rows.append(["Sources", sources[other.id] or "none", sources[keep.id] or "none",  # (lists: one entry each)
+                 sources[keep.id] + sources[other.id] or "none"])
     rows.append(["Playlists", ", ".join(o["playlists"]) or "—", ", ".join(k["playlists"]) or "—",
                  ", ".join(sorted({*k["playlists"], *o["playlists"]}, key=str.lower)) or "—"])
     mine, theirs = (dup_details(session, v) for v in (k, o))
@@ -547,7 +547,7 @@ def job_export(ctx: jobs.JobContext) -> str:
     with _session() as s:
         r = export_all(s, cfg())
     return (f"{r.playlists_written} playlists, {r.entries_written} entries, {r.missing_files} not downloaded yet, "
-            f"{r.tags_updated} files retagged.")
+            f"{r.tags_updated} audio files retagged.")
 
 
 def request_export() -> None:
@@ -596,7 +596,7 @@ def auto_check() -> None:
     with _session() as s:
         waiting = s.exec(select(Job.id).where(Job.kind == "untracked", Job.status.in_(("queued", "running")))).first()
     if not waiting:
-        jobs.submit("untracked", "Check files and YouTube playlists", job_check_untracked, True, quiet=True)
+        jobs.submit("untracked", "Check audio files and YouTube playlists", job_check_untracked, True, quiet=True)
     check_duplicates()
 
 
@@ -613,7 +613,7 @@ def check_duplicates() -> None:
 def job_duplicates(ctx: jobs.JobContext) -> str:
     with _session() as s:
         r = duplicates.check_sound(s, cfg(), ctx.progress)
-    msg = f"{r.files} files compared: {r.pairs or 'no'} pair{'' if r.pairs == 1 else 's'} with the same sound."
+    msg = f"{r.files} audio files compared: {r.pairs or 'no'} pair{'' if r.pairs == 1 else 's'} with the same sound."
     return msg + (f" Couldn't be read: {', '.join(r.unreadable[:5])}." if r.unreadable else "")
 
 
@@ -639,9 +639,9 @@ def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
         request_export()
     msg = f"{waiting} untracked songs to import." if waiting else "Everything is in the library."
     if files:
-        msg += f" {files} files in the library folder belong to no song."
+        msg += f" {files} audio files in the library folder belong to no song."
     if fixed:
-        msg += f" The tags of {fixed} file{'' if fixed == 1 else 's'} were brought up to date."
+        msg += f" The tags of {fixed} audio file{'' if fixed == 1 else 's'} were brought up to date."
     if r.newly_dead:
         msg += f" Newly unavailable: {', '.join(r.newly_dead[:10])}."
     if r.gone:
@@ -684,7 +684,7 @@ def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[in
     report.new_track_ids = [t for t in report.new_track_ids if t in known]
     msg = f"Imported {done} of {len(things)}."
     if there:
-        msg += f" {len(there)} already in the library with a file (not imported again): {', '.join(there[:8])}."
+        msg += f" {len(there)} already in the library with an audio file (not imported again): {', '.join(there[:8])}."
     if twins:
         msg += f" {len(twins)} may be in the library twice now (the same names): {', '.join(twins[:8])}."
     if failed:
@@ -762,7 +762,7 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
                 failed.append(f"{name}: {str(e)[:120]}")
     ctx.progress(len(row_ids), len(row_ids), "")
     parts = [f"{videos_} video{'' if videos_ == 1 else 's'} removed from YouTube playlists."] if videos_ else []
-    parts += [f"{files} file{'' if files == 1 else 's'} deleted."] if files else []
+    parts += [f"{files} audio file{'' if files == 1 else 's'} deleted."] if files else []
     if failed:
         parts.append(f"Not deleted ({len(failed)}): " + " | ".join(failed[:8]))
     return " ".join(parts) or "Nothing left to delete."
@@ -810,7 +810,7 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
         # the song search ('which anime is this song from?') was unreachable: keep the anime found before
         track.series, track.theme = before["series"], before["theme"]
     if status != "unavailable":
-        track.db_edited = False  # your edits have been searched with
+        track.db_edited = False  # your hints and locks have been searched with
     if status not in ("matched", "unavailable") and track.cover_source == "database":
         redetect_cover(s, track)  # the database cover belonged to the old match
     return status
@@ -821,7 +821,7 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
     """accept: use the doubtful entry each song has ("Use found DB Entry"), as if it had matched.
     own: "<entry id>|<store country>" of the entry you gave ("Add own DB Entry"): only that entry is judged.
     by: you | auto (LibSync searched on its own: after an import), for the History.
-    fresh: the databases are asked again, not answered from the kept answers (Search Databases of one song)."""
+    fresh: the databases are asked again, not answered from the kept answers (Search DB of one song)."""
     with answers.fresh() if fresh else contextlib.nullcontext():
         return _job_check_db(ctx, track_ids, accept, own, by)
 
@@ -830,7 +830,7 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     c, batch = cfg(), history.new_batch()
     key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
-        return "Database check is turned off in Settings."
+        return "Database search is turned off in Settings."
     counts: dict[str, int] = {}
     unread: list[str] = []
 
@@ -860,7 +860,7 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
     if unread and not counts:
         return unread_note
-    return (f"Checked {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
+    return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found, {counts.get('unavailable', 0)} databases unreachable"
             + (f", {counts['approved']} skipped (approved without DB entry)" if counts.get("approved") else "")
@@ -946,7 +946,7 @@ def fill_data(s: Session, track: Track, c: Config) -> str:
         if any(getattr(track, f) != names_before[f] for f in NAME_FIELDS):
             track.data_approved = False  # the approval was for other names
         if edited and track.db_status == "not_found" and not track.db_stale:
-            track.db_dirty = False  # "Check DB" was for your edit; the names are what the last search used again
+            track.db_dirty = False  # "Search DB" was for your hint or lock; the names are what the last search used again
     s.add(track)
     return ""
 
@@ -988,24 +988,24 @@ def job_rename_all(ctx: jobs.JobContext) -> str:
                 sync_track_file(s, track, c)
                 s.commit()
     request_export()
-    return f"Renamed {len(ids)} files to the new naming."
+    return f"Renamed {len(ids)} audio files to the new naming."
 
 
 def changed_track_ids(session: Session) -> list[int]:
-    """Songs you edited by hand (a hint or a lock on title, artist, series, Info or variant) since their last
+    """Songs you hinted or locked (title, artist, series, Info or variant) since their last
     database check. Not: songs that were never checked, or whose entry you removed (select those and search)."""
     return list(session.exec(select(Track.id).where(Track.db_edited == True)))  # noqa: E712
 
 
 def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    """"Check Video": ask YouTube about each song's uploads (one call each). A video that is gone and was never seen
+    """"Check Video": ask YouTube about each song's sources (one call each). A video that is gone and was never seen
     alive gets its details from the Wayback Machine, and the song its names from them."""
     c = cfg()
     counts: dict[str, int] = {}
     no_answer = 0
 
     def check(s: Session, track: Track) -> tuple[list[str], int, str]:
-        """(labels to count, uploads YouTube gave no answer about, the title found in the Wayback Machine)"""
+        """(labels to count, sources YouTube gave no answer about, the title found in the Wayback Machine)"""
         labels, silent, recovered = [], 0, ""
         for src in s.exec(select(Source).where(Source.track_id == track.id, Source.rejected == False,  # noqa: E712
                                                Source.suggested == False)).all():  # noqa: E712
@@ -1051,23 +1051,23 @@ def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     return msg + "."
 
 
-_found_note: dict[int, str] = {}  # track id -> what its last search for uploads said (the upload window shows it)
+_found_note: dict[int, str] = {}  # track id -> what its last search for sources said (the source window shows it)
 
 
-def job_find_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    """"Find another Upload", for one song or the selected ones (Actions box): search YouTube for each song that has no
-    other upload to show yet. Nothing is chosen: the uploads wait for you in the song's upload window, and
-    job_compare_uploads gets them ready."""
+def job_find_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """"Find another source", for one song or the selected ones (Actions box): search YouTube for each song that has no
+    other source to show yet. Nothing is chosen: the sources wait for you in the song's source window, and
+    job_compare_sources gets them ready."""
     c = cfg()
     results, ready, handed_on = [], [], False
 
     def find(s: Session, track: Track) -> tuple[str, str, bool]:
-        """(the song's title, what was found in words, whether it has uploads to show)"""
+        """(the song's title, what was found in words, whether it has sources to show)"""
         have = videos.alternatives(s, track)
         videos.retry_failed(s, have)
         try:
-            what = (f"{len(have)} alternative upload{'' if len(have) == 1 else 's'} already there" if have
-                    else videos.find_uploads(s, track, c))
+            what = (f"{len(have)} alternative source{'' if len(have) == 1 else 's'} already there" if have
+                    else videos.find_sources(s, track, c))
         except yt_dlp.utils.DownloadError as e:
             what = f"YouTube search failed: {str(e)[:120]}"
         s.commit()
@@ -1082,31 +1082,31 @@ def job_find_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                 break
             if result is None:
                 continue
-            title, what, has_uploads = result
+            title, what, has_sources = result
             _found_note[tid] = what
-            if has_uploads:
+            if has_sources:
                 ready.append(tid)
             if i == len(track_ids) and ready:  # (before this song's "videos" mark ends: its window knows it goes on)
-                _compare_uploads(ready)
+                _compare_sources(ready)
                 handed_on = True
             results.append(f"{title}: {what}")
     if ready and not handed_on:
-        _compare_uploads(ready)
+        _compare_sources(ready)
     ctx.progress(len(track_ids), len(track_ids), "")
     return " | ".join(results[:8])
 
 
-def _compare_uploads(track_ids: list[int]) -> None:
+def _compare_sources(track_ids: list[int]) -> None:
     ids = [tid for tid in track_ids if "sound" not in jobs.pending_for(tid)]
     if ids:
         of = "1 song" if len(ids) == 1 else f"{len(ids)} songs"
-        jobs.submit_tracks("sound", f"Get the alternative uploads of {of} ready", job_compare_uploads, ids)
+        jobs.submit_tracks("sound", f"Get the alternative sources of {of} ready", job_compare_sources, ids)
 
 
-def job_compare_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    """The uploads of the upload window, in the background: the audio of the first is fetched so that it can play at
+def job_compare_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """The sources of the source window, in the background: the audio of the first is fetched so that it can play at
     once. If the song has a file, they are all fetched and compared with it. No database session is open meanwhile:
-    you may choose or skip uploads while this runs."""
+    you may choose or skip sources while this runs."""
     c, compared = cfg(), 0
     for i, tid in enumerate(track_ids):
         with jobs.track_scope("sound", tid, ctx):
@@ -1118,7 +1118,7 @@ def job_compare_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                 ids = [x.id for x in videos.alternatives(s, track)]
             mine, first = None, True
             for n, source_id in enumerate(ids):
-                ctx.progress(i, len(track_ids), f"{title}: upload {n + 1} of {len(ids)}")
+                ctx.progress(i, len(track_ids), f"{title}: source {n + 1} of {len(ids)}")
                 with _session() as s:
                     track, src = s.get(Track, tid), s.get(Source, source_id)
                     if track is None or track.preferred_source_id != used:
@@ -1146,7 +1146,7 @@ def job_compare_uploads(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                         s.commit()
                         compared += sound is not None
     ctx.progress(len(track_ids), len(track_ids), "")
-    return f"Compared {compared} uploads with the song's file." if compared else "Ready."
+    return f"Compared {compared} sources with the song's audio file." if compared else "Ready."
 
 
 def job_download(ctx: jobs.JobContext, track_ids: list[int]) -> str:
@@ -1228,7 +1228,7 @@ def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
         **r,
         "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
         "queued": "download" in pending, "video_queued": bool({"videos", "youtube"} & pending),
-        # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other uploads found
+        # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other sources found
         "video": videos.video_label(src), "age": src is not None and src.video_state == "age",
         "cookies": shared["cookies_set"] and shared["deno"],  # an 18+ video can be downloaded
         "cookies_set": shared["cookies_set"], "deno": shared["deno"],
@@ -1451,7 +1451,7 @@ def job_sync_files(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             s.commit()
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    return f"Files of {_songs(len(track_ids))} updated."
+    return f"Audio files of {_songs(len(track_ids))} updated."
 
 
 def sync_files_later(tracks: list) -> None:
@@ -1496,11 +1496,11 @@ def approve_song(session: Session, track: Track) -> None:
 
 
 def reset_song(session: Session, track: Track) -> None:
-    """"Reset Song": as if it had just been imported and never checked. The imported video, no uploads found or
+    """"Reset Song": as if it had just been imported and never checked. The imported video, no sources found or
     added since, no database entry, no "wrong" marks, no hints, locks or approvals; names from the video, cover =
     the video's thumbnail (also instead of your own). The History stays, and Undo brings it all back."""
     track.locked_fields, track.hinted_fields, track.db_rejected = [], [], []
-    videos.reset_uploads(session, track)  # the imported video again; uploads found or added since are forgotten
+    videos.reset_sources(session, track)  # the imported video again; sources found or added since are forgotten
     session.flush()
     remove_entry(session, track)
     _names_from_video(session, track)
@@ -1567,7 +1567,7 @@ def _recycle(session: Session, files: list[str]) -> None:
             failed.append(f"{path.name}: {str(e)[:120]}")
     if failed:
         text = f"Not deleted ({len(failed)}): " + " | ".join(failed[:8])
-        jobs.submit("notice", "Files that couldn't be deleted", lambda _ctx: text)
+        jobs.submit("notice", "Audio files that couldn't be deleted", lambda _ctx: text)
 
 
 def _delete(session: Session, tracks: list[Track], keep_file: bool, keep_video: bool) -> None:
@@ -1720,7 +1720,7 @@ def _job(kind: str, label: str, fn, *args) -> Callable[[list[Track], str], str]:
 
 
 def _search(tracks: list[Track], _text: str) -> str:
-    """Search Databases. One song: the databases are asked again, not answered from the kept answers."""
+    """Search DB. One song: the databases are asked again, not answered from the kept answers."""
     jobs.submit_tracks("check", f"Check {_of(tracks)}", job_check_db, [t.id for t in tracks], False, "", "you",
                        len(tracks) == 1)
     return ""
@@ -1771,8 +1771,8 @@ SONG_ACTIONS: dict[str, SongAction] = {
                                                                       job_covers, ids, "thumbnail")),
     "cover_none": SongAction(change=_do(remove_cover)),
     "video_check": SongAction(job=_job("videos", "Check the videos of {}", job_check_videos)),
-    "video_find": SongAction(job=_job("videos", "Find other uploads of {}", job_find_uploads)),
-    "video_add": SongAction(one=True, change=lambda s, t, text: add_upload(s, t, text)),
+    "video_find": SongAction(job=_job("videos", "Find other sources of {}", job_find_sources)),
+    "video_add": SongAction(one=True, change=lambda s, t, text: add_source_link(s, t, text)),
     "video_youtube": SongAction(one=True, change=_replace_on_youtube),
     "reset_song": SongAction(change=_do(reset_song),
                              many=lambda ids: jobs.submit_tracks("reset", f"Reset {_songs(len(ids))}", job_reset, ids)),
@@ -1941,7 +1941,7 @@ def job_reset_fields(ctx: jobs.JobContext, track_ids: list[int], field_names: li
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     return (f"Reset {', '.join(field_names)} of {len(track_ids)} songs to what their videos say. "
-            "Check the database to find their names again.")
+            "Search the databases to find their names again.")
 
 
 @app.post("/tracks/bulk")
@@ -1973,7 +1973,7 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
     if action == "recheck-changed":  # works without a selection
         changed = changed_track_ids(session)
         if changed:
-            jobs.submit_tracks("check", f"Recheck {len(changed)} changed songs", job_check_db, changed)
+            jobs.submit_tracks("check", f"Search DB for {len(changed)} changed songs", job_check_db, changed)
         return done()
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
     if not tracks:
@@ -2216,7 +2216,7 @@ NOT_IN_PLAYLIST = "The song's old video is in none of its YouTube playlists."
 
 
 def replace_song(session: Session, track: Track, src: Source, youtube: bool, overwrite: bool = False) -> tuple[bool, str]:
-    """"Replace song locally": the upload becomes the song's video in LibSync. "Replace song on Youtube": first in
+    """"Replace Video locally": the source becomes the song's video in LibSync. "Replace Video on YouTube": first in
     the YouTube playlists; if none of them has it then, nothing is changed here either. overwrite: the song's file too.
     (done?, what went wrong)"""
     problems: list[str] = []
@@ -2224,20 +2224,20 @@ def replace_song(session: Session, track: Track, src: Source, youtube: bool, ove
         done, problems = untracked.replace_on_youtube(session, cfg(), track, src)
         if not done:
             return False, " | ".join(problems) or NOT_IN_PLAYLIST
-    _use_upload(session, track, src, overwrite)
+    _use_source(session, track, src, overwrite)
     return True, " | ".join(problems)
 
 
-def add_upload(session: Session, track: Track, url: str) -> str:
-    """"Add video link": read the link, make it the song's video. Returns an error message, "" if done."""
-    src, error = read_upload(session, track, url)
+def add_source_link(session: Session, track: Track, url: str) -> str:
+    """"Add source link": read the link, make it the song's video. Returns an error message, "" if done."""
+    src, error = read_source_link(session, track, url)
     if src is not None:
-        _use_upload(session, track, src)
+        _use_source(session, track, src)
     return error
 
 
-def read_upload(session: Session, track: Track, url: str) -> tuple[Source | None, str]:
-    """The upload a link leads to, known as one of the song's (not used yet), or (None, what is wrong with it)."""
+def read_source_link(session: Session, track: Track, url: str) -> tuple[Source | None, str]:
+    """The source a link leads to, known as one of the song's (not used yet), or (None, what is wrong with it)."""
     url = url.strip()
     if not url:
         return None, "Paste the link of a YouTube video (or SoundCloud, Bandcamp)."
@@ -2252,7 +2252,7 @@ def read_upload(session: Session, track: Track, url: str) -> tuple[Source | None
     ext_id = str(info.get("id"))
     existing = session.exec(select(Source).where(Source.platform == platform, Source.external_id == ext_id)).first()
     if existing and existing.track_id != track.id:
-        return None, f"That upload already belongs to another song (#{existing.track_id})"
+        return None, f"That source already belongs to another song (#{existing.track_id})"
     src = existing or Source(track_id=track.id, platform=platform, external_id=ext_id,
                              url=info.get("webpage_url") or url, origin="link")
     snapshot_source(src, info)
@@ -2262,11 +2262,11 @@ def read_upload(session: Session, track: Track, url: str) -> tuple[Source | None
     return src, ""
 
 
-def _use_upload(session: Session, track: Track, src: Source, overwrite: bool = False) -> None:
-    """Another upload becomes the song's video (you chose it). Then, as for a newly imported song: the databases
+def _use_source(session: Session, track: Track, src: Source, overwrite: bool = False) -> None:
+    """Another source becomes the song's video (you chose it). Then, as for a newly imported song: the databases
     are searched and the automatic cover follows (job_after_pick). overwrite: the song's file is made from it, also if
     it already was the song's video. The file is renamed here before the job starts: never both at the same time."""
-    changed = videos.use_upload(session, track, src)
+    changed = videos.use_source(session, track, src)
     if changed and not src.replacement:
         might_be_found_now(session, track)  # another video: other names to search with
     rec = history.current(track.id)
@@ -2300,7 +2300,7 @@ def lookup_after_pick(s: Session, track: Track, c: Config) -> None:
 
 def file_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False) -> str:
     """refresh_after_pick's file. Returns what went wrong with it."""
-    # its audio is already here from the upload window: the song's file is made from it (no second download)
+    # its audio is already here from the source window: the song's file is made from it (no second download)
     if overwrite or (not file_exists(c, audio_file_for(s, track.id)) and usable_preview(preferred_source(s, track), c)):
         title = track.title
         try:
@@ -2341,23 +2341,23 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     if failed:
-        return "The file wasn't overwritten, the old one is still there. " + " | ".join(failed[:5])
-    return f"Looked up {len(track_ids)} songs with their new video: database search and cover{' and file' if overwrite else ''}."
+        return "The audio file wasn't overwritten, the old one is still there. " + " | ".join(failed[:5])
+    return f"Looked up {len(track_ids)} songs with their new video: database search and cover{' and audio file' if overwrite else ''}."
 
 
 @app.post("/tracks/{track_id}/sources")
 def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
     track = session.get(Track, track_id) or _404()
     with history.action(session, track, "video_add"):
-        error = add_upload(session, track, url)
+        error = add_source_link(session, track, url)
     session.commit()
     return _back(track_id, error)
 
 
-# ---------------- the upload window ("Find another Upload") ----------------
-# One upload at a time with a preview: Replace song on Youtube / locally, Show next and Previous upload (only looking).
+# ---------------- the source window ("Find another source") ----------------
+# One source at a time with a preview: Replace Video on YouTube / locally, Show next and Previous source (only looking).
 # On the last one Find something else: the ones you saw are marked as not this song and YouTube is searched again.
-# Previous upload on the first one takes back the last of those marks.
+# Previous source on the first one takes back the last of those marks.
 
 def picker_view(request: Request, session: Session, track: Track, error: str = "",
                 show: Source | None = None) -> HTMLResponse:
@@ -2368,7 +2368,7 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
     own = names_source(session, track)
     c = cfg()
     if found and not searching and videos.comparable(session, track, c) and any(map(videos.uncompared, found)):
-        _compare_uploads([track.id])  # uploads it already had, a link of yours
+        _compare_sources([track.id])  # sources it already had, a link of yours
     swap_in = [p.name for p, _old in untracked.replaceable(session, track)]
     no_swap = NOT_IN_PLAYLIST if not swap_in else youtube_access(c).why
     return render(request, "_picker.html", t=track, has_file=file_exists(c, audio_file_for(session, track.id)), swap_in=swap_in, no_swap=no_swap,
@@ -2381,33 +2381,33 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
 
 
 def comparing(session: Session, track: Track, src: Source) -> bool:
-    """Is the sound of this upload being compared with the song's file (the window then asks again)?"""
+    """Is the sound of this source being compared with the song's file (the window then asks again)?"""
     return (videos.uncompared(src) and bool({"videos", "sound"} & jobs.pending_for(track.id))
             and videos.comparable(session, track, cfg()))
 
 
 @app.get("/tracks/{track_id}/picker/{source_id}/sound", response_class=HTMLResponse)
 def picker_sound(request: Request, track_id: int, source_id: int, session: SessionDep):
-    """Asked every second while the upload shown is compared: only this line changes, the preview plays on."""
+    """Asked every second while the source shown is compared: only this line changes, the preview plays on."""
     track, src = session.get(Track, track_id), session.get(Source, source_id)
     if track is None or src is None or src.track_id != track_id:
         return HTMLResponse("")
     return render(request, "_picker_sound.html", t=track, best=src, comparing=comparing(session, track, src))
 
 
-def _search_uploads(track: Track) -> None:
+def _search_sources(track: Track) -> None:
     if "videos" not in jobs.pending_for(track.id):
         _found_note.pop(track.id, None)
-        jobs.submit_tracks("videos", f"Find another upload of {track.title}", job_find_uploads, [track.id])
+        jobs.submit_tracks("videos", f"Find another source of {track.title}", job_find_sources, [track.id])
 
 
 @app.post("/tracks/{track_id}/picker", response_class=HTMLResponse)
 def picker_open(request: Request, track_id: int, session: SessionDep):
-    """Find another Upload / Show alternative uploads: the window opens with the first of them; none: YouTube is searched."""
+    """Find another source / Show alternative sources: the window opens with the first of them; none: YouTube is searched."""
     track = session.get(Track, track_id) or _404()
     found = videos.alternatives(session, track)
     if not found:
-        _search_uploads(track)
+        _search_sources(track)
     videos.retry_failed(session, found)
     session.commit()
     return picker_view(request, session, track)
@@ -2421,7 +2421,7 @@ def picker_state(request: Request, track_id: int, session: SessionDep):
 
 @app.get("/tracks/{track_id}/picker/{source_id}", response_class=HTMLResponse)
 def picker_show(request: Request, track_id: int, source_id: int, session: SessionDep):
-    """Show next / Previous upload: only looking."""
+    """Show next / Previous source: only looking."""
     return picker_view(request, session, session.get(Track, track_id) or _404(), show=session.get(Source, source_id))
 
 
@@ -2434,12 +2434,12 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
         _404()
     if action in ("youtube", "local"):
         return _replaced(request, session, track, src, action == "youtube", overwrite)
-    if action == "back":  # Previous upload on the first one: no longer a wrong source
+    if action == "back":  # Previous source on the first one: no longer a wrong source
         with history.action(session, track, "video_back"):
             videos.forget_wrong(session, src)
         session.commit()
         return picker_view(request, session, track, show=src)
-    if action == "else":  # Find something else: the uploads you saw are never suggested again ("Wrong sources")
+    if action == "else":  # Find something else: the sources you saw are never suggested again ("Wrong sources")
         found = videos.alternatives(session, track)
         seen = next((i for i, s in enumerate(found) if s.id == src.id), -1) + 1
         with history.action(session, track, "video_next_search"):
@@ -2447,12 +2447,12 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
                 videos.mark_wrong(session, s)
         session.commit()
         if len(found) == seen:  # (else: one that was found meanwhile)
-            _search_uploads(track)
+            _search_sources(track)
     return picker_view(request, session, track)
 
 
 def _replaced(request: Request, session: Session, track: Track, src: Source, youtube: bool, overwrite: bool) -> HTMLResponse:
-    """The answer of the upload window's Replace buttons. Done: the page reloads (the song is looked up with its new
+    """The answer of the source window's Replace buttons. Done: the page reloads (the song is looked up with its new
     video: job_after_pick). Done, but not everything on YouTube: the song page says what. Not done: the window does."""
     with history.action(session, track, "video_youtube" if youtube else "video_local"):
         done, problem = replace_song(session, track, src, youtube, overwrite)
@@ -2466,7 +2466,7 @@ def _replaced(request: Request, session: Session, track: Track, src: Source, you
 
 @app.get("/tracks/{track_id}/picker/{source_id}/audio")
 def picker_audio(track_id: int, source_id: int, session: SessionDep):
-    """The preview in the upload window: the upload's audio (kept from the sound comparison, else fetched now)."""
+    """The preview in the source window: the source's audio (kept from the sound comparison, else fetched now)."""
     src = session.get(Source, source_id)
     if src is None or src.track_id != track_id:
         _404()
@@ -2482,10 +2482,10 @@ def picker_audio(track_id: int, source_id: int, session: SessionDep):
 @app.post("/tracks/{track_id}/picker-link", response_class=HTMLResponse)
 def picker_link(request: Request, track_id: int, session: SessionDep, url: Annotated[str, Form()] = "",
                 where: Annotated[str, Form()] = "local", overwrite: Annotated[bool, Form()] = False):
-    """A link of your own, in the upload window when nothing fits: the same two ways to replace the song."""
+    """A link of your own, in the source window when nothing fits: the same two ways to replace the song."""
     track = session.get(Track, track_id) or _404()
     with history.action(session, track, "video_youtube" if where == "youtube" else "video_local"):
-        src, error = read_upload(session, track, url)
+        src, error = read_source_link(session, track, url)
         if src is None:
             return picker_view(request, session, track, error)
         if src.id != track.preferred_source_id:  # if YouTube refuses, it isn't used: the window shows it like a found one
@@ -2587,7 +2587,7 @@ def source_action(track_id: int, source_id: int, action: str, session: SessionDe
         _404()
     with history.action(session, track, {"prefer": "video_local", "reject": "source_wrong"}.get(action, "source_forget")):
         if action == "prefer":
-            _use_upload(session, track, src)
+            _use_source(session, track, src)
         elif action == "reject":
             videos.mark_wrong(session, src)
             if track.preferred_source_id == src.id:
@@ -2830,7 +2830,7 @@ def import_untracked_list(request: Request, session: SessionDep):
 def import_check(request: Request, session: SessionDep):
     if not session.exec(select(Job.id).where(Job.kind == "untracked", Job.status.in_(("queued", "running")),
                                              Job.dismissed == False)).first():  # noqa: E712 - an automatic one reads less
-        jobs.submit("untracked", "Check files and YouTube playlists", job_check_untracked)
+        jobs.submit("untracked", "Check audio files and YouTube playlists", job_check_untracked)
     return render(request, "_untracked.html", **untracked_view(session))
 
 
@@ -3517,7 +3517,7 @@ async def save_settings(request: Request):
     renaming = (old.folder_template, old.filename_template, old.filename_templates) != \
         (new.folder_template, new.filename_template, new.filename_templates)
     if renaming:
-        jobs.submit("rename", "Rename files to the new naming", job_rename_all)
+        jobs.submit("rename", "Rename audio files to the new naming", job_rename_all)
     return JSONResponse({"ok": True, "renaming": renaming, "country": countries.label(new.country)})
 
 

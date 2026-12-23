@@ -88,7 +88,7 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
     new, audio = len(report.new_track_ids) > songs_before, ""
     if info:
         audio = info["audio"]
-        file_info.restore_uploads(session, track, info, new)
+        file_info.restore_sources(session, track, info, new)
         if new:
             _restore(session, track, info, tags, path, report)
     _attach(session, cfg, track, path, rel, audio)
@@ -96,7 +96,7 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
 
 
 def song_with(session: Session, video_ids: list[str]) -> Track | None:
-    """The song that has one of these videos (not only as a suggestion or a wrong song); the first one counts."""
+    """The song that has one of these videos (not only as a suggestion or a wrong source); the first one counts."""
     found = {s.external_id: s for s in session.exec(select(Source).where(
         Source.platform == "youtube", Source.external_id.in_(video_ids))) if not found_only(s)}
     return next((session.get(Track, found[v].track_id) for v in video_ids if v in found), None)
@@ -104,7 +104,7 @@ def song_with(session: Session, video_ids: list[str]) -> Track | None:
 
 def _restore(session: Session, track: Track, info: dict, tags: FileTags, path: Path, report: ImportReport) -> None:
     """The song is as it was when the file was written: its video, names, hints, locks, database entry, cover."""
-    video = file_info.find_upload(session, tags.source_id)
+    video = file_info.find_source(session, tags.source_id)
     if video is not None and video.track_id == track.id:
         track.preferred_source_id = video.id
     had_cover = track.cover_source
@@ -172,7 +172,7 @@ def _from_tags(session: Session, cfg: Config, path: Path, tags: FileTags, defaul
 
 
 def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, audio: str = "") -> None:
-    """audio: the upload its sound came from, if the file says that it isn't its video."""
+    """audio: the source its sound came from, if the file says that it isn't its video."""
     ext = path.suffix.lower()
     lib = cfg.library_path
     if not rel:
@@ -182,7 +182,7 @@ def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, a
     f = audio_file_for(session, track.id) or AudioFile(track_id=track.id, path=rel)
     f.path, f.format, f.source_id = rel, ext.lstrip("."), track.preferred_source_id
     if audio:
-        src = file_info.find_upload(session, audio)
+        src = file_info.find_source(session, audio)
         f.source_id = src.id if src is not None and src.track_id == track.id else None
     f.bitrate = f.fingerprint = None
     f.tagged_playlists = ""

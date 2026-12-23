@@ -2,7 +2,7 @@
 
 Code: `services/matching.py`, `services/naming.py`, `metadata/musicdb.py`, `metadata/fingerprint.py`,
 `metadata/romaji.py`. Anime lookups: [anime.md](anime.md). Resulting field format: [naming.md](naming.md). Services and
-limits: [apis.md](apis.md). Diagnosed failures of check runs go in [failures/](failures/), one file per run.
+limits: [apis.md](apis.md). Diagnosed failures of search runs go in [failures/](failures/), one file per run.
 
 Library artists (`library_artist`, `existing_spelling`) come from an index of spellings by `core_tokens`, built once
 per session and again when another song's artist changes (`matching._artist_index`; why: [replay.md](replay.md)).
@@ -16,7 +16,7 @@ A song's names are **trusted** only when:
 *Add own DB Entry* is not trusted blindly ([actions.md](actions.md#add-own-db-entry)). Deliberately strict: fewer
 wrong green songs, more to approve.
 
-## Order of a check
+## Order of a search
 `app.run_check` → `job_check_db` → `check_track`. DB-approved songs are not searched.
 1. **Start from the video** (`naming.start_from_video`): automatic fields back to parser + anime theme lookup. Names an
    earlier match wrote are never their own evidence; a video naming no artist gives an empty artist. Databases

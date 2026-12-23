@@ -4,7 +4,7 @@ Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_t
 don't write, the open code review points; after the full library import).
 
 ## Videos
-- **No file, no sound check:** a candidate upload of a song with a MusicBrainz recording could be checked through
+- **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
   AcoustID.
 - **Better audio:** offer "Download again" when a replacement has clearly better audio (`Source.best_abr` is stored).
 - **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.

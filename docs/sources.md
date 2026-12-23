@@ -1,8 +1,9 @@
-# Videos and uploads
+# Videos and sources
 
-A **Source** is one upload of a song; its metadata (title, channel, length, thumbnail, description) is snapshotted
-at import, so a dead video never loses the song. Code: `services/videos.py`, `sources/ytdlp.py`,
-`metadata/archive.py`, `metadata/fingerprint.py`; tests `tests/test_videos.py`. Video labels: [states.md](states.md#video).
+A **Source** is one upload or link of a song (YouTube, SoundCloud, Bandcamp); the one in use is its Video. Its
+metadata (title, channel, length, thumbnail, description) is snapshotted at import, so a dead video never loses the
+song. Code: `services/videos.py`, `sources/ytdlp.py`, `metadata/archive.py`, `metadata/fingerprint.py`; tests
+`tests/test_videos.py`. Video labels: [states.md](states.md#video).
 
 ## The length
 `Source.duration` is YouTube's: whole seconds, usually rounded up. The downloaded file is up to 1 s shorter, so a
@@ -29,7 +30,7 @@ they may have expired or the account isn't age-verified. Firefox cookies can be 
 | Way | When | Sees | Videos |
 |---|---|---|---|
 | Playlist listing (`untracked.compare` → `update_known`) | Import, *Check now*, automatic check (app start, Import page; playlists not read for 6 h) | gone (deleted, private, terminated), members only, back again | those in an imported playlist |
-| YouTube account (`videos.check_with_account`, `youtube_account.video_states`) | Signed in only: in the same check job, once a day (`local_dir()\videos-checked.txt`), and on every *Check now* | gone (missing, private, upload deleted/rejected), blocked in your country, 18+, back again | every upload the songs use or keep (not suggestions or wrong ones) |
+| YouTube account (`videos.check_with_account`, `youtube_account.video_states`) | Signed in only: in the same check job, once a day (`local_dir()\videos-checked.txt`), and on every *Check now* | gone (missing, private, source deleted/rejected), blocked in your country, 18+, back again | every source the songs use or keep (not suggestions or wrong ones) |
 | yt-dlp per video (*Check Video*, a download) | On request | everything, also country blocks | the chosen songs |
 
 The account check costs 1 unit per 50 videos. Country blocks (`contentDetails.regionRestriction`, `youtube_account.blocked_in`)
@@ -43,7 +44,7 @@ the playlist listing does. Not signed in, country blocks and 18+ show up only at
 computer actually is).
 
 ## Check Video (`videos.check_video`)
-One call per upload of the song; stores the state. Gone / blocked / members → dead, song marked for review; back →
+One call per source of the song; stores the state. Gone / blocked / members → dead, song marked for review; back →
 Video. Names don't change, except:
 - **Gone before LibSync saw it** (import names it "Unavailable video (id)", `videos.PLACEHOLDER_TITLE`): title, channel,
   length and description come from the Wayback Machine (`metadata/archive.py`): the saved copies of the watch page,
@@ -52,65 +53,65 @@ Video. Names don't change, except:
   found: stays "Unavailable video" for you to name.
 - A playlist import runs it at once for new songs whose video is already gone.
 
-## Find another Upload (`videos.find_uploads`)
-Offered for a dead, 18+ or missing video; "Show alternative uploads (n)" once there are some.
+## Find another source (`videos.find_sources`)
+Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once there are some.
 - **"The video"** in every rule is the song's own video (`library.names_source`), even when gone or replaced. A
   replacement only gives the audio.
-- **Searches:** yt-dlp, flat, one call each, at most three, until three uploads fit: artist + title (+ variant), the own
+- **Searches:** yt-dlp, flat, one call each, at most three, until three sources fit: artist + title (+ variant), the own
   video's title, "series theme title" for anime songs.
 - **Fits** when: length within **3 s** of the song's file (else of its video); same variant by the title parser
-  (`detect_variant`); names the title or an artist in any script, or has the own video's title; not already an upload
+  (`detect_variant`); names the title or an artist in any script, or has the own video's title; not already a source
   of another song or a wrong source.
 - **Order:** title 3, artist 1.5, own video's title 2; label / artist channel ("- Topic", "Official") +1.5; closer
   length; −3 per word that makes it something else (cover, live, nightcore, slowed, karaoke, instrumental, fandub, amv…)
   unless the song or its video says it too.
 - **Sound** (`fingerprint.similarity`, songs with a file, needs fpcalc): first two minutes, `fpcalc -raw`, share of
-  equal bits at the best shift up to 10 s; local, no AcoustID call. **≥ 90 % = same recording.** Measured: same upload
-  99.8 %, official upload of the same recording 93 %, a 90 s TV edit 86 %, another version 77 %, another song ~50 %.
+  equal bits at the best shift up to 10 s; local, no AcoustID call. **≥ 90 % = same recording.** Measured: same source
+  99.8 %, official source of the same recording 93 %, a 90 s TV edit 86 %, another version 77 %, another song ~50 %.
 - **Nothing is used on its own:** names, length and variant choose; the sound only adds the percentage. You choose.
-- Actions box (several songs): searches (not for songs that already have uploads to show), fetches the first upload of
-  each and compares; nothing is replaced, the uploads wait in each song's Video menu.
+- Actions box (several songs): searches (not for songs that already have sources to show), fetches the first source of
+  each and compares; nothing is replaced, the sources wait in each song's Video menu.
 
-## The upload window (`_picker.html`, `app.picker_*`)
-One upload at a time (`videos.alternatives`): first the song's own uploads (before an Undo, imported, your links),
+## The source window (`_picker.html`, `app.picker_*`)
+One source at a time (`videos.alternatives`): first the song's own sources (before an Undo, imported, your links),
 then found ones, best first; never wrong or dead ones. Shows thumbnail (opens YouTube), channel, length, "Sounds the
 same as your file (93 %)", an audio player, and *Your file* below when there is one (one pauses the other).
-- **Preview audio** (`videos.fetch_preview`): the upload's best audio unconverted (`bestaudio/best`), kept a day in
-  `local_dir()\staging\previews`, played by LibSync (YouTube's embed refuses many uploads). A server silent for ~20 s
+- **Preview audio** (`videos.fetch_preview`): the source's best audio unconverted (`bestaudio/best`), kept a day in
+  `local_dir()\staging\previews`, played by LibSync (YouTube's embed refuses many sources). A server silent for ~20 s
   is given up and another is asked (`ytdlp.download`).
-- **In the background** (`app.job_compare_uploads`): the first upload's audio is fetched once the search is done,
+- **In the background** (`app.job_compare_sources`): the first source's audio is fetched once the search is done,
   window open or not; with a file it is compared, then the others. Without a file the others are fetched when shown.
-  An upload that couldn't be compared says why (`Source.sound_note`, not its video's reason) and is tried again the
-  next time the window opens; an 18+ upload is compared like any other.
-- No uploads yet: YouTube is searched first; the window can be closed meanwhile. Nothing found: YouTube search in the
+  A source that couldn't be compared says why (`Source.sound_note`, not its video's reason) and is tried again the
+  next time the window opens; an 18+ source is compared like any other.
+- No sources yet: YouTube is searched first; the window can be closed meanwhile. Nothing found: YouTube search in the
   browser and a field for a link.
-- **Keep my file / Overwrite it with the upload's audio** (only with a file; default keep) applies to both Replace
+- **Keep my file / Overwrite it with the source's audio** (only with a file; default keep) applies to both Replace
   buttons and to a link.
-- **Replace song on Youtube:** swaps it in the YouTube playlists ([youtube-account.md](youtube-account.md#replacing-a-video)),
-  then as *Replace song locally*. Refused → nothing changes, the window says why. Greyed out with the reason when
+- **Replace Video on YouTube:** swaps it in the YouTube playlists ([youtube-account.md](youtube-account.md#replacing-a-video)),
+  then as *Replace Video locally*. Refused → nothing changes, the window says why. Greyed out with the reason when
   not signed in or no playlist has the old video.
-- **Replace song locally:** LibSync only; window closes, page reloads. The song is *Not in playlist*; the old video is
+- **Replace Video locally:** LibSync only; window closes, page reloads. The song is *Not in playlist*; the old video is
   untracked while it is in the YouTube playlist.
-- **Show next / Previous upload:** only look. **Find something else** (on the last one): every upload seen goes to
-  Wrong sources and YouTube is searched again. *Previous upload* on the first one takes these marks back, last first
+- **Show next / Previous source:** only look. **Find something else** (on the last one): every source seen goes to
+  Wrong sources and YouTube is searched again. *Previous source* on the first one takes these marks back, last first
   (`Source.rejected_at`).
 
-## Choosing an upload (`videos.use_upload`)
-From the window, a pasted link (*Add video link*), or *Use this* on one of the song's own uploads.
+## Choosing a source (`videos.use_source`)
+From the window, a pasted link (*Add source link*), or *Use this* on one of the song's own sources.
 - The video it takes over from is gone or 18+: a **replacement** (`Source.replacement`, names stay). The song's first
-  upload is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Check DB).
-- Other found uploads are discarded; wrong sources kept.
+  source is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Search DB).
+- Other found sources are discarded; wrong sources kept.
 - Then as an import (`app.refresh_after_pick`): the song is searched (names from its own video) and the automatic
   cover follows (entry's, else the new thumbnail). Own covers stay. This lookup is part of the same History entry:
-  **Undo** brings back the previous upload, names, entry, cover, file and the discarded uploads ([history.md](history.md)).
+  **Undo** brings back the previous source, names, entry, cover, file and the discarded sources ([history.md](history.md)).
 - **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; m4a/opus only
   when the preview is that stream, else *Download*). With a file: kept, unless *Overwrite*: the new file is made first,
   the old one is kept on this computer for the Undo (`local_dir()\history\files`, 30 days); on failure the old file
   stays and the jobs panel says why.
-- `AudioFile.source_id` remembers which upload the sound came from (*Your file* under Sources; no percentage for the one in use).
-- An upload of another song is refused; an unplayable one says why.
+- `AudioFile.source_id` remembers which source the sound came from (*Your file* under Sources; no percentage for the one in use).
+- A source of another song is refused; an unplayable one says why.
 
 ## Wrong sources
-*Wrong song* (`Source.rejected`): moves to Wrong sources, never suggested or used again; if it was the video, the song
-has none until you choose. *Forget* / *Forget wrong sources* take the marks back (own uploads back under Sources,
+*Mark wrong source* (`Source.rejected`): moves to Wrong sources, never suggested or used again; if it was the video, the song
+has none until you choose. *Forget* / *Forget wrong sources* take the marks back (own sources back under Sources,
 found ones under Suggestions). Song page lists **Sources** (star: in use), **Suggestions**, **Wrong sources**.

@@ -35,7 +35,7 @@ class Prefetch:
         mine = self.sources.get(track.id, [])
         if track.preferred_source_id:
             src = next((s for s in mine if s.id == track.preferred_source_id), None)
-            if src is None:  # (another song's upload: not prefetched)
+            if src is None:  # (another song's source: not prefetched)
                 src = session.get(Source, track.preferred_source_id)
             if src is not None:
                 return src

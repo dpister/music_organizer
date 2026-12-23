@@ -1,7 +1,7 @@
 # Actions and their side effects
 
-What each action changes in the five parts of a [song state](states.md). Video and upload actions:
-[uploads.md](uploads.md). Merge: [duplicates.md](duplicates.md). Stop / Quit: [jobs.md](jobs.md). Names and icons:
+What each action changes in the five parts of a [song state](states.md). Video and source actions:
+[sources.md](sources.md). Merge: [duplicates.md](duplicates.md). Stop / Quit: [jobs.md](jobs.md). Names and icons:
 `app.ACTIONS`; where the buttons are and which ask first: [ui.md](ui.md).
 
 Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill_data`, `reset_song`, `SONG_ACTIONS`,
@@ -11,20 +11,20 @@ Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill
 "Names back to the video" below always means: automatic fields only; hints and locks stay.
 
 ## Database
-### Search Databases (`app.run_check`, the only search of one song)
+### Search DB (`app.run_check`, the only search of one song)
 DB approved: skipped. Otherwise:
 1. Names back to the video (`naming.start_from_video`).
-2. Search ([order](matching.md#order-of-a-check)), wrong entries left out → Database, Unsure or Not in DB.
+2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure or Not in DB.
 3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure + names fit the video → entry's
    names as best guess (`_apply_entry`), Data?. Unsure + video contradicts, or Not in DB → video's names (anime info
    still filled in), Data?.
 4. Cover: automatic cover = entry's for Database, else thumbnail.
-5. File renamed and retagged, embedded cover replaced.
+5. Audio file renamed and retagged, embedded cover replaced.
 6. Databases unreachable: nothing changes.
 
 The History gets one entry for the whole search: the net change, not the reset and refill separately ([history.md](history.md)).
 
-**Recheck changed songs** runs this for every song edited by hand since its last search (`db_edited`). No selection.
+**Search DB for changed songs** runs this for every song hinted or locked since its last search (`db_edited`). No selection.
 Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
 
 ### Use found DB Entry (Unsure)
@@ -34,7 +34,7 @@ video says otherwise. Data approved. Nothing else searched.
 ### Add own DB Entry
 A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_from_link` / `fetch_entry`,
 `check_track(own=...)`). Only that entry is judged; it is **never discarded**.
-- Same checks as a found entry: title, artist, version, length, [fits the video](matching.md#fits-the-video).
+- Same checks as a found entry: title, artist, variant, length, [fits the video](matching.md#fits-the-video).
 - Downloaded song: if AcoustID is sure the file is another artist's recording or another song of the same artists,
   the entry is doubted. MusicBrainz entries compare by recording id; Deezer/Apple by artist and title, with the
   fingerprint-vs-video rules (alternative names count; across scripts the artist decides).
@@ -48,16 +48,16 @@ Entry* or *Remove DB approval*.
 From the selection bar: a job (`app.job_bulk_entries`), as the names may ask the anime databases.
 
 ### Remove DB approval
-Back to Check DB / Not in DB. Names and cover unchanged. Data orange unless approved separately.
+Back to Search DB / Not in DB. Names and cover unchanged. Data orange unless approved separately.
 
 ### Remove DB Entry / Mark wrong DB Entry (songs with an entry)
-- Database: Check DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
+- Database: Search DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
 - Names back to the video (may ask the anime databases); a year the entry gave is removed.
 - Data? (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
 - `app.reject_entry` (mark) / `drop_entry` (remove). From the selection bar: `app.job_bulk_entries`.
 
 ### Forget wrong DB Entries
-List emptied (or one entry, from the song page) → Check DB (the last search left them out). Nothing else.
+List emptied (or one entry, from the song page) → Search DB (the last search left them out). Nothing else.
 
 ## Data
 ### Fill in Data automatically (`app.fill_data`)
@@ -66,7 +66,7 @@ List emptied (or one entry, from the song page) → Check DB (the last search le
 - Without: what an import of the video gives today.
 - Hints are overwritten and become automatic (the value isn't yours); locks stay. A year you gave stays when the song
   has no entry (only an entry has a year).
-- A Check DB that existed only because of your hint → Not in DB again; other reasons (download, forgotten entries) stay.
+- A Search DB that existed only because of your hint → Not in DB again; other reasons (download, forgotten entries) stay.
 - Data judged again with an entry; without one, a Data approval is dropped if a name changed.
 - Entry unreadable (offline, deleted): nothing changes; the job says so.
 
@@ -77,24 +77,24 @@ and by every action that removes the entry.
 ## Cover
 Only the cover (and the one in the file) changes.
 - **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched.
-- **Use YouTube thumbnail:** My thumbnail. **Upload my own Cover:** My cover (Actions box: one image for all selected).
-- **No cover.** Asks first; Automatic Cover / thumbnail also ask when they would replace an uploaded cover.
+- **Use YouTube thumbnail:** My thumbnail. **Upload my own Cover:** My Cover (Actions box: one image for all selected).
+- **No Cover.** Asks first; Automatic Cover / thumbnail also ask when they would replace an uploaded cover.
 
-## File
-**Download:** File changes. Not in DB → Check DB if an AcoustID key is set (the next search listens). Nothing is
+## Audio File
+**Download:** Audio File changes. Not in DB → Search DB if an AcoustID key is set (the next search listens). Nothing is
 searched; songs with an entry keep their state. Formats: [files.md](files.md#audio-files).
 
 ## Song
 ### Reset Song (`app.reset_song`)
 As if just imported and never searched: no entry, no wrong entries, no hints/locks/approvals, names from the video,
 no year, cover = thumbnail (also instead of your own). The imported video is the song's video again, and
-uploads found or added since are forgotten (`videos.reset_uploads`, by `Source.origin`); imported uploads lose their
-wrong marks. Kept: an upload that was the song's video and is in a YouTube playlist (else it would show as a new
-song), and the one the file came from. File (renamed, retagged), playlists and History stay. Undo brings all of it
-back, the forgotten uploads included.
+sources found or added since are forgotten (`videos.reset_sources`, by `Source.origin`); imported sources lose their
+wrong marks. Kept: a source that was the song's video and is in a YouTube playlist (else it would show as a new
+song), and the one the file came from. Audio file (renamed, retagged), playlists and History stay. Undo brings all of it
+back, the forgotten sources included.
 
 ### Delete Song (Actions box, song page)
-`library.delete_song`: names, hints, history, uploads, wrong marks, cover, playlist places go. A song a job works on is
+`library.delete_song`: names, hints, history, sources, wrong marks, cover, playlist places go. A song a job works on is
 deleted when the job ends (`app.job_delete`). No Undo; a new import makes a new song. The confirmation asks
 (`ask_delete_song`, both ticked, only what the song has):
 - **Keep the file:** stays as an untracked file, tags (incl. `LIBSYNC`) written first so a re-import is the same song.

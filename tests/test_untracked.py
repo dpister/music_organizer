@@ -246,7 +246,7 @@ def test_automatic_check(env, session, monkeypatch):
         jobs.wait_idle()
         page = client.get("/import/untracked").text
         assert len(read) == 1 and "new.mp3" in page and "X - Y" in page
-        assert page.index("X - Y") < page.index("<h4>Files") < page.index("new.mp3")
+        assert page.index("X - Y") < page.index("<h4>Audio files") < page.index("new.mp3")
         pl = session.exec(select(Playlist)).one()
         session.refresh(pl)
         pl.checked_at -= timedelta(hours=7)
@@ -342,7 +342,7 @@ def test_unreadable_playlist_keeps_what_was_found(env, session, monkeypatch):
     assert untracked.count(session, env) == 1
 
 
-def test_found_uploads_in_a_playlist(env, session):
+def test_found_sources_in_a_playlist(env, session):
     """A suggestion becomes its song's video; one you said is another song becomes a song of its own."""
     t = song(session, env, with_file=False)
     own = session.get(Source, t.preferred_source_id)
@@ -354,7 +354,7 @@ def test_found_uploads_in_a_playlist(env, session):
     pl = session.exec(select(Playlist)).one()
     untracked.compare(session, pl, [entry(B, "LiSA - Gurenge MV"), entry(C, "LiSA - Rising Hope")])
     session.commit()
-    assert [(i.row.key, i.what) for i in untracked.listed(session, env)] == [(B, "upload"), (C, "")]
+    assert [(i.row.key, i.what) for i in untracked.listed(session, env)] == [(B, "source"), (C, "")]
     r = import_entries(session, env, [entry(C, "LiSA - Rising Hope"), entry(B, "LiSA - Gurenge MV")], pl, fetch_covers=False)
     session.refresh(t)
     assert session.get(Source, t.preferred_source_id).external_id == B and r.new_video_ids == [t.id] and r.new_tracks == 1
@@ -381,7 +381,7 @@ def test_delete_untracked_files(env, session):
         client.post("/import/untracked/delete", data={"ids": [rows["Downloads/x.mp3"], rows["copy.mp3"], rows["changed.mp3"]]})
         jobs.wait_idle()
         panel = client.get("/jobs").text
-    assert "2 files deleted." in panel and "Not deleted (1): Changed: the file was changed since" in panel
+    assert "2 audio files deleted." in panel and "Not deleted (1): Changed: the audio file was changed since" in panel
     assert "Import 1 untracked" not in panel
     assert not (env.library_path / "Downloads").exists() and not (env.library_path / "copy.mp3").exists()
     assert changed.exists() and stays.exists() and mine.exists()
@@ -453,7 +453,7 @@ def test_delete_untracked_videos(env, session, monkeypatch):
     assert len(untracked.listed(session, env)) == 2
 
 
-# ---------- "Replace song on Youtube" / "Replace song locally" ----------
+# ---------- "Replace Video on YouTube" / "Replace Video locally" ----------
 
 class FakeYouTube:
     """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}. The daily check of every
@@ -491,7 +491,7 @@ class FakeYouTube:
 
 @pytest.fixture
 def gone(session, env, monkeypatch):
-    """A song whose video is gone but still in the YouTube playlist (between two others), and an upload found for it."""
+    """A song whose video is gone but still in the YouTube playlist (between two others), and a source found for it."""
     from music_organizer.services import matching
     monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
     t = song(session, env, with_file=False)
@@ -528,7 +528,7 @@ def test_youtube_options_are_greyed_out_without_a_working_sign_in(env, session, 
         client.post(f"/tracks/{t.id}/picker/{found.id}/local")
         jobs.wait_idle()
         row = client.get(f"/tracks/{t.id}/row").text
-        assert 'title="Not possible now: sign in to YouTube first' in row  # the Video menu's Replace song on Youtube
+        assert 'title="Not possible now: sign in to YouTube first' in row  # the Video menu's Replace Video on YouTube
     signed_in(env, monkeypatch)
     c = load_config()
     access = app_module.youtube_access(c)
@@ -549,13 +549,13 @@ def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
     assert untracked.listed(session, env) == []
     with TestClient(app) as client:
         window = client.post(f"/tracks/{t.id}/picker").text
-        assert "Replace song locally" in window and "isn't possible: sign in to YouTube first" in window
+        assert "Replace Video locally" in window and "isn't possible: sign in to YouTube first" in window
         assert client.post(f"/tracks/{t.id}/picker/{found.id}/local").headers["HX-Refresh"] == "true"
         jobs.wait_idle()
         session.expire_all()
         assert t.preferred_source_id == found.id and not yt.calls
         row = client.get(f"/tracks/{t.id}/row").text
-        assert "Not in playlist" in row and "Replace song on Youtube" in row
+        assert "Not in playlist" in row and "Replace Video on YouTube" in row
         item, = untracked.listed(session, env)
         assert (item.row.key, item.what, item.song.id, item.can_import) == (A, "replaced", t.id, False)
         assert "this song has another video now:" in client.get("/import").text and untracked.count(session, env) == 0
@@ -607,8 +607,8 @@ def test_replace_on_youtube_half_done(env, session, gone, monkeypatch):
     assert [(i.row.key, i.what) for i in untracked.listed(session, env)] == [(A, "replaced")]
 
 
-def test_own_link_in_the_upload_window(env, session, gone, monkeypatch):
-    """A pasted link: when YouTube refuses it, it waits in the window like a found upload."""
+def test_own_link_in_the_source_window(env, session, gone, monkeypatch):
+    """A pasted link: when YouTube refuses it, it waits in the window like a found source."""
     from music_organizer import app as app_module
     t, _found, yt = gone
     signed_in(env, monkeypatch)
@@ -735,9 +735,9 @@ def test_delete_song_with_its_file_and_video(env, session, linked, monkeypatch, 
     drop = {"keep_file": "false", "keep_video": "false"}
     with TestClient(app) as client:
         page = client.get(f"/tracks/{t.id}").text
-        assert "Keep the file" in page and "Keep the video in your YouTube playlist" in page
+        assert "Keep the audio file" in page and "Keep the video in your YouTube playlist" in page
         if bulk:
-            assert "Keep the files" in client.get("/").text
+            assert "Keep the audio files" in client.get("/").text
             client.post("/tracks/bulk", data={"action": "song_delete", "ids": [t.id], **drop})
         else:
             client.post(f"/tracks/{t.id}/delete", data=drop)
@@ -858,7 +858,7 @@ def test_a_mismatch_outlives_the_video(env, session, gone, monkeypatch):
 
 # ---------- nothing becomes a second song unnoticed ----------
 
-def test_reset_song_keeps_the_upload_in_your_playlist(env, session, gone, monkeypatch):
+def test_reset_song_keeps_the_source_in_your_playlist(env, session, gone, monkeypatch):
     """Replaced on YouTube, then Reset Song: the new video is still known as this song's, not listed as a new song."""
     t, found, yt = gone
     signed_in(env, monkeypatch)
@@ -874,7 +874,7 @@ def test_reset_song_keeps_the_upload_in_your_playlist(env, session, gone, monkey
 
 
 def test_new_entries_that_look_alike(env, session):
-    """Two uploads of one song, and a file that names a third video: each says so. Another song with that title doesn't."""
+    """Two sources of one song, and a file that names a third video: each says so. Another song with that title doesn't."""
     pl = create_playlist(session, "Mine", "https://www.youtube.com/playlist?list=PL1")
     untracked.compare(session, pl, [entry(A, "LiSA - Gurenge"), entry(B, "LiSA - Gurenge (Official Video)"),
                                     entry("ddddddddddd", "Someone - Gurenge")])
@@ -888,7 +888,7 @@ def test_new_entries_that_look_alike(env, session):
 
 
 def test_a_song_without_a_video_in_a_youtube_playlist(env, session, tmp_path):
-    """No video stays the label; the menu says that the YouTube playlist doesn't have the song."""
+    """No Video stays the label; the menu says that the YouTube playlist doesn't have the song."""
     pl = create_playlist(session, "Mine", "https://www.youtube.com/playlist?list=PL1")
     t = files.import_file(session, env, tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu"), ImportReport())
     session.add(PlaylistEntry(playlist_id=pl.id, track_id=t.id, position=1))
@@ -896,7 +896,7 @@ def test_a_song_without_a_video_in_a_youtube_playlist(env, session, tmp_path):
     session.commit()
     with TestClient(app) as client:
         row = client.get(f"/tracks/{t.id}/row").text
-        assert ">No video" in row and "Not in your YouTube playlist Mine" in row
+        assert ">No Video" in row and "Not in your YouTube playlist Mine" in row
         assert client.get(f"/playlists/{pl.id}").status_code == 200
 
 
@@ -1062,9 +1062,9 @@ def test_a_song_that_is_there_stays_as_it_is(env, session, tmp_path):
     assert session.exec(select(Source).where(Source.external_id == B)).one().track_id == mine.id  # known now
 
 
-@pytest.mark.parametrize("text", ["", "x", "[]", '{"v":1}', '{"v":1,"song":5,"uploads":{"a":1},"audio":3}',
+@pytest.mark.parametrize("text", ["", "x", "[]", '{"v":1}', '{"v":1,"song":5,"sources":{"a":1},"audio":3}',
     '{"v":1,"song":{"locked_fields":["id","title",4],"db_url":"javascript:x","locked":"yes","series_id":"1","theme":7},'
-    '"uploads":[1,{"id":5},{"id":"web:1","url":"file:///c"},{"id":"youtube:ddddddddddd","length":"long","title":[]}]}'])
+    '"sources":[1,{"id":5},{"id":"web:1","url":"file:///c"},{"id":"youtube:ddddddddddd","length":"long","title":[]}]}'])
 def test_notes_nobody_can_trust(env, session, tmp_path, text):
     path = tagged(tmp_path / "x.mp3", "Lemon", "Kenshi Yonezu")
     tags = ID3(path)
@@ -1077,7 +1077,7 @@ def test_notes_nobody_can_trust(env, session, tmp_path, text):
     assert [s.external_id for s in session.exec(select(Source))] == (["ddddddddddd"] if "ddd" in text else [])
 
 
-# ---------- the upload window: keep or overwrite the file ----------
+# ---------- the source window: keep or overwrite the file ----------
 
 @pytest.mark.parametrize("fails", [False, True])
 def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
@@ -1102,7 +1102,7 @@ def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
     monkeypatch.setattr(download, "fetch_image", lambda urls: None)
     with TestClient(app) as client:
         window = client.post(f"/tracks/{t.id}/picker").text
-        assert f'src="/audio/{t.id}"' in window and "Keep my file" in window and "Overwrite it" in window
+        assert f'src="/audio/{t.id}"' in window and "Keep my audio file" in window and "Overwrite it" in window
         client.post(f"/tracks/{t.id}/picker/{found.id}/local", data={"overwrite": "true"})
         jobs.wait_idle()
         assert ("the old one is still there" in client.get("/jobs").text) == fails

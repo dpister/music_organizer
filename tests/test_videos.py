@@ -1,5 +1,5 @@
 """Dead videos: what YouTube's answers mean, what a gone video was (Wayback Machine), and replacing it by another
-upload of the same recording (docs/uploads.md)."""
+source of the same recording (docs/sources.md)."""
 import random
 from pathlib import Path
 
@@ -176,7 +176,7 @@ def test_gone_video_gets_its_names_from_the_archive(env, monkeypatch):
         assert "Checking…" in row
         jobs.wait_idle()
         row = client.get(f"/tracks/{tid}/row").text
-        assert "Video gone" in row and "Find another Upload" in row and "Add video link" in row
+        assert "Video gone" in row and "Find another source" in row and "Add source link" in row
         assert "Search on YouTube" in row and "youtube.com/results?search_query=" in row
         assert "Wayback Machine (2020-01-15)" in row
         assert 'data-tab="dead">1<' in client.get("/").text
@@ -197,7 +197,7 @@ def test_similarity():
     assert similarity(a, b) < 0.6
 
 
-# ---------- another upload ----------
+# ---------- another source ----------
 
 def _setup_find(monkeypatch, results, sounds):
     """YouTube search answers `results`; the audio of video id X sounds `sounds[X]` alike to the song's file."""
@@ -237,9 +237,9 @@ RESULTS = [
 ]
 
 
-def test_find_uploads_for_selected_songs_only_prepares(env, session, monkeypatch):
-    """Actions box: like the button of one song. The uploads are found, fetched and compared, nothing is chosen, not
-    even the same sound. A song that already has other uploads isn't searched again."""
+def test_find_sources_for_selected_songs_only_prepares(env, session, monkeypatch):
+    """Actions box: like the button of one song. The sources are found, fetched and compared, nothing is chosen, not
+    even the same sound. A song that already has other sources isn't searched again."""
     t, dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone")
     dead.title, dead.uploader, dead.duration = "[FULL] Mahou Shoujo Madoka★Magica ED 『Magia』", "AnimeSongs", 310
     t2, _ = _song(session, title="Other", artist="Someone", vid="dead2", alive=False, video_state="gone")
@@ -250,8 +250,8 @@ def test_find_uploads_for_selected_songs_only_prepares(env, session, monkeypatch
     with TestClient(app) as client:
         client.post("/tracks/bulk", data={"ids": [t.id, t2.id], "action": "video_find"})
         jobs.wait_idle()
-        assert "Show alternative uploads (" in client.get(f"/tracks/{t.id}/row").text
-        assert "Show alternative uploads (1)" in client.get(f"/tracks/{t2.id}/row").text
+        assert "Show alternative sources (" in client.get(f"/tracks/{t.id}/row").text
+        assert "Show alternative sources (1)" in client.get(f"/tracks/{t2.id}/row").text
     session.expire_all()
     assert preferred_source(session, t).external_id == "dead1" and preferred_source(session, t2).external_id == "dead2"
     found = videos.alternatives(session, t)
@@ -260,7 +260,7 @@ def test_find_uploads_for_selected_songs_only_prepares(env, session, monkeypatch
     # TV size (length), nightcore (variant) were never considered
     assert not {"tv1", "nc1"} & {s.external_id for s in found}
     # chosen: the names still come from the song's own video
-    videos.use_upload(session, t, next(s for s in found if s.external_id == "off1"))
+    videos.use_source(session, t, next(s for s in found if s.external_id == "off1"))
     session.commit()
     new = preferred_source(session, t)
     assert (new.external_id, new.replacement, new.suggested) == ("off1", True, False)
@@ -271,12 +271,12 @@ def test_find_uploads_for_selected_songs_only_prepares(env, session, monkeypatch
 def _find(session, env, t):
     """Search and compare, as the button does."""
     from music_organizer import app as app_module
-    jobs.submit_tracks("videos", "find", app_module.job_find_uploads, [t.id])
+    jobs.submit_tracks("videos", "find", app_module.job_find_sources, [t.id])
     jobs.wait_idle()
     session.expire_all()
 
 
-def test_find_uploads_only_suggests_when_the_sound_differs(env, session, monkeypatch):
+def test_find_sources_only_suggests_when_the_sound_differs(env, session, monkeypatch):
     t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
                      duration=310)
     _with_file(session, env, t)
@@ -290,36 +290,36 @@ def test_find_uploads_only_suggests_when_the_sound_differs(env, session, monkeyp
     monkeypatch.setattr(matching, "apply_cover", lambda track, urls, source: covers.append(urls[0]) or True)
     with TestClient(app) as client:
         page = client.get(f"/tracks/{t.id}").text
-        assert f"Show alternative uploads ({len(found)})" in page and 'id="suggestions"' in page
+        assert f"Show alternative sources ({len(found)})" in page and 'id="suggestions"' in page
         # the window shows one at a time with a preview, in a fixed order (not by sound: that comes in while you look)
         found = videos.alternatives(session, t)
         window = client.post(f"/tracks/{t.id}/picker").text
-        assert f"/picker/{found[0].id}/audio" in window and "Sounds different from your file (" in window
+        assert f"/picker/{found[0].id}/audio" in window and "Sounds different from your audio file (" in window
         assert "Show next" in window and "Find something else" not in window
-        # Show next and Previous upload only look: nothing is marked as wrong
-        assert f'hx-get="/tracks/{t.id}/picker/{found[1].id}"' in window and "Previous upload" not in window
+        # Show next and Previous source only look: nothing is marked as wrong
+        assert f'hx-get="/tracks/{t.id}/picker/{found[1].id}"' in window and "Previous source" not in window
         window = client.get(f"/tracks/{t.id}/picker/{found[1].id}").text
-        assert f"/picker/{found[1].id}/audio" in window and "Previous upload" in window
+        assert f"/picker/{found[1].id}/audio" in window and "Previous source" in window
         assert f'hx-get="/tracks/{t.id}/picker/{found[0].id}"' in window
         window = client.get(f"/tracks/{t.id}/picker/{found[0].id}").text
-        assert f"/picker/{found[0].id}/audio" in window and "Previous upload" not in window
+        assert f"/picker/{found[0].id}/audio" in window and "Previous source" not in window
         session.expire_all()
         assert videos.wrong_sources(session, t) == []
         # Find something else is only on the last one: the ones you saw are wrong sources, then YouTube is searched
         window = client.get(f"/tracks/{t.id}/picker/{found[-1].id}").text
         assert "Find something else" in window and "Show next" not in window
-        monkeypatch.setattr(app_module, "_search_uploads", lambda track: searched.append(track.id))
+        monkeypatch.setattr(app_module, "_search_sources", lambda track: searched.append(track.id))
         client.post(f"/tracks/{t.id}/picker/{found[-1].id}/else")
         session.expire_all()
         assert searched == [t.id] and videos.alternatives(session, t) == []
-        # Previous upload takes the marks back one by one, the last one first
+        # Previous source takes the marks back one by one, the last one first
         for src in reversed(found):
             window = client.get(f"/tracks/{t.id}/picker").text
             assert f"/picker/{src.id}/back" in window
             window = client.post(f"/tracks/{t.id}/picker/{src.id}/back").text
             assert f"/picker/{src.id}/audio" in window
         session.expire_all()
-        assert videos.wrong_sources(session, t) == [] and "Previous upload" not in window
+        assert videos.wrong_sources(session, t) == [] and "Previous source" not in window
         videos.mark_wrong(session, found[0])
         session.commit()
         # you choose it: it stands in for the dead one, the others are discarded, then as on import: the cover
@@ -337,7 +337,7 @@ def test_find_uploads_only_suggests_when_the_sound_differs(env, session, monkeyp
         assert [w.external_id for w in wrong] == [found[0].external_id]
         page = client.get(f"/tracks/{t.id}").text
         assert "Wrong sources" in page and page.index("Wrong sources") > page.index('id="sources"')
-        # it is in the History, and Undo brings the old video back, and the uploads it discarded
+        # it is in the History, and Undo brings the old video back, and the sources it discarded
         change = session.exec(select(ChangeLog).where(ChangeLog.field == "video")).one()
         assert change.old_value.endswith("(youtube:dead1)") and chosen.external_id in change.new_value
         client.post(f"/tracks/{t.id}/history/{change.action_id}/undo")
@@ -351,8 +351,8 @@ def test_find_uploads_only_suggests_when_the_sound_differs(env, session, monkeyp
     assert sorted(s.id for s in videos.suggestions(session, t)) == sorted(s.id for s in found)
 
 
-def test_upload_window_searches_and_never_uses_on_its_own(env, session, monkeypatch):
-    """No uploads found yet: the window searches (one at a time is shown, nothing is used without you, even the
+def test_source_window_searches_and_never_uses_on_its_own(env, session, monkeypatch):
+    """No sources found yet: the window searches (one at a time is shown, nothing is used without you, even the
     same sound); when every one was skipped, it searches again, and then offers a link of your own."""
     t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
                      duration=310)
@@ -362,7 +362,7 @@ def test_upload_window_searches_and_never_uses_on_its_own(env, session, monkeypa
         client.post(f"/tracks/{t.id}/picker")
         jobs.wait_idle()
         window = client.get(f"/tracks/{t.id}/picker").text
-        assert "<audio" in window and "Sounds the same as your file (" in window
+        assert "<audio" in window and "Sounds the same as your audio file (" in window
         assert preferred_source(session, t).external_id == "dead1"
         assert "Find something else" in window and "Show next" not in window  # the last one
         off1 = videos.suggestions(session, t)[0]
@@ -400,7 +400,7 @@ def test_age_restricted_song_row(env, session):
     t, _s = _song(session, title="NANI", vid="lQzu4721Cvw", video_state="age")
     with TestClient(app) as client:
         row = client.get(f"/tracks/{t.id}/row").text
-        assert ">18+" in row and "Set YouTube cookies and Deno" in row and "Find another Upload" in row
+        assert ">18+" in row and "Set YouTube cookies and Deno" in row and "Find another source" in row
         assert 'data-tab="dead">0<' in client.get("/").text  # 18+ is not gone
 
 
@@ -461,8 +461,8 @@ def test_cookies_only_for_what_needs_them(env, session, monkeypatch, tmp_path):
     assert ytdlp.read_video("https://www.youtube.com/watch?v=x", env)[1] == ""
 
 
-def test_upload_window_plays_the_audio_kept_from_the_comparison(env, session, monkeypatch):
-    """The preview is the upload's own audio (YouTube refuses many embedded players): the file downloaded for the
+def test_source_window_plays_the_audio_kept_from_the_comparison(env, session, monkeypatch):
+    """The preview is the source's own audio (YouTube refuses many embedded players): the file downloaded for the
     sound comparison is kept; one that wasn't compared is fetched when you press play."""
     t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
                      duration=310)
@@ -525,8 +525,8 @@ def _dead_song(session, env, with_file):
     return t, dead
 
 
-def test_upload_window_shows_at_once_and_compares_in_the_background(env, session, monkeypatch):
-    """The uploads found are shown before any sound is compared; the percentage follows by itself."""
+def test_source_window_shows_at_once_and_compares_in_the_background(env, session, monkeypatch):
+    """The sources found are shown before any sound is compared; the percentage follows by itself."""
     import threading
     t, _dead = _dead_song(session, env, with_file=True)
     _setup_find(monkeypatch, RESULTS, {"off1": 0.97, "fan1": 0.8, "cover1": 0.6})
@@ -551,25 +551,25 @@ def test_upload_window_shows_at_once_and_compares_in_the_background(env, session
         go.set()
         jobs.wait_idle()
         line = client.get(sound).text
-        assert "Sounds the same as your file (" in line and "hx-get" not in line
+        assert "Sounds the same as your audio file (" in line and "hx-get" not in line
     session.expire_all()
     assert sorted(asked) == ["fan1", "off1"] or sorted(asked) == ["cover1", "fan1", "off1"]
     assert all(s.sound_match for s in videos.alternatives(session, t))
     assert preferred_source(session, t).external_id == "dead1"  # nothing is used on its own
 
 
-def test_without_a_file_only_the_first_upload_is_fetched(env, session, monkeypatch):
+def test_without_a_file_only_the_first_source_is_fetched(env, session, monkeypatch):
     t, _dead = _dead_song(session, env, with_file=False)
     _setup_find(monkeypatch, RESULTS, {})
     with TestClient(app) as client:
         client.post(f"/tracks/{t.id}/picker")
         jobs.wait_idle()
-        assert "no downloaded file of the song" in client.get(f"/tracks/{t.id}/picker").text
+        assert "the song has no audio file" in client.get(f"/tracks/{t.id}/picker").text
     assert [p.stem for p in videos.preview_dir().iterdir()] == ["off1"]
 
 
-def test_uploads_the_song_already_has_come_first(env, session, monkeypatch):
-    """After an Undo the upload used before is offered again, without a search; not the dead one, nor a wrong one.
+def test_sources_the_song_already_has_come_first(env, session, monkeypatch):
+    """After an Undo the source used before is offered again, without a search; not the dead one, nor a wrong one.
     A failed comparison is tried again when the window opens."""
     t, dead = _dead_song(session, env, with_file=True)
     for vid, more in (("vevo", {}), ("gone2", {"alive": False, "video_state": "gone"}), ("wrong", {"rejected": True})):
@@ -582,10 +582,10 @@ def test_uploads_the_song_already_has_come_first(env, session, monkeypatch):
         raise AssertionError("searched")
     monkeypatch.setattr(videos, "search", no_search)
     with TestClient(app) as client:
-        assert "Show alternative uploads (1)" in client.get(f"/tracks/{t.id}/row").text
+        assert "Show alternative sources (1)" in client.get(f"/tracks/{t.id}/row").text
         assert ">vevo<" in client.post(f"/tracks/{t.id}/picker").text
         jobs.wait_idle()
-        assert "Sounds the same as your file" in client.get(f"/tracks/{t.id}/picker").text
+        assert "Sounds the same as your audio file" in client.get(f"/tracks/{t.id}/picker").text
         session.expire_all()
         vevo, = videos.alternatives(session, t)
         vevo.sound_match, vevo.sound_note = None, videos.NOT_COMPARED + ": timed out"
@@ -594,7 +594,7 @@ def test_uploads_the_song_already_has_come_first(env, session, monkeypatch):
         jobs.wait_idle()
         session.expire_all()
         assert vevo.sound_match and not vevo.sound_note
-        # An 18+ upload (alive, with a reason) is compared too, and keeps its reason
+        # An 18+ source (alive, with a reason) is compared too, and keeps its reason
         vevo.sound_match, vevo.video_state, vevo.unavailable_reason = None, "age", "18+: needs cookies"
         session.commit()
         client.post(f"/tracks/{t.id}/picker")
@@ -603,8 +603,8 @@ def test_uploads_the_song_already_has_come_first(env, session, monkeypatch):
         assert vevo.sound_match and vevo.unavailable_reason == "18+: needs cookies"
 
 
-def test_choosing_an_upload_makes_the_file_from_the_kept_audio(env, session, monkeypatch):
-    """The audio of the upload window is the full best audio: choosing the upload makes the song's file from it
+def test_choosing_a_source_makes_the_file_from_the_kept_audio(env, session, monkeypatch):
+    """The audio of the source window is the full best audio: choosing the source makes the song's file from it
     (converted to the library's format), without a second download."""
     from music_organizer.sources import download
     t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
@@ -641,16 +641,16 @@ def test_choosing_an_upload_makes_the_file_from_the_kept_audio(env, session, mon
 
 
 def test_reset_song_goes_back_to_the_imported_video(env, session, monkeypatch):
-    """Reset Song: as just imported. The imported video again (in the History), every upload found or added since
+    """Reset Song: as just imported. The imported video again (in the History), every source found or added since
     is forgotten (suggestions, wrong sources, the chosen one); the file stays."""
     from music_organizer.app import reset_song
     t, own = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
                    duration=310)
     _setup_find(monkeypatch, RESULTS, {})
-    videos.find_uploads(session, t, env)
+    videos.find_sources(session, t, env)
     first, second = videos.suggestions(session, t)[:2]
     second.rejected = True
-    videos.use_upload(session, t, first)
+    videos.use_source(session, t, first)
     session.commit()
     _with_file(session, env, t)
     f = session.exec(select(AudioFile).where(AudioFile.track_id == t.id)).one()

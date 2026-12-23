@@ -80,7 +80,7 @@ def test_step_menus_order_and_options(env, session):
     with TestClient(the_app) as client:
         html = client.get("/").text
         row = html[html.index(f'id="track-{t.id}"'):]
-        order = [row.index(step(x)) for x in ("No video", "Not in DB", "Data?", "No cover")] + [row.index("Download</button>")]
+        order = [row.index(step(x)) for x in ("No Video", "Not in DB", "Data?", "No Cover")] + [row.index("Download</button>")]
         assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
         assert not has_action(row, "db_wrong") and not has_action(row, "db_remove")  # it has no entry
         for key in ("db_search", "db_own", "db_approve", "data_approve", "data_auto", "cover_auto", "cover_thumbnail",
@@ -113,14 +113,14 @@ def test_rows_refresh_themselves_while_work_is_pending(env, session):
     with TestClient(app_module.app) as client:
         app_module.jobs.submit_tracks("check", "slow", slow_check, [t.id])
         row = client.get(f"/tracks/{t.id}/row").text
-        assert "Checking…" in row and 'hx-trigger="every 1500ms [!this.querySelector(' in row  # polls while pending
+        assert "Searching…" in row and 'hx-trigger="every 1500ms [!this.querySelector(' in row  # polls while pending
         gate.set()
         for _ in range(50):
             row = client.get(f"/tracks/{t.id}/row").text
-            if "Checking…" not in row:
+            if "Searching…" not in row:
                 break
             threading.Event().wait(0.1)
-        assert "Checking…" not in row and "hx-trigger" not in row.split(">")[0]  # done: stops polling
+        assert "Searching…" not in row and "hx-trigger" not in row.split(">")[0]  # done: stops polling
 
 
 def test_sorting_playlist_ticks_and_live_search(env, session):
@@ -165,14 +165,14 @@ def test_sort_cycles_back_and_recheck_count_is_live(env, session):
         html = client.get("/?sort=title&dir=desc").text
         assert '<a href="/?"><span class="thlabel">Title' in html  # third click: normal order again
         assert "<button>Search</button>" not in html and "search-icon" in html
-        assert "Recheck changed songs (0)" in client.get("/recheck-button").text  # never checked isn't "changed"
+        assert "Search DB for changed songs (0)" in client.get("/recheck-button").text  # never checked isn't "changed"
         client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})
-        assert "Recheck changed songs (1)" in client.get("/recheck-button").text  # your edit is
+        assert "Search DB for changed songs (1)" in client.get("/recheck-button").text  # your hint is
         from music_organizer.app import fill_data
         session.expire_all()
         fill_data(session, session.get(Track, t.id), env)  # "Fill in Data automatically" overwrites the hint
         session.commit()
-        assert "Recheck changed songs (0)" in client.get("/recheck-button").text  # the edit is gone
+        assert "Search DB for changed songs (0)" in client.get("/recheck-button").text  # the edit is gone
 
 
 def test_playlist_default_category_only_replaces_guesses(env, session):
@@ -217,14 +217,14 @@ def test_library_state_counts_and_tab_membership_update_live(env, session):
 
 def test_db_approve_removes_a_found_entry(env, session):
     """'Approve without DB Entry' on a song with a (possibly outdated) database entry: the entry is removed like
-    'Remove DB Entry' (not marked as wrong) and the song is approved - it doesn't fall back to 'Check DB'."""
+    'Remove DB Entry' (not marked as wrong) and the song is approved - it doesn't fall back to 'Search DB'."""
     t = Track(title="Song", db_status="matched", db_source="Deezer", db_id="deezer:1", db_dirty=True,
               data_status="conflict", data_note="The video names X")
     session.add(t)
     session.commit()
     with TestClient(app) as client:
         row = client.post(f"/tracks/{t.id}/act/db_approve").text
-        assert step("DB approved") in row and "Check DB" not in row and "Data?" not in row
+        assert step("DB approved") in row and "Search DB" not in row and "Data?" not in row
     session.expire_all()
     t = session.get(Track, t.id)
     assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "", "", [])
@@ -381,7 +381,7 @@ def _state(session, track_id):
 def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db_remove").text
-        assert step("Check DB") in row and step("Data?") in row and step("Thumbnail") in row
+        assert step("Search DB") in row and step("Data?") in row and step("Thumbnail") in row
         assert not has_action(row, "db_remove") and not has_action(row, "db_wrong")  # nothing left to remove
     t, state = _state(session, matched_song.id)
     assert state == ("", "", False, "", False, "youtube")
@@ -429,7 +429,7 @@ def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
         page = client.get(f"/tracks/{matched_song.id}").text
         assert "Wrong DB entries" in page and "https://www.deezer.com/track/1" in page and "deezer:7" in page
         row = client.post(f"/tracks/{matched_song.id}/act/db_forget").text
-        assert step("Check DB") in row and not has_action(row, "db_forget")
+        assert step("Search DB") in row and not has_action(row, "db_forget")
     t, state = _state(session, matched_song.id)
     assert state == ("not_found", "", False, "unverified", False, "youtube")
     assert t.title == "gurenge" and t.db_rejected == [] and t.db_dirty
@@ -468,7 +468,7 @@ def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_son
     t, state = _state(session, t.id)
     assert (t.title, t.artist, t.hinted_fields, state[0]) == ("Red Lotus", "lisa", ["year"], "")
     assert t.year == "2019"  # only an entry has a year: the one you gave stays
-    # "Not in DB" + a hint is "Check DB"; with the hint overwritten it is "Not in DB" again
+    # "Not in DB" + a hint is "Search DB"; with the hint overwritten it is "Not in DB" again
     t.db_status = "not_found"
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
     session.commit()
@@ -687,8 +687,8 @@ def test_not_in_db_goes_back_to_check_db_when_it_might_be_found(matched_song, se
         assert might_be_found_now(session, t)  # e.g. it was downloaded: the audio can be listened to
         session.commit()
         row = client.get(f"/tracks/{t.id}/row").text
-        assert step("Check DB") in row and "may be found now" in row
-    # your hint is overwritten: still "Check DB", the other reason stands
+        assert step("Search DB") in row and "may be found now" in row
+    # your hint is overwritten: still "Search DB", the other reason stands
     set_field(session, t, "artist", "Aimer", origin="manual", lock=False)
     fill_data(session, t, env)
     assert t.db_dirty and t.db_stale
@@ -719,8 +719,8 @@ def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
 
     with TestClient(app) as client:
         page = client.get(f"/playlists/{pl.id}").text
-        for flag in ("No video", "Check DB", "Data?", "No cover", "No file"):  # all five states of a new song
-            assert f">{flag}</span>" in page, flag
+        for label in ("No Video", "Search DB", "Data?", "No Cover", "No Audio File"):  # all five states of a new song
+            assert f">{label}</span>" in page, label
         assert 'class="grip"' in page and "Move up" not in page
         assert client.post(f"/playlists/{pl.id}/order", data={"ids": [three, one, two]}).status_code == 200
         assert order() == [three, one, two]
@@ -812,7 +812,7 @@ def test_song_page_forgets_one_wrong_entry(env, session):
         client.post(f"/tracks/{t.id}/forget-entry", data={"entry": "not on the list"})
     session.expire_all()
     t = session.get(Track, t.id)
-    assert t.db_rejected == ["deezer:2"] and t.db_dirty and t.db_stale  # "Check DB": it may be found now
+    assert t.db_rejected == ["deezer:2"] and t.db_dirty and t.db_stale  # "Search DB": it may be found now
 
 
 def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
@@ -825,9 +825,9 @@ def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
         row = client.get(f"/tracks/{t.id}/row").text
     # the same five states and the same actions as the row of the library
     for part in (box, row):
-        assert part.count('<details class="menu">') == 4 and "No file" not in part  # Video, Database, Data, Cover
+        assert part.count('<details class="menu">') == 4 and "No Audio File" not in part  # Video, Database, Data, Cover
         assert f'hx-post="/tracks/{t.id}/act/db_search"' in part and f'hx-post="/tracks/{t.id}/act/cover_auto"' in part
-    assert box.index("No video") < box.index("Not in DB") < box.index("Data?") < box.index("No cover") < box.index("Download")
+    assert box.index("No Video") < box.index("Not in DB") < box.index("Data?") < box.index("No Cover") < box.index("Download")
     # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
     assert 'hx-target="closest tr"' in row and 'name="back"' in row
     assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 8

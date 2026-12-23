@@ -61,7 +61,7 @@
       table.hidden = !changes;
       list.onchange = null;
       if (!changes) return table.replaceChildren();
-      // a list (uploads): one bulleted entry each
+      // a list (sources): one bulleted entry each
       const fill = (el, value) => {
         if (!Array.isArray(value)) return el.textContent = value;
         const ul = Object.assign(document.createElement("ul"), {className: "entries"});
@@ -144,7 +144,7 @@
     document.addEventListener("htmx:afterSwap", e => setVolume(e.target));
     document.addEventListener("volumechange", e =>  // (media events don't bubble: caught on the way down)
       localStorage.setItem("volume", JSON.stringify([e.target.volume, e.target.muted])), true);
-    // The upload window (Find another Upload): a button with hx-target="#picker-body" fills it and it opens;
+    // The source window (Find another source): a button with hx-target="#picker-body" fills it and it opens;
     // closing it empties it (the preview stops, the search is no longer asked about).
     document.addEventListener("htmx:afterSwap", e => {
       if (e.target.id !== "picker-body") return;

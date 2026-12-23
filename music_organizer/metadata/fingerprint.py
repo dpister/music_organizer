@@ -1,6 +1,6 @@
 """Identify a downloaded song by its sound: Chromaprint fingerprint (fpcalc) -> AcoustID -> MusicBrainz recording.
 
-The strongest evidence there is, and safe for variants: a nightcore / slowed / remixed upload sounds different,
+The strongest evidence there is, and safe for variants: a nightcore / slowed / remixed source sounds different,
 so its fingerprint does not match the original recording. Needs:
   - fpcalc (Chromaprint), on PATH, set in Settings or downloaded there
   - a free AcoustID application API key (https://acoustid.org/new-application), set in Settings
@@ -35,8 +35,8 @@ def fingerprint(audio_path: Path, fpcalc: str) -> tuple[float, str]:
     return float(data["duration"]), data["fingerprint"]
 
 
-# Comparing two files directly (is this upload the same recording as my file?), on this computer. Measured on the
-# library: the same upload again 0.998, the official upload of the same recording 0.93, another version of the song
+# Comparing two files directly (is this source the same recording as my file?), on this computer. Measured on the
+# library: the same source again 0.998, the official source of the same recording 0.93, another version of the song
 # 0.77, a 90 s TV edit of it 0.86, another song about 0.5 (chance).
 SAME_SOUND = 0.90
 COMPARE_SECONDS = 120   # the first two minutes are compared

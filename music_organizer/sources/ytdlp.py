@@ -89,7 +89,7 @@ def ffmpeg_available(cfg: Config) -> bool:
 
 
 # The states of a video (Source.video_state), as the State column names them. "" = available.
-# gone / blocked / members: LibSync can't use the upload (Source.alive is False): "Video gone".
+# gone / blocked / members: LibSync can't use the source (Source.alive is False): "Video gone".
 # age: 18+, the video is there; it needs the cookies of an age-verified account (Settings).
 VIDEO_STATES = {
     "gone": "Video gone",
@@ -117,7 +117,7 @@ _ERROR_STATES: list[tuple[str, tuple[str, ...]]] = [
 
 def classify_error(message: str) -> tuple[str, str]:
     """(video state, reason) of a yt-dlp error about one video. State "" with reason "": not an answer about the
-    video (try again later); the upload's state stays as it was."""
+    video (try again later); the source's state stays as it was."""
     low = message.lower()
     for state, keys in _ERROR_STATES:
         if any(k in low for k in keys):
@@ -158,7 +158,7 @@ def info_state(info: dict[str, Any]) -> str:
 
 
 def set_video_state(src: Any, state: str, reason: str = "") -> None:
-    """Store what YouTube said about an upload (Source). gone / blocked / members: LibSync can't use it."""
+    """Store what YouTube said about a source (Source). gone / blocked / members: LibSync can't use it."""
     from music_organizer.db.models import utcnow  # noqa: PLC0415
     src.video_state = state
     src.alive = state not in DEAD_STATES

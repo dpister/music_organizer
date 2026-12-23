@@ -605,7 +605,7 @@ table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax
 .selhead #selinfo { line-height: 1; }
 /* Library: headers start where their cells start */
 .help { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }  /* as the intro of other pages */
-/* Help text: the flag is no taller than the words */
+/* Help text: the state label is no taller than the words */
 .help .step { font-size: 11px; padding: 0 6px; line-height: 1.4; vertical-align: 1px; }
 .filterchips { margin-top: 18px; }
 /* Library: the playlist chips in one row, or a dropdown when they don't fit (script in library.html) */
@@ -775,7 +775,7 @@ input.combo:not([type=checkbox]):not([type=file]) { padding-right: 28px; cursor:
 input.combo:focus { cursor: text; }
 .suggest .opt.current { color: var(--accent-hi); font-weight: 600; }
 
-/* song page: the uploads (Sources) and the uploads found for it (Suggestions) */
+/* song page: the sources (Sources) and the sources found for it (Suggestions) */
 h3[id] { scroll-margin-top: calc(var(--nav-h) + 16px); }  /* a link to #sources doesn't hide the heading under the top bar */
 .srcnote { margin: 4px 0 10px; }
 .srcactions { margin: 0 0 14px; }
@@ -783,7 +783,7 @@ table.sources td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px
 table.sources td .row { flex-wrap: nowrap; justify-content: flex-end; }
 table.sources tr.suggested td:first-child { color: var(--accent-hi); }
 
-/* the upload window (Find another Upload, _picker.html) */
+/* the source window (Find another source, _picker.html) */
 #picker-dialog { width: min(680px, 94vw); max-width: none; }
 .picker-head { justify-content: space-between; flex-wrap: nowrap; }
 .picker-head h3 { margin: 0; }

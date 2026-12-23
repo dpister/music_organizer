@@ -2,7 +2,7 @@
 
 Local-first music library for YouTube-sourced music (anime/game OSTs, remixes). Local web UI in its own window, Windows.
 **Docs index: [docs/README.md](docs/README.md).** The docs describe what the code does: read the relevant one before
-changing naming, matching, an action, a check or an import, and update it in the same change.
+changing naming, matching, an action, a search or an import, and update it in the same change.
 
 ## Documentation
 - Information dense, not verbose: facts and code names, no narration.
@@ -23,6 +23,9 @@ AnimeThemes → ANN → Jikan, plus AniList ([docs/apis.md](docs/apis.md)).
 Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md). Logs: `%LOCALAPPDATA%\LibSync\logs`.
 
 ## Hard rules
+- **Vocabulary** ([docs/vocabulary.md](docs/vocabulary.md)): one word per thing. UI text and docs use its UI word,
+  code its code name, never one of its *not* words; action names and state labels capitalize the part words. A new
+  thing gets its row there first.
 - **Online calls only through `metadata/http.py`** (`get_json` / `get_bytes` / `download`, `http.acquire(provider)`
   before yt-dlp). Every provider has a `Limit` in `LIMITS` and a `SERVICES` entry. The User-Agent names the repo,
   never the user's email.
@@ -60,19 +63,19 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
   `has_mark`), never by markup.
 
 ## Core concepts
-- **Track** = the song. **Source** = an upload of it (snapshotted at import; can die). **AudioFile** = the file
+- **Track** = the song. **Source** = one upload or link of it (YouTube, SoundCloud, …; snapshotted at import; can die); the one in use is its **Video**. **AudioFile** = the file
   (path relative to the library root). Each song is stored once; playlists are `.m3u` files + a tag ([docs/files.md](docs/files.md)).
-- A song's State has five parts (Video, Database, Data, Cover, File): [docs/states.md](docs/states.md); every action and
+- A song's State has five parts (Video, Database, Data, Cover, Audio File): [docs/states.md](docs/states.md); every action and
   its side effects: [docs/actions.md](docs/actions.md).
 - Every check starts from the song's own video (`naming.start_from_video`, `library.names_source`); hints and locks
   stay. Matching rules: [docs/matching.md](docs/matching.md); anime: [docs/anime.md](docs/anime.md); output format:
   [docs/naming.md](docs/naming.md).
-- Dead videos, replacements and the upload window: [docs/uploads.md](docs/uploads.md). Untracked songs and imports:
+- Dead videos, replacements and the source window: [docs/sources.md](docs/sources.md). Untracked songs and imports:
   [docs/sync.md](docs/sync.md). Duplicates: [docs/duplicates.md](docs/duplicates.md).
 - Data: the library's in `<library>\.libsync` (`config.get_data_dir()`), this computer's in `%LOCALAPPDATA%\LibSync`
   (`config.local_dir()`): [docs/data-locations.md](docs/data-locations.md). New model fields become columns on startup
   (`db/session.py`).
-- Diagnosed failures of check runs go in `docs/failures/` (one file per run), not in the rules.
+- Diagnosed failures of search runs go in `docs/failures/` (one file per run), not in the rules.
 
 ## Layout
 `music_organizer/`: `launcher.py` + `desktop.py` (window, tray) · `server.py` · `install.py` (shortcuts, uninstall) ·

@@ -2,11 +2,11 @@
 deleted and is imported again from its file is the song it was.
 
 {"v": 1,
- "audio": "youtube:<id>",      the upload the sound came from, if it isn't the song's video (SOURCE_ID)
- "uploads": [{"id": ..., "title", "channel", "length", "origin", "replacement", "state", "reason", "url"}],
+ "audio": "youtube:<id>",      the source the sound came from, if it isn't the song's video (SOURCE_ID)
+ "sources": [{"id": ..., "title", "channel", "length", "origin", "replacement", "state", "reason", "url"}],
  "song": {...}}                the columns in KEPT that aren't empty: Info, hints, locks, approvals, database entry
 
-`pack` writes it (library.tag_data_for), `unpack` reads it, `restore_uploads` / `restore_song` apply it (importers/files.py).
+`pack` writes it (library.tag_data_for), `unpack` reads it, `restore_sources` / `restore_song` apply it (importers/files.py).
 A file without it (yt-dlp, older files) has only its link, which is taken as right. The file may come from anywhere:
 nothing in it is trusted to have the right type."""
 from __future__ import annotations
@@ -41,50 +41,50 @@ def pack(session: Session, track: Track, video: Source | None, f: AudioFile | No
     audio = session.get(Source, f.source_id) if f is not None and f.source_id else None
     if audio is not None and (video is None or audio.id != video.id):
         info["audio"] = key(audio)
-    uploads = []
+    sources = []
     for s in session.exec(select(Source).where(Source.track_id == track.id).order_by(Source.id)):
         if s.suggested or s.rejected:
             continue
         about = {"id": key(s), "title": s.title, "channel": s.uploader, "length": s.duration, "origin": s.origin,
                  "replacement": s.replacement, "state": s.video_state, "reason": s.unavailable_reason if s.video_state else "",
                  "url": "" if s.platform == "youtube" else s.url}
-        uploads.append({k: v for k, v in about.items() if v})
-    if uploads:
-        info["uploads"] = uploads
+        sources.append({k: v for k, v in about.items() if v})
+    if sources:
+        info["sources"] = sources
     info["song"] = {k: v for k in KEPT if (v := getattr(track, k))}
     return json.dumps(info, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
 def unpack(text: str) -> dict[str, Any]:
-    """{} without the tag, or when it can't be read. "uploads" and "song" are there otherwise."""
+    """{} without the tag, or when it can't be read. "sources" and "song" are there otherwise."""
     try:
         info = json.loads(text) if text else {}
     except ValueError:
         return {}
     if not isinstance(info, dict) or not isinstance(info.get("v"), int):
         return {}
-    uploads, song = info.get("uploads"), info.get("song")
+    sources, song = info.get("sources"), info.get("song")
     return {"audio": _text(info.get("audio")), "song": song if isinstance(song, dict) else {},
-            "uploads": [u for u in (uploads if isinstance(uploads, list) else [])
+            "sources": [u for u in (sources if isinstance(sources, list) else [])
                         if isinstance(u, dict) and _ID.fullmatch(_text(u.get("id")))]}
 
 
 def youtube_ids(info: dict[str, Any]) -> list[str]:
     """The YouTube videos of the song."""
-    return [m[1] for u in info.get("uploads", []) if (m := re.fullmatch(r"youtube:([\w-]{11})", u["id"]))]
+    return [m[1] for u in info.get("sources", []) if (m := re.fullmatch(r"youtube:([\w-]{11})", u["id"]))]
 
 
-def find_upload(session: Session, name: str) -> Source | None:
-    """"youtube:<id>" → the upload the library knows."""
+def find_source(session: Session, name: str) -> Source | None:
+    """"youtube:<id>" → the source the library knows."""
     platform, _, external_id = name.partition(":")
     return session.exec(select(Source).where(Source.platform == platform, Source.external_id == external_id)).first()
 
 
-def restore_uploads(session: Session, track: Track, info: dict[str, Any], new: bool) -> None:
-    """The song's other uploads are known again. An upload another song has stays there. new: the song was made by this
-    import, so the uploads it has already (its video) get what the file says too."""
-    for u in info["uploads"]:
-        src = find_upload(session, u["id"])
+def restore_sources(session: Session, track: Track, info: dict[str, Any], new: bool) -> None:
+    """The song's other sources are known again. A source another song has stays there. new: the song was made by this
+    import, so the sources it has already (its video) get what the file says too."""
+    for u in info["sources"]:
+        src = find_source(session, u["id"])
         if src is not None and (src.track_id != track.id or not new):
             continue
         made = src is None

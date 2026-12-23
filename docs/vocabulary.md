@@ -1,0 +1,34 @@
+# Vocabulary
+
+One word per thing. The UI (labels, tooltips, messages, job names) and the docs use the **UI word**; code
+(identifiers, comments, docstrings) uses the **code name**. Neither borrows the other's word, or one of the
+**not** words.
+
+| Thing | UI word | Code name | Not |
+|---|---|---|---|
+| The song in LibSync, with everything it has (sources, names, entry, cover, audio file, History) | **Song** | `Track` | track (UI) |
+| One upload or link of a song (YouTube, SoundCloud, Bandcamp…) | **source** | `Source` | upload |
+| The source a song uses (`library.preferred_source`); the first State part | **Video** (label), the song's video | `video`, `src` | upload |
+| A source found by *Find another source*, not chosen yet | **suggestion** | `Source.suggested` | |
+| A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
+| The window that shows sources one by one (`_picker.html`) | **source window** | picker | upload window |
+| The file of a song on disk | **audio file**; the State part **Audio File** | `AudioFile`, `file` | file (UI, alone) |
+| Who uploaded a source | **channel** | `Source.uploader` (yt-dlp's name) | uploader (UI) |
+| A database search of a song (`app.run_check`) | **search**, *Search DB* | check (`check_track`, `job_check_db`, `db_checked_at`) | check (UI, for a search) |
+| Asking YouTube whether a video is still there | **check**, *Check Video* | `check_video` | |
+| A field you set: kept until a match / reset | **hint** (verb and noun: "hinted") | `hinted_fields` | edited by hand, manual, your edit |
+| A field you set: kept until reset | **lock** (verb and noun: "locked") | `locked_fields` | edited by hand, manual, your edit |
+| Nightcore / slowed / instrumental… | **variant** | `variant` | version |
+| A database's record of a song | **entry**, *DB Entry* | `db_id`, entry | match (for the entry) |
+| One label of the State column (Video, Search DB, Data?, My Cover…) | **state label** | `.step` | flag |
+| Series, game or album of a song | **series**; headers *Series / Game / Album*, short *Origin* | `series` | (`Source.origin` is where a source came from) |
+| YouTube | **YouTube** | `youtube` | Youtube |
+
+## Capitals
+- In action names (`app.ACTIONS`), confirmation buttons and state labels the **part words** are capitalized: Video,
+  Database / DB, DB Entry, Data, Cover, Audio File, and **Song** where it means the whole song (*Reset Song*, *Delete
+  Song*, *Merge into this Song*). Other words are lower case: *Find another source*, *Mark wrong source*, *No Cover*,
+  *My thumbnail*.
+- In running text (tooltips, notes, messages, docs prose) they are ordinary words: "the song's video", "its cover".
+- **DB** in action names and state labels (*Search DB*, *Not in DB*, *DB approved*); **database** in running text and
+  in the state label *Database*.

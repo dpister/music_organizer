@@ -80,7 +80,7 @@
 
 <p class="help">
   Every song is looked up in music and anime databases; without a match, its names come from the YouTube video.<br>
-  An orange flag like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
+  An orange state label like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
   Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
   Downloaded songs are also recognised by their audio. <br>
   Alternative spellings or names of an artist or anime can be configured on the <a href="/names">Names</a> page.
@@ -104,7 +104,7 @@
       <div class="row actrow">
         <span class="steplabel">Video</span>
         <button name="action" value="video_check" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
-        <button name="action" value="video_find" data-job title="Search YouTube for other uploads of the selected songs with the same length and version. Nothing is replaced: the uploads wait in the song's Video menu (Show alternative uploads), where you choose.">{{ L.video_find }}</button>
+        <button name="action" value="video_find" data-job title="Search YouTube for other sources of the selected songs with the same length and variant. Nothing is replaced: the sources wait in the song's Video menu (Show alternative sources), where you choose.">{{ L.video_find }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
@@ -128,21 +128,21 @@
         <button name="action" value="cover_auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
         <button name="action" value="cover_thumbnail" data-job title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
-        <button name="action" value="cover_none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove covers",
-          one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
+        <button name="action" value="cover_none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove Covers",
+          one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove Cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
       </div>
       <div class="row actrow">
-        <span class="steplabel">File</span>
+        <span class="steplabel">Audio File</span>
         <button name="action" value="download" data-job class="primary" title="Download the selected songs. A downloaded song can be recognised by its audio too, for a better database search.">{{ L.download }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Other</span>
-        <button name="action" value="reset_song" data-job title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The downloaded file stays."
-                {{ confirm("Reset the selected songs?", "Back to the imported videos. Their database entries, found uploads, wrong marks, hints, locks, approvals and own covers are forgotten.",
-                           "Names and covers go back to what the videos say. The downloaded files stay.", "Reset songs",
-                           one=("Reset the selected song?", "Back to the imported video. Its database entry, found uploads, wrong marks, hints, locks, approvals and own cover are forgotten.",
-                                "Names and cover go back to what the video says. The downloaded file stays.", "Reset song")) }}>{{ L.reset_song }}</button>
-        <button name="action" value="song_delete" class="danger" title="Take the selected songs out of the library (the database). You choose whether their files and YouTube videos stay."
+        <button name="action" value="reset_song" data-job title="As if the songs had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail (also instead of a cover you uploaded). The audio file stays."
+                {{ confirm("Reset the selected songs?", "Back to the imported videos. Their database entries, found sources, wrong marks, hints, locks, approvals and own covers are forgotten.",
+                           "Names and covers go back to what the videos say. The audio files stay.", "Reset Songs",
+                           one=("Reset the selected song?", "Back to the imported video. Its database entry, found sources, wrong marks, hints, locks, approvals and own cover are forgotten.",
+                                "Names and cover go back to what the video says. The audio file stays.", "Reset Song")) }}>{{ L.reset_song }}</button>
+        <button name="action" value="song_delete" class="danger" title="Take the selected songs out of the library (the database). You choose whether their audio files and YouTube videos stay."
                 {{ ask_delete_song(yt) }}>{{ L.song_delete }}</button>
         {% if playlists %}
         <details class="menu bulkpl">
@@ -197,7 +197,7 @@
     <th></th>{{ th('title', 'Title', 'c-title') }}{{ th('artist', 'Artist', 'c-artist') }}{{ th('series', 'Origin', 'c-series', 'Origin: the series, game or album', 'Series / Game / Album') }}
     {{ th('theme', 'Info', 'c-info') }}{{ th('category', 'Category', 'c-category') }}{{ th('variant', 'Variant', 'c-variant') }}
     <th class="c-more" title="More info: Info, Category and Variant">More info</th>
-    <th class="c-state" title="State: Video, Database, Data, Cover and File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
+    <th class="c-state" title="State: Video, Database, Data, Cover and Audio File. Click one for its actions">State</th>{{ th('file', 'File name', 'c-file') }}{{ th('playlists', 'Playlists', 'c-pls') }}<th class="c-details"></th>
   </tr></thead>
   <tbody id="track-rows" data-since="{{ since }}" data-query="{{ query }}">
     {% include "_library_rows.html" %}

@@ -122,13 +122,13 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
     dead, reason = entry_is_dead(entry)
     source = session.exec(select(Source).where(Source.platform == "youtube", Source.external_id == vid)).first()
     if source is not None and source.suggested and not source.rejected:
-        # LibSync had found it as another upload of a song, now it is in a playlist of yours: it is that song's video
+        # LibSync had found it as another source of a song, now it is in a playlist of yours: it is that song's video
         from music_organizer.services import history  # noqa: PLC0415
-        from music_organizer.services.videos import use_upload  # noqa: PLC0415 - (videos imports this module)
+        from music_organizer.services.videos import use_source  # noqa: PLC0415 - (videos imports this module)
         track = session.get(Track, source.track_id)
         update_known(session, source, entry)
         with history.action(session, track, "import", origin="auto"):
-            if use_upload(session, track, source):
+            if use_source(session, track, source):
                 report.new_video_ids.append(track.id)
         report.existing_tracks += 1
         return track
@@ -175,7 +175,7 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
 
 
 def claim_source(source: Source, track: Track) -> None:
-    """An upload that was only found for another song is this song's own video."""
+    """A source that was only found for another song is this song's own video."""
     source.track_id, source.suggested, source.rejected, source.origin = track.id, False, False, ""
     source.replacement, source.sound_match = False, None
 

@@ -227,7 +227,7 @@ def test_entries_from_before_actions_were_kept_can_be_undone(env, session):
     """Old History rows became entries of their own (key "legacy"), as the library still has them."""
     t = _song(session)
     t.title = "B"
-    old = Action(track_id=t.id, key="legacy", label="Search Databases", origin="auto")
+    old = Action(track_id=t.id, key="legacy", label="Search DB", origin="auto")
     session.add(old)
     session.flush()
     session.add(ChangeLog(track_id=t.id, action_id=old.id, kind="field", field="title", old_value="Gurenge",
@@ -237,4 +237,4 @@ def test_entries_from_before_actions_were_kept_can_be_undone(env, session):
     history.undo(session, old)
     session.commit()
     t = session.get(Track, t.id)
-    assert t.title == "Gurenge" and t.db_dirty  # no record of the entry around it: Check DB
+    assert t.title == "Gurenge" and t.db_dirty  # no record of the entry around it: Search DB

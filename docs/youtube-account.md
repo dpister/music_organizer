@@ -1,6 +1,6 @@
 # The YouTube account (optional)
 
-Needed to **change** YouTube playlists, and used for the daily check of every video ([uploads.md](uploads.md#how-a-video-is-checked)).
+Needed to **change** YouTube playlists, and used for the daily check of every video ([sources.md](sources.md#how-a-video-is-checked)).
 Playlists are read with yt-dlp (no sign-in for public and unlisted, cookies for
 your private ones). `sources/youtube_account.py`: `call()` is the only door to the YouTube Data API. What it reads,
 stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with any change.
@@ -9,7 +9,7 @@ stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with an
 Only these, each after a confirmation:
 - *Delete* on an untracked video (Import page, `untracked.delete_video`): removed from the playlists it is listed for.
   YouTube has no undo. If YouTube refuses one (not your playlist, quota), the remaining videos aren't tried.
-- *Replace song on Youtube* (upload window, `untracked.replace_on_youtube`).
+- *Replace Video on YouTube* (source window, `untracked.replace_on_youtube`).
 - Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
   `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
   every step at once; if YouTube refuses one, the rest of that playlist isn't tried.
@@ -22,7 +22,7 @@ Every step is noted in the song's History entry too (playlist, video, insert or 
 
 Changes to one YouTube playlist run one after another (`untracked.playlist_lock`, from reading the playlist until its
 changes are done): two at once could add a video twice or reinsert at a moved position. Other playlists and database
-checks don't wait; a button (*Replace song on Youtube*) waits for a job on the same playlist.
+checks don't wait; a button (*Replace Video on YouTube*) waits for a job on the same playlist.
 
 Each of these is offered whether you are signed in or not. Without a sign-in, with one that doesn't work (the last
 check in Settings found a problem), or for a playlist of another channel, it is greyed out and says why
@@ -31,7 +31,7 @@ check in Settings found a problem), or for a playlist of another channel, it is 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
 
 ## Replacing a video
-- **Locally** (*Replace song locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
+- **Locally** (*Replace Video locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
 - **On YouTube:** in every playlist the song is in that still has one of its old videos, the new video is inserted at
   the old one's position, then the old one removed (never missing). A playlist YouTube sorts itself takes no position.
   Already there: only the old one is removed. Steps are noted at once.

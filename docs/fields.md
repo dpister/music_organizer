@@ -15,8 +15,8 @@ What they should look like: [naming.md](naming.md). How a search finds them: [ma
   forgets hint/lock and puts back what an import of the video gives today), cancel. Bulk edit has the reset per field.
 - Hints and locks count as "what the video says" when the Data is judged and when an entry must
   [fit the video](matching.md#fits-the-video).
-- Editing title, artist, series or variant: Database → Check DB (`db_dirty`; the entry stays until the next search) and
-  the song joins *Recheck changed songs* (`db_edited`). Hints/locks on title, artist, series, Info or variant count.
+- Editing title, artist, series or variant: Database → Search DB (`db_dirty`; the entry stays until the next search) and
+  the song joins *Search DB for changed songs* (`db_edited`). Hints/locks on title, artist, series, Info or variant count.
 - A song without a video starts from its file's tags (`Track.file_tags`, `naming.detect_tags`): [naming.md](naming.md#a-song-without-a-video).
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
@@ -28,7 +28,7 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 |---|---|---|
 | Import | title, artist, series, Info, category, variant | Title parser on video title + channel. Anime songs: anime databases add official series, "OP1 / ED2 / Season 2", and title/artist when the video only says "Anime X Opening 1". |
 | | category | A real signal (OP/ED, anime database hit), else the playlist's default. |
-| | cover | Video thumbnail. New songs are then searched (if database checks are on). |
+| | cover | Video thumbnail. New songs are then searched (if database searches are on). |
 | Start of every search | name fields | What an import of the video gives today. |
 | Search: match | artist | Entry's credit, Latin where known; voices and a confirmed channel artist added ([naming.md](naming.md#artist)). |
 | | title | Entry's title, cleaned. A Latin title is never replaced by a Japanese-script one. |
@@ -50,6 +50,6 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 - Variant: only from the video or you. Category: only from the video, the playlist default or you. No database changes either.
 - Year: never overwritten; removed only with its entry (*Remove* / *Mark wrong DB Entry*, *Reset Song*).
 - Series and Info: only for the Anime category; the series only in a spelling AniList confirms.
-- A cover you chose (My thumbnail, My cover, No cover): only *Automatic Cover* and *Reset Song* replace it.
+- A cover you chose (My thumbnail, My Cover, No Cover): only *Automatic Cover* and *Reset Song* replace it.
 - Databases unreachable, or lookups off in config (`music_db_lookup`, `anime_lookup`; not on the Settings page): nothing is searched or changed.
 - Data approval, DB approval, wrong DB entries: never set automatically, only dropped.

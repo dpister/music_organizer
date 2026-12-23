@@ -5,7 +5,7 @@
   <thead><tr><th><input type="checkbox" aria-label="Select all"
     onclick="this.closest('table').querySelectorAll('[name=ids]').forEach(b => b.checked = this.checked)"></th>
     <th>Title</th><th>{{ 'Channel' if kind == 'video' else 'Artist' }}</th><th>Length</th>
-    <th>{{ 'Playlist' if kind == 'video' else 'File' }}</th><th></th></tr></thead>
+    <th>{{ 'Playlist' if kind == 'video' else 'Audio file' }}</th><th></th></tr></thead>
   <tbody>
   {% for item in items %}{% set r = item.row %}
   {# data-…: what the confirmation windows say (import.html). data-newfile: a new song from a file #}
@@ -17,20 +17,20 @@
       {% else %}{{ r.title }}{% endif %}
       {% if r.dead %}<span class="pill bad">Video gone</span>{% endif %}
       {% if item.song %}<div class="small muted">
-        {{- {'double': 'Not imported: this song already has a file:', 'fileless': 'The missing file of', 'upload': 'Found before as another upload of',
+        {{- {'double': 'Not imported: this song already has an audio file:', 'fileless': 'The missing audio file of', 'source': 'Found before as another source of',
              'removed': 'In your library, but not in ' ~ ('this playlist:' if item.playlists|length == 1 else 'these playlists:'),
              'replaced': 'Still in the YouTube playlist, but this song has another video now:',
              'merged': 'Still in the YouTube playlist: its song was merged into',
              'maybe': 'Maybe you already have it:'}[item.what] }} <a href="/tracks/{{ item.song.id }}">{{ item.song.artist }} - {{ item.song.title }}</a></div>{% endif %}
       {% if item.twin %}<div class="small muted">Looks like the same song as “{{ item.twin }}” in this list: importing both makes two songs</div>{% endif %}
-      {% if item.other %}<div class="small muted">{{ 'Its file is in the library folder' if kind == 'video' else 'Its video is in your YouTube playlists' }}: they are imported together</div>{% endif %}</td>
+      {% if item.other %}<div class="small muted">{{ 'Its audio file is in the library folder' if kind == 'video' else 'Its video is in your YouTube playlists' }}: they are imported together</div>{% endif %}</td>
     <td>{{ r.artist }}</td>
     <td class="muted">{% if r.duration %}{{ '%d:%02d'|format(r.duration // 60, r.duration % 60) }}{% endif %}</td>
     <td class="small muted">{{ item.playlists|map(attribute='name')|join(', ') if kind == 'video' else r.key }}</td>
     <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if busy %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}
       {% set off = yt.why if kind == 'video' else '' %}
       <button name="only" value="{{ r.id }}" formaction="/import/untracked/delete" class="danger iconly" {% if busy or off %}disabled{% endif %} aria-label="{{ N.untracked_delete }}"
-        title="{{ 'Not possible now: ' ~ off if off else 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this file' }}">{{ I.untracked_delete }}</button></td>
+        title="{{ 'Not possible now: ' ~ off if off else 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this audio file' }}">{{ I.untracked_delete }}</button></td>
   </tr>
   {% endfor %}
   </tbody>
@@ -48,7 +48,7 @@
     <div class="row selbuttons">
       <button class="primary" data-selected="import" disabled>{{ L.import_selected }}</button>
       <button class="danger" data-selected="delete" formaction="/import/untracked/delete" disabled
-        title="Videos are removed from your YouTube playlist, files are deleted">{{ L.delete_selected }}</button>
+        title="Videos are removed from your YouTube playlist, audio files are deleted">{{ L.delete_selected }}</button>
       <span class="muted small" data-count>Tick songs to use these buttons</span>
     </div>{% endif %}
     <div class="stack tight">
@@ -61,9 +61,9 @@
       {% else %}<p class="muted small">Not checked yet.</p>{% endif %}
     </div>
     <div class="stack tight">
-      <h4>Files <span class="muted small">in the library folder{% if files_checked %} · checked {{ files_checked|ago }}{% endif %}</span></h4>
+      <h4>Audio files <span class="muted small">in the library folder{% if files_checked %} · checked {{ files_checked|ago }}{% endif %}</span></h4>
       {% if files %}{{ song_table(files, 'file') }}
-      {% elif files_checked %}<p class="small">{{ icon('check', 'ok') }} Every file belongs to a song.</p>
+      {% elif files_checked %}<p class="small">{{ icon('check', 'ok') }} Every audio file belongs to a song.</p>
       {% else %}<p class="muted small">Not checked yet.</p>{% endif %}
     </div>
   </form>

@@ -27,7 +27,7 @@ OLD_VARIANTS = {"acoustic": "instrumental"}
 # Remix/cover/live/edit keep their own wording (it names the remixer / coverer / the kind of edit).
 SUFFIX_VARIANTS = {"nightcore", "sped_up", "slowed", "slowed_reverb", "extended", "instrumental"}
 # "TV size" is NOT a variant: it describes how the video was cut, not a different version of the song. It is removed
-# from titles like other noise, and the length check matches the upload to a database's "TV version" entry.
+# from titles like other noise, and the length check matches the source to a database's "TV version" entry.
 
 # Order matters: first match wins (a nightcore of a remix is matched as nightcore).
 _VARIANT_PATTERNS: list[tuple[str, str]] = [

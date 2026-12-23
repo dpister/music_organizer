@@ -1,20 +1,20 @@
-{# The upload window (Find another Upload / Show alternative uploads): one upload, with a preview; Replace song on Youtube / locally,
-   Show next (the last one: Find something else) or Previous upload. Shown in #picker-dialog (base.html); every answer replaces this content.
-   Needs t, best, more, searching, own, current, length, note, error, search_url, before and after (the uploads next to this
-   one), skipped (the wrong source "Previous upload" takes back), swap_in (YouTube playlists with the old video), no_swap (why it can't be swapped) (app.picker_view). #}
+{# The source window (Find another source / Show alternative sources): one source, with a preview; Replace Video on YouTube / locally,
+   Show next (the last one: Find something else) or Previous source. Shown in #picker-dialog (base.html); every answer replaces this content.
+   Needs t, best, more, searching, own, current, length, note, error, search_url, before and after (the sources next to this
+   one), skipped (the wrong source "Previous source" takes back), swap_in (YouTube playlists with the old video), no_swap (why it can't be swapped) (app.picker_view). #}
 {% set youtube_help = no_swap or 'On YouTube, this video takes the place of the old one in “' ~ swap_in|join('”, “') ~ '”, and the old one is removed from it. It becomes the song\'s video in LibSync too. Undo in the History can take it back on YouTube too' %}
 {% set local_help = 'Only LibSync uses this video as the song\'s video; your YouTube playlist stays as it is. The old video is then listed under Untracked songs (Import) while it is in the playlist. Undo in the History' %}
 {% macro back() %}{% if before %}<button type="button" class="back" hx-get="/tracks/{{ t.id }}/picker/{{ before.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_back }}</button>
     {% elif skipped %}<button type="button" class="back" hx-post="/tracks/{{ t.id }}/picker/{{ skipped.id }}/back" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
       title="Back to “{{ skipped.title or skipped.external_id }}”, which you said no to: it is no longer a wrong source">{{ L.video_back }}</button>{% endif %}{% endmacro %}
 {% macro file_choice() %}{% if has_file %}<div class="row filechoice">
-    <label class="inline"><input type="radio" name="overwrite" value="false" checked> Keep my file</label>
-    <label class="inline" title="The upload's audio becomes the song's file. Your file goes to the Recycle Bin once the new one is there"><input type="radio" name="overwrite" value="true"> Overwrite it with the upload's audio</label>
+    <label class="inline"><input type="radio" name="overwrite" value="false" checked> Keep my audio file</label>
+    <label class="inline" title="The source's audio becomes the song's audio file. Yours goes to the Recycle Bin once the new one is there"><input type="radio" name="overwrite" value="true"> Overwrite it with the source's audio</label>
   </div>{% endif %}{% endmacro %}
 {% macro mmss(sec) %}{% if sec %}{{ (sec // 60)|int }}:{{ '%02d'|format((sec % 60)|int) }}{% endif %}{% endmacro %}
 <div class="picker stack">
   <div class="row picker-head">
-    <h3>{{ 'Alternative uploads' if best else N.video_find }}</h3>
+    <h3>{{ 'Alternative sources' if best else N.video_find }}</h3>
     <button type="button" class="icon-btn" title="Close" onclick="this.closest('dialog').close()">{{ icon('x') }}</button>
   </div>
   <p class="muted small">For <strong>{{ t.title }}</strong>{% if t.artist %} · {{ t.artist }}{% endif %}{% if length %} · {{ mmss(length) }}{% endif %}
@@ -25,7 +25,7 @@
     <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"></a>
     {# the audio is usually here already (fetched after the search); else the circle turns until it can play #}
     <div class="row audio-row">
-      {% if has_file %}<span class="muted small">This upload</span>{% endif %}
+      {% if has_file %}<span class="muted small">This source</span>{% endif %}
       <audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="auto" src="/tracks/{{ t.id }}/picker/{{ best.id }}/audio"
         oncanplay="this.parentElement.classList.add('ready')"
         onerror="this.parentElement.classList.add('failed')"></audio>
@@ -33,7 +33,7 @@
     </div>
     {% if has_file %}
     <div class="row audio-row ready">
-      <span class="muted small">Your file</span>
+      <span class="muted small">Your audio file</span>
       <audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="metadata" src="/audio/{{ t.id }}"></audio>
     </div>{% endif %}
     <span class="muted small failed-note">No preview: the audio couldn't be fetched. Watch it on YouTube (click the picture).</span>
@@ -47,7 +47,7 @@
     {{ back() }}
     {% if after %}<button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ after.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_next }}</button>
     {% else %}<button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/else" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
-      title="None of these uploads is the song: they are never suggested again (Wrong sources on the song page), and YouTube is searched again">{{ L.video_next_search }}</button>{% endif %}
+      title="None of these sources is the song: they are never suggested again (Wrong sources on the song page), and YouTube is searched again">{{ L.video_next_search }}</button>{% endif %}
   </div>
   {{ file_choice() }}
   <div class="row end">
@@ -59,8 +59,8 @@
 
   {% elif searching %}
   <div hx-get="/tracks/{{ t.id }}/picker" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
-    <p>Searching YouTube for uploads with the same length and version…</p>
-    <p class="muted small">Progress is in the jobs panel. You can close this window: the uploads found wait for you.</p>
+    <p>Searching YouTube for sources with the same length and variant…</p>
+    <p class="muted small">Progress is in the jobs panel. You can close this window: the sources found wait for you.</p>
     {{ back() }}
   </div>
 

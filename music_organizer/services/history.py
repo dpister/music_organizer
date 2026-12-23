@@ -103,7 +103,7 @@ def _source_data(src: Source) -> dict:
 
 
 def snapshot(session: Session, track: Track) -> dict[str, Any]:
-    """The song's state, part by part ({key: data}). A part that isn't there (an upload the song doesn't have, a
+    """The song's state, part by part ({key: data}). A part that isn't there (a source the song doesn't have, a
     playlist it isn't in) has no key: `_default` says what it is."""
     session.flush()
     snap: dict[str, Any] = {}
@@ -136,7 +136,7 @@ def _default(key: str) -> Any:
 
 def same(key: str, a: Any, b: Any) -> bool:
     """Is the part the same in both? Only what the part is about counts: a cover by its image, a file by where it
-    came from, an upload by its marks (not its title, which YouTube changes), a playlist by being in it."""
+    came from, a source by its marks (not its title, which YouTube changes), a playlist by being in it."""
     kind = kind_of(key)
     if a is None or b is None:
         return a is b
@@ -196,7 +196,7 @@ class Recording:
         changed = [k for k in dict.fromkeys([*self.before, *after])
                    if k != "state" and not same(k, self.before.get(k, _default(k)), after.get(k, _default(k)))]
         if self.kept_file and "file" not in changed:
-            changed.append("file")  # the same upload downloaded again: the file before is kept all the same
+            changed.append("file")  # the same source downloaded again: the file before is kept all the same
         if not changed and self.row is None:
             return None
         self.action_id()
@@ -399,7 +399,7 @@ def words(key: str, data: Any) -> str:
     if kind == "entry":
         status = data.get("db_status") or ""
         if not status:
-            return "not checked"
+            return "not searched"
         what = {"matched": "found", "doubt": "found, unsure", "not_found": "not found",
                 "unavailable": "databases unreachable"}.get(status, status)
         return f"{what} in {data['db_source']}" if data.get("db_source") and status in ("matched", "doubt") else what
@@ -416,9 +416,9 @@ def words(key: str, data: Any) -> str:
     if kind == "file":
         return "downloaded" if data.get("exists") else "none"
     if kind == "source":
-        marks = [m for m, on in (("wrong song", data.get("rejected")), ("suggestion", data.get("suggested")),
+        marks = [m for m, on in (("wrong source", data.get("rejected")), ("suggestion", data.get("suggested")),
                                  ("replacement", data.get("replacement"))) if on]
-        return ", ".join(marks) or "one of its uploads"
+        return ", ".join(marks) or "one of its sources"
     if kind == "playlist":
         return "in it" if data.get("in") else "not in it"
     if kind == "state":
@@ -434,7 +434,7 @@ def describe(session: Session, row: ChangeLog) -> tuple[str, str, str]:
     if kind == "source":
         data = row.new_data or row.old_data or {}
         title = data.get("title") or data.get("external_id") or key
-        return f"Upload “{title}”", row.old_value, row.new_value
+        return f"Source “{title}”", row.old_value, row.new_value
     if kind == "playlist":
         pl = session.get(Playlist, int(key.partition(":")[2]))
         return f"Playlist “{pl.name if pl else '?'}”", row.old_value, row.new_value
@@ -447,7 +447,7 @@ def describe(session: Session, row: ChangeLog) -> tuple[str, str, str]:
     if kind == "merge":
         return "Merged", "", row.new_value
     return {"entry": "DB entry", "rejected": "Wrong DB entries", "approval": "Approved without DB entry",
-            "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "File"}.get(kind, key), \
+            "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "Audio File"}.get(kind, key), \
         row.old_value or "—", row.new_value or "—"
 
 
@@ -467,7 +467,7 @@ def rows_of(session: Session, act: Action) -> list[ChangeLog]:
 
 
 def _undoable(rows: list[ChangeLog]) -> list[ChangeLog]:
-    """The rows Undo puts back: not YouTube (that is asked for), not told-only rows, not uploads the action found."""
+    """The rows Undo puts back: not YouTube (that is asked for), not told-only rows, not sources the action found."""
     return [r for r in rows if r.kind not in ("youtube", "merge", "state")
             and not (r.kind == "source" and r.old_data is None)]
 
@@ -512,20 +512,20 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
         if r.kind == "cover" and old.get("hash") and not (kept_dir("covers") / f"{old['hash']}.jpg").is_file():
             return f"The cover from before is no longer kept (only for {KEEP_DAYS} days)"
         if r.kind == "file" and old.get("exists") and not (old.get("kept") and Path(old["kept"]).is_file()):
-            return f"The file from before is no longer kept (only for {KEEP_DAYS} days)" if old.get("kept") \
-                else "The file from before wasn't kept"
+            return f"The audio file from before is no longer kept (only for {KEEP_DAYS} days)" if old.get("kept") \
+                else "The audio file from before wasn't kept"
         if r.kind == "video" and old.get("label") and not old.get("id"):
-            return "The upload from before is no longer known"
+            return "The source from before is no longer known"
         if r.kind == "video" and old.get("id"):
             src = session.get(Source, old["id"])
             back = next((x for x in todo if x.field == f"source:{old['id']}"), None)
             if (src is None or src.track_id != act.track_id) and back is None:
-                return "The upload from before is no longer known"
+                return "The source from before is no longer known"
         if r.kind == "source" and session.get(Source, int(r.field.partition(":")[2])) is None:
             taken = session.exec(select(Source).where(Source.platform == old.get("platform"),
                                                       Source.external_id == old.get("external_id"))).first()
             if taken is not None:
-                return f"The upload {old.get('platform')}:{old.get('external_id')} belongs to another song now"
+                return f"The source {old.get('platform')}:{old.get('external_id')} belongs to another song now"
     return ""
 
 
@@ -678,7 +678,7 @@ def _put_back_cover(track: Track, old: dict) -> None:
 def _put_back_source(session: Session, source_id: int, old: dict | None) -> None:
     src = session.get(Source, source_id)
     if old is None:
-        return  # found by the action: it stays one of the song's uploads
+        return  # found by the action: it stays one of the song's sources
     if src is None:  # forgotten by the action (a discarded suggestion, Reset Song): known again, with its id
         src = Source(**{c: _column(c, v) for c, v in old.items() if c in Source.model_fields})
     for c in (*SOURCE_FLAGS, "rejected_at"):

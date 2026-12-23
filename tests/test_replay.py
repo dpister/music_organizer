@@ -242,7 +242,7 @@ def test_a_check_never_holds_the_lock_online_and_another_edit_goes_through(env, 
         took.append(time.monotonic() - start)
 
     hooks.append(edit_other)
-    assert job_check_db(Ctx(), [t.id]).startswith("Checked 1: 1 found")
+    assert job_check_db(Ctx(), [t.id]).startswith("Searched 1: 1 found")
     assert calls and not any(w for _p, _u, w in calls)
     assert took[0] < 5  # not 30 s ("database is locked")
     session.expire_all()
@@ -285,7 +285,7 @@ def test_counts_are_right_when_songs_ran_several_times(env, session, online, mon
     ids = [_song(session).id, _song(session, "Homura", "LiSA", "LiSA - Homura").id]
     answers["deezer"] = _found()
     msg = job_check_db(Ctx(), ids)
-    assert msg.startswith("Checked 2:"), msg
+    assert msg.startswith("Searched 2:"), msg
 
 
 def test_offline_changes_nothing_but_the_database_state(env, session, online, monkeypatch):

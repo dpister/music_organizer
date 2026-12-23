@@ -33,7 +33,7 @@ class DownloadError(RuntimeError):
 
 
 AGE_HELP = ("The video is 18+: YouTube only plays it to a signed-in, age-verified account. Set YouTube cookies in "
-            "Settings → This computer, or use another upload.")
+            "Settings → This computer, or use another source.")
 NEEDS_DENO = ("Signed in with the YouTube cookies, YouTube only gives the audio to a program that can answer its "
               "JavaScript challenges: download Deno in Settings → This computer.")
 AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age with the cookies in Settings: the "
@@ -47,7 +47,7 @@ _FORMATS = {
 }
 
 
-# The audio of an upload kept from the upload window (services/videos.fetch_preview) is yt-dlp's "bestaudio/best"
+# The audio of a source kept from the source window (services/videos.fetch_preview) is yt-dlp's "bestaudio/best"
 # as YouTube serves it, the whole file. It is used instead of a second download when it is exactly what the
 # download would fetch: always for mp3 (the same "bestaudio/best", then converted), for m4a only an m4a stream, for
 # opus only an opus stream (those two are copied, never converted again).
@@ -57,7 +57,7 @@ _FFMPEG_ARGS = {"mp3": ["-codec:a", "libmp3lame", "-q:a", "0"], "m4a": ["-codec:
 
 
 def usable_preview(src, cfg: Config) -> Path | None:
-    """The kept audio of this upload, if it is the same as a download would get (see _PREVIEW_FITS)."""
+    """The kept audio of this source, if it is the same as a download would get (see _PREVIEW_FITS)."""
     from music_organizer.services.videos import preview_file  # noqa: PLC0415 - (videos imports the library)
     if src is None or src.platform != "youtube" or src.video_state == "age":
         return None
@@ -108,7 +108,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     preview = usable_preview(src, cfg)
     info: dict | None = None
     try:
-        if preview:  # already here from the upload window: no second download
+        if preview:  # already here from the source window: no second download
             _convert_preview(preview, cfg, staging / f"{src.external_id}.{cfg.audio_format}")
         else:
             try:
@@ -139,7 +139,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     img = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
         if not track.cover_path else None
 
-    if info is not None:  # (the kept audio: the upload's details came with the search)
+    if info is not None:  # (the kept audio: the source's details came with the search)
         snapshot_source(src, info)
         set_video_state(src, "age" if signed_in else info_state(info))  # signed in only for 18+ videos
         src.best_abr, src.best_acodec = best_audio(info)

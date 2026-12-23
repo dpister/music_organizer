@@ -31,7 +31,7 @@ after 30 s.
   lock or hint stays). Typing it again fixes it.
 
 ## Not replayed
-Downloads (download first, write after), `job_compare_uploads` (short sessions), YouTube changes (commit after each
+Downloads (download first, write after), `job_compare_sources` (short sessions), YouTube changes (commit after each
 step), imports (`import_entry` goes online before it writes; each video committed).
 
 ## The guard

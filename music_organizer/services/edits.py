@@ -11,7 +11,7 @@ from music_organizer.services import aliases, history
 
 # Fields that decide which database entry a song matches.
 IDENTITY_FIELDS = ("title", "artist", "variant", "series")
-# Fields a database check searches with or works from: your edit of one is a reason to check again.
+# Fields a database check searches with or works from: your hint or lock of one is a reason to check again.
 SEARCH_FIELDS = (*IDENTITY_FIELDS, "theme")
 
 
@@ -65,10 +65,10 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     if field == "title":
         aliases.follow(session, aliases.title_kind(track), value)  # the Names page shows the title the song shows
     if origin == "manual" and field in SEARCH_FIELDS:
-        track.db_edited = True  # "Recheck changed songs" picks it up
+        track.db_edited = True  # "Search DB for changed songs" picks it up
     # Format-only cleanups and our own database fills don't count as "changed since the last check".
     if field in IDENTITY_FIELDS and origin not in ("database", "cleanup"):
-        track.db_dirty = True  # name changed since the last database check: the Database state is "Check DB"
+        track.db_dirty = True  # name changed since the last database check: the Database state is "Search DB"
         if origin == "manual" and field in ("title", "artist"):
             track.name_source, track.name_source_url = "manual", ""
     session.add(track)

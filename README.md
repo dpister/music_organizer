@@ -1,6 +1,6 @@
 # LibSync
 
-A local-first music library for YouTube-sourced music including special handling for music that is difficult to tag, like anime songs, game OSTs, remixes and unofficial uploads.
+A local-first music library for YouTube-sourced music including special handling for music that is difficult to tag, like anime songs, game OSTs, remixes and unofficial sources.
 Each song is stored once, kept with consistent names and covers, and saved even when its YouTube video disappears.
 
 ## Install, update, remove (Windows)
@@ -90,7 +90,7 @@ Deleting, replacing or adding videos in your YouTube playlists needs a sign-in w
 (steps in **Settings → This computer → YouTube playlists**). What LibSync does with it: [PRIVACY.md](PRIVACY.md).
 
 ## How it works
-- **Track** = the song. **Source** = an upload of it (it can die and be replaced). **AudioFile** = the file on disk.
+- **Track** = the song. **Source** = one upload or link of it, e.g. a YouTube video (it can die and be replaced). **AudioFile** = the file on disk.
 - Importing a playlist snapshots every video (title, channel, length, thumbnail), so a deleted video never loses the song.
 - **Names are only trusted when a database confirms them** (title, artist, variant and length must agree) or when you
   approve them. Variants (nightcore, slowed, remix…) are kept apart from the original.

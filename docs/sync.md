@@ -25,12 +25,12 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
 - **Playlists** (`check_playlists`, one listing each): the videos found are kept as `Untracked` rows (also of known
   songs). A known video's state follows the listing (gone, or back). No connection or no clear answer: nothing changes.
 - **Every video, signed in** (`videos.check_with_account`): once a day in the automatic check, always on *Check now*
-  ([uploads.md](uploads.md#how-a-video-is-checked)).
+  ([sources.md](sources.md#how-a-video-is-checked)).
 - **Private or deleted playlist** (YouTube says "does not exist" for both; `Playlist.gone`): counts as empty; its songs
   stay and say *Not in playlist*, its untracked videos leave the list; library, Playlists page and the playlist say so.
 - **Changing a playlist's link** (its page, `untracked.change_link`): what the old one had is forgotten, the new one is
   read at once; nothing imported, nothing changed on YouTube. Empty = LibSync-only playlist; links are unique.
-- A suggestion or a wrong song found by *Find another Upload* is not "known": importing a suggestion makes it that
+- A suggestion or a wrong song found by *Find another source* is not "known": importing a suggestion makes it that
   song's video; a wrong song becomes a song of its own.
 
 **Which videos are untracked is decided when the list is shown** (`untracked.listed`): no song has it, its song isn't
@@ -39,9 +39,9 @@ once and stays listed while its video is in the YouTube playlist. A video you re
 you keep in *Delete Song* is untracked afterwards.
 
 ## The list
-- A video is listed once, with all its YouTube playlists; importing puts it into all of them. Two uploads of one song
+- A video is listed once, with all its YouTube playlists; importing puts it into all of them. Two sources of one song
   are two videos.
-- A video and the file that names it (link in its tags, or one of the song's other uploads) are listed under Videos and
+- A video and the file that names it (link in its tags, or one of the song's other sources) are listed under Videos and
   Files but are one song: importing either imports both (`untracked.songs_of`), file first, so a gone video gets its
   names from the file. Not for a song you took out of the playlist. *Delete* is only for the one you chose.
 
@@ -51,9 +51,9 @@ you keep in *Delete Song* is untracked afterwards.
 | The missing file of … | Its link is the video of a song whose file is missing: importing makes it that song's file. |
 | Not imported: this song already has a file | Same video; not importable, not counted. |
 | In your library, but not in this playlist | Removed from the LibSync playlist. *Add back* only restores that. |
-| Still in the YouTube playlist, but this song has another video now | Replaced locally. Not importable: *Delete* removes it from YouTube, *Replace song on Youtube* swaps it. |
-| Still in the YouTube playlist: its song was merged into … | An upload of a merged song; the song uses another video. Not importable, like the row above ([duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)). |
-| Found before as another upload of … | Importing makes it that song's video. |
+| Still in the YouTube playlist, but this song has another video now | Replaced locally. Not importable: *Delete* removes it from YouTube, *Replace Video on YouTube* swaps it. |
+| Still in the YouTube playlist: its song was merged into … | A source of a merged song; the song uses another video. Not importable, like the row above ([duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)). |
+| Found before as another source of … | Importing makes it that song's video. |
 | Maybe you already have it | A song with the same title, variant and a shared artist; importing makes a second song. |
 
 Importing puts a song into the ticked playlists and the one typed in (created if needed); a video also into the
@@ -73,6 +73,6 @@ playlist it is in on YouTube. With nothing ticked or typed, importing files asks
 - **The file names its video** (`SOURCE_ID`, a YouTube address in a comment, or yt-dlp's `Title [id]` if YouTube
   confirms the id): the song of that video, names and cover as from a playlist. Video gone or YouTube unreachable: the
   link is kept, names from the tags. Also goes into playlists whose YouTube playlist has the video.
-- **No video:** names from title, artist, album, genre tags, else the file name ("Artist - Title"); year and embedded
-  picture kept; Video "No video" (*Find another Upload* can find one). The tags stay in `Track.file_tags`
+- **No Video:** names from title, artist, album, genre tags, else the file name ("Artist - Title"); year and embedded
+  picture kept; Video "No Video" (*Find another source* can find one). The tags stay in `Track.file_tags`
   ([naming.md](naming.md#a-song-without-a-video)).

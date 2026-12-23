@@ -31,9 +31,9 @@ def preferred_source(session: Session, track: Track) -> Source | None:
 
 
 def names_source(session: Session, track: Track) -> Source | None:
-    """The upload the song's names come from ("what the video says"). Usually the preferred one; when that is a
-    replacement for a dead upload, the song's own video: the first upload that isn't a replacement, a suggestion
-    or marked as wrong song and whose title is known (from its snapshot, also when the video is gone)."""
+    """The source the song's names come from ("what the video says"). Usually the preferred one; when that is a
+    replacement for a dead source, the song's own video: the first source that isn't a replacement, a suggestion
+    or marked as wrong source and whose title is known (from its snapshot, also when the video is gone)."""
     src = preferred_source(session, track)
     if src is None or not src.replacement:
         return src

@@ -1,7 +1,7 @@
 """Check songs against music databases (Deezer, MusicBrainz).
 
 A song only counts as *matched* when a database entry agrees on title, artist, variant AND length.
-The length check is what protects variants: a nightcore upload is ~70-93% as long as the original,
+The length check is what protects variants: a nightcore source is ~70-93% as long as the original,
 so an "original" whose YouTube length is 80% of the database entry is NOT accepted - it's flagged
 ("maybe a nightcore / sped-up version?") instead of silently matched to the original song.
 """
@@ -34,7 +34,7 @@ class DbCandidate:
     artists: list[str] = field(default_factory=list)  # separate artist names (Latin where the database has one)
     native_artists: list[str] = field(default_factory=list)  # same artists in original script, if different
     artist_ids: list[str] = field(default_factory=list)  # MusicBrainz artist ids, where known
-    popularity: int = 0  # AcoustID: how many uploads confirmed this recording
+    popularity: int = 0  # AcoustID: how many sources confirmed this recording
     # Voice actors of a character song ('桜島麻衣(CV:瀬戸麻沙美)'): not credited, but anime databases list the song
     # under them, so the anime search uses them.
     performers: list[str] = field(default_factory=list)

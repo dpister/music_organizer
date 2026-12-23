@@ -59,7 +59,7 @@ def test_remix_does_not_match_the_original():
     assert r.status == "not_found" and "only has the original" in r.note
 
 
-def test_tv_size_upload_matches_the_tv_version_entry_by_length():
+def test_tv_size_source_matches_the_tv_version_entry_by_length():
     # TV size isn't a variant: the length decides which entry fits.
     entries = [cand("Gurenge"), cand("Gurenge -TV version-", duration=89)]
     assert best_match("Gurenge", "LiSA", "original", 90, entries).candidate.title == "Gurenge -TV version-"
@@ -147,11 +147,11 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
     set_field(session, track, "artist", "LiSA", lock=False)  # a hint: an edit by you
     session.commit()
     with TestClient(app_module.app) as client:
-        assert "Recheck changed songs (1)" in client.get("/").text
+        assert "Search DB for changed songs (1)" in client.get("/").text
         client.post("/tracks/bulk", data={"action": "recheck-changed"})
         assert submitted[-1] == ("check", ([track.id],))
-        assert "Checking…" in client.post(f"/tracks/{track.id}/act/db_search").text
-        assert "Not checked yet" in client.get(f"/tracks/{track.id}").text
+        assert "Searching…" in client.post(f"/tracks/{track.id}/act/db_search").text
+        assert "Not searched yet" in client.get(f"/tracks/{track.id}").text
 
 
 def test_approve_without_entry_and_mark_not_found(env, session, track, fake_db, monkeypatch):
@@ -243,7 +243,7 @@ def test_locked_title_is_kept(env, session, track, fake_db):
 
 def test_description_hints_find_the_song(env, session, track, monkeypatch):
     env.use_descriptions = True
-    track.title, track.artist = "some messy upload", ""
+    track.title, track.artist = "some messy source", ""
     src = session.get(Source, track.preferred_source_id)
     src.title = "my favourite song!!!"
     src.description = "Song: Gurenge\nArtist: LiSA\nsubscribe"

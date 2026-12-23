@@ -420,7 +420,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     def chosen(r: musicdb.MatchResult) -> musicdb.MatchResult:
         """The doubtful entry you chose is a match."""
         if accept and r.status == "doubt" and r.candidate is not None and r.candidate.id == accept:
-            return musicdb.MatchResult("matched", r.candidate, f"Your choice (the check had doubts: {r.note})")
+            return musicdb.MatchResult("matched", r.candidate, f"Your choice (the search had doubts: {r.note})")
         return r
 
     def keep_doubt(r: musicdb.MatchResult) -> None:
@@ -633,7 +633,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             track.db_status, track.db_source = "not_found", ""
             track.db_note = "You marked the anime database entry as wrong"
     elif attempts and failures == attempts:
-        track.db_status, track.db_note = "unavailable", "Databases unreachable; check again later"
+        track.db_status, track.db_note = "unavailable", "Databases unreachable; search again later"
         track.db_dirty = True
     else:
         track.db_status, track.db_source, track.db_id, track.db_url, track.db_cover_url = "not_found", "", "", "", ""
@@ -895,7 +895,7 @@ def apply_cover(track: Track, urls: list[str], source: str) -> bool:
 
 
 def _thumbnails(src: Source) -> list[str]:
-    """The upload's thumbnail, best size first."""
+    """The source's thumbnail, best size first."""
     urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url] if src.platform == "youtube" \
         else [src.thumbnail_url]
     return [u for u in urls if u]
@@ -975,7 +975,7 @@ def remove_entry(session: Session, track: Track) -> None:
 def forget_wrong_entries(session: Session, track: Track, entry_id: str | None = None) -> None:
     """"Forget wrong DB Entries": entries you marked as wrong (or only `entry_id`, from the song page) may be found
     again. Nothing else changes, but the last check no longer holds (it left them out): the Database state says
-    "Check DB"."""
+    "Search DB"."""
     kept = [e for e in (track.db_rejected or []) if entry_id is not None and e != entry_id]
     if kept != (track.db_rejected or []):
         track.db_rejected = kept
@@ -984,8 +984,8 @@ def forget_wrong_entries(session: Session, track: Track, entry_id: str | None = 
 
 
 def might_be_found_now(session: Session, track: Track) -> bool:
-    """Something changed that a new search could use (the file was downloaded, another upload was chosen...): a
-    song that is "Not in DB" goes back to "Check DB". Songs with an entry, and songs approved without one, are
+    """Something changed that a new search could use (the file was downloaded, another source was chosen...): a
+    song that is "Not in DB" goes back to "Search DB". Songs with an entry, and songs approved without one, are
     left alone."""
     if track.db_status != "not_found" or track.user_approved:
         return False
@@ -1039,7 +1039,7 @@ def channel_artist(channel: str) -> str:
 # What a fan's re-upload says about itself: then its channel is not the song's producer
 REUPLOAD_SIGNS = re.compile(
     r"\b(?:english|eng|romaji|romanized|spanish|german|french|indonesian|vietnamese)\s*(?:sub(?:bed|s|titles?)?|lyrics?)"
-    r"|\bsub(?:bed|titled)\b|\bre-?upload(?:ed)?\b|\bfrom\s+nico\s*nico\b|\bnico\s*sound\b"
+    r"|\bsub(?:bed|titled)\b|\bre-?source(?:ed)?\b|\bfrom\s+nico\s*nico\b|\bnico\s*sound\b"
     r"|\b(?:i\s+)?(?:do\s+not|don'?t)\s+own\b|\bnot\s+(?:my|mine)\b|\bno\s+copyright\s+infringement\b"
     r"|\ball\s+(?:rights|credits?)\s+(?:go|goes|belongs?)\b|\bcredits?\s+(?:go(?:es)?\s+)?to\b", re.I)
 

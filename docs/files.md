@@ -27,14 +27,14 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
 - Ordinary tags: title, artist, series (album), category (genre), year, variant, playlists (`PLAYLISTS` / Grouping,
   joined by "; "), cover.
 - The link: `SOURCE_ID` (`youtube:<id>`) and the address in the comment: the song's video.
-- `LIBSYNC` (JSON, `services/file_info.py`): the upload the sound came from (if not the song's video); the song's
-  uploads with title, channel, length, state (original, replacements, merged; not suggestions or wrong ones); Info,
+- `LIBSYNC` (JSON, `services/file_info.py`): the source the sound came from (if not the song's video); the song's
+  sources with title, channel, length, state (original, replacements, merged; not suggestions or wrong ones); Info,
   hints, locks, approvals, database entry, rejected entries, whose cover it is. A new `Track` column you set or the app
   concludes belongs in `file_info.KEPT`.
 - Written with every tag change; what changes without one (a lock) at the next library folder check, and before
   *Delete Song* with *Keep the file*.
 - Re-imported, such a file is the song it was, without a new search. If the library has the song, the database wins
-  (only unknown uploads are added). A file with only a link is taken as right: the sound came from that video.
+  (only unknown sources are added). A file with only a link is taken as right: the sound came from that video.
 
 ## Playlists (`export/playlists.py`)
 - One `.m3u` per playlist (UTF-8, `#EXTM3U`, paths relative to the playlist folder `Config.playlist_dir`, default the
