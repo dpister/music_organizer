@@ -1,4 +1,4 @@
-"""Tags written and read back, in each format LibSync keeps (tests/data: half a second of silence)."""
+"""Tags written and read back, in each format LibSync keeps (tests/audio: half a second of silence)."""
 import io
 import shutil
 from pathlib import Path
@@ -9,7 +9,7 @@ from PIL import Image
 from conftest import make_mp3
 from music_organizer.metadata.tagger import TagData, read_cover, read_tags, write_tags
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parent / "audio"
 
 
 def _audio(tmp_path: Path, ext: str) -> Path:
