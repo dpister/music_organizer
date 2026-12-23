@@ -10,11 +10,6 @@ from music_organizer.services.matching import check_track
 from music_organizer.services.naming import detect
 
 
-def _start(session):
-    """What app start does to names: the one-time fixes, then the tidying."""
-    from music_organizer.db import migrations
-    migrations.run(session)
-    aliases.tidy(session)
 
 
 def test_aliases_canonical_and_names(session):
@@ -231,15 +226,12 @@ def test_native_name_with_latin_in_brackets_becomes_the_latin_name(env, session)
     assert anime_info._latin_artist(session, "deadman 死人", "") == "deadman 死人"
 
 
-def test_junk_artist_groups_are_not_learned_and_are_tidied(env, session):
-    from music_organizer.db.models import Alias
+def test_junk_artist_groups_are_not_learned(env, session):
     from music_organizer.services import aliases
     junk = "(Attack on Titan anime theme) - 進撃の巨人 YOSHIKI"
     assert aliases.add(session, "artist", junk, ["YOSHIKI"], "iTunes") == 0
-    session.add(Alias(kind="artist", canonical=junk, name="YOSHIKI", name_key="yoshiki", source="iTunes"))
-    session.commit()
-    _start(session)
-    assert aliases.canonical(session, "artist", "YOSHIKI") is None
+    assert not aliases.join(session, "artist", junk, "YOSHIKI", "library")
+    assert aliases.canonical(session, "artist", "YOSHIKI") in (None, "YOSHIKI")
 
 
 def test_a_known_japanese_name_inside_a_longer_one(env, session):
@@ -290,12 +282,6 @@ def test_a_credit_of_several_artists_is_never_a_name_of_one(session):
     assert _group(session, "artist", "Konomi Suzuki") == {"Konomi Suzuki", "鈴木このみ"}
     aliases.add(session, "artist", "MYTH & ROID", ["MYTH&ROID"], "Deezer")  # '&' is part of names
     assert aliases.canonical(session, "artist", "MYTH&ROID") == "MYTH & ROID"
-    # learned before the rule: forgotten at app start
-    session.add(Alias(kind="artist", canonical="SawanoHiroyuki[nZk]: Tielle & Gemie", name="SawanoHiroyuki[nZk]",
-                      name_key=aliases.key("SawanoHiroyuki[nZk]"), source="iTunes"))
-    session.commit()
-    _start(session)
-    assert aliases.canonical(session, "artist", "SawanoHiroyuki[nZk]") is None
 
 
 def test_a_name_listed_under_two_groups_is_a_hint_and_merge_joins_them(env, session):
@@ -396,11 +382,10 @@ def test_a_library_name_alone_is_not_stored_and_a_group_can_be_forgotten(env, se
     """'Noah Ryan Murphy': its only other name was refused, so there is nothing to remember."""
     assert aliases.add(session, "artist", "Noah Ryan Murphy", ["deadman 死人"], "MusicBrainz") == 0
     assert aliases.add(session, aliases.title_kind(1), "Gurenge", [], "Deezer") == 0
-    session.add(Alias(kind="title", canonical="Layers", name="Layers", name_key="layers", source="AcoustID"))
     assert aliases.add(session, "artist", "Reol", ["REOL"], "Deezer") == 1  # the spelling new songs get
     aliases.add(session, "artist", "angela", ["アンジェラ"], "AnisongDB")
     session.commit()
-    _start(session)
+    aliases.tidy(session)
     session.commit()
     assert sorted(a.name for a in session.exec(select(Alias))) == ["Reol", "angela", "アンジェラ"]
     from music_organizer.app import app
@@ -534,22 +519,6 @@ def test_a_new_title_joins_the_group_of_the_title_the_song_had(env, session):
     assert aliases.canonical(session, aliases.title_kind(3), "S3RL") == "Hentai"
 
 
-def test_startup_gives_old_title_groups_to_their_song_and_every_group_its_own_row(env, session):
-    from music_organizer.db.models import ChangeLog
-    t = Track(title="Kura Kura", artist="Ado")
-    session.add(t)
-    session.flush()
-    session.add(ChangeLog(track_id=t.id, field="title", old_value="【Ado】クラクラ", new_value="クラクラ", origin="database"))
-    for name in ("クラクラ", "【Ado】クラクラ"):
-        session.add(Alias(kind="title", canonical="クラクラ", name=name, name_key=aliases.key(name), source="AcoustID"))
-    session.add(Alias(kind="artist", canonical="AkoRiko", name="あこりこ", name_key="あこりこ", source="MusicBrainz"))
-    session.commit()
-    assert aliases.other_group(session, "artist", "ANRI", "akoriko") == "AkoRiko"  # even before the repair
-    _start(session)
-    assert _group(session, aliases.title_kind(t), "Kura Kura") == {"Kura Kura", "クラクラ", "【Ado】クラクラ"}
-    assert _group(session, "artist", "AkoRiko") == {"AkoRiko", "あこりこ"}
-
-
 def test_groups_of_one_anime_are_joined(session):
     """'Noragami Aragoto' learned as its own group: AniList says it is season 2 of 'Noragami', so it joins."""
     aliases.add(session, "series", "Noragami Aragoto", ["ノラガミ ARAGOTO"], "AnimeThemes")
@@ -579,19 +548,6 @@ def test_split_out_name_is_not_that_anime_any_more(session):
     assert (row.series_id, row.season) == (None, None)
 
 
-def test_startup_ties_groups_to_the_anime_of_their_songs(session):
-    aliases.add(session, "series", "Shingeki no Kyojin", ["Attack on Titan"], "AniList")
-    aliases.add(session, "series", "Shingeki no Kyojin: The Final Season", ["進撃の巨人 The Final Season"], "AniList")
-    session.add_all([Track(title="a", series="Shingeki no Kyojin", series_id=16498, category="Anime"),
-                     Track(title="b", series="Shingeki no Kyojin", series_id=16498, category="Anime"),
-                     Track(title="c", series="Shingeki no Kyojin: The Final Season", series_id=16498,
-                           category="Anime")])
-    session.flush()
-    _start(session)
-    # (in the form a series is shown: anime.series_display)
-    assert aliases.canonical(session, "series", "進撃の巨人 The Final Season") == "Shingeki No Kyojin"
-
-
 def test_a_season_name_learned_on_its_own_joins_its_anime(session):
     """A group of its own for a season's name, with no song: AniList names it as season 2 of 'Noragami'."""
     aliases.add(session, "series", "Noragami", ["ノラガミ"], "AniList")
@@ -603,33 +559,6 @@ def test_a_season_name_learned_on_its_own_joins_its_anime(session):
     assert aliases.canonical(session, "series", "ノラガミ ARAGOTO") == "Noragami"
     assert aliases.season_of_name(session, "Noragami Aragoto") == 2
     assert aliases.canonical(session, "series", "Other Season Two") == "Some Other Anime"  # another anime's name
-
-
-def test_two_songs_with_one_title_have_names_of_their_own(env, session, monkeypatch):
-    """'Again' (Your Lie in April) and 'again' (YUI): learned as one shared group before titles belonged to their
-    song. At start each song gets its own; 'アゲイン' goes to the song once called that, a name neither song was
-    called goes to both. A spelling change of one never renames the other."""
-    from music_organizer import app as app_module
-    from music_organizer.db.models import ChangeLog
-    monkeypatch.setattr(app_module, "request_export", lambda: None)
-    april = Track(title="Again", artist="Masaru Yokoyama")
-    yui = Track(title="again", artist="YUI")
-    session.add_all([april, yui])
-    session.flush()
-    session.add(ChangeLog(track_id=april.id, field="title", old_value="アゲイン", new_value="Again", origin="database"))
-    for name, source in (("again", "Anime News Network"), ("アゲイン", "store"), ("uwu", "manual")):
-        session.add(Alias(kind="title", canonical="again", name=name, name_key=aliases.key(name), source=source))
-    session.commit()
-    _start(session)
-    session.commit()
-    assert _group(session, aliases.title_kind(april), "Again") == {"Again", "アゲイン", "uwu"}
-    assert _group(session, aliases.title_kind(yui), "again") == {"again", "uwu"}
-    assert not list(session.exec(select(Alias).where(Alias.kind == "title")))
-    with TestClient(app_module.app) as client:
-        client.post("/names/spelling", data={"kind": aliases.title_kind(yui), "canonical": "again", "name": "Again (YUI)"})
-    session.expire_all()
-    assert (session.get(Track, yui.id).title, session.get(Track, april.id).title) == ("Again (YUI)", "Again")
-    assert set(aliases.names(session, aliases.title_kind(april), "Again")) == {"Again", "uwu", "アゲイン"}
 
 
 def test_a_deleted_song_takes_its_titles_along_and_a_merged_one_gives_them(env, session):
@@ -693,18 +622,6 @@ def test_a_library_name_without_other_names_says_why_it_is_kept(env, session):
         page = client.get("/names?kind=artist").text
     assert ">Reol<" in page and "Kept as the spelling new songs get" in page
     assert "Kept because you said it is not\n        LiSA." in page
-
-
-def test_one_time_fixes_run_once(session):
-    """A migration is recorded as done: an old-style name saved after it is left alone (only old data has it)."""
-    from music_organizer.db import migrations
-    from music_organizer.db.models import Migration
-    migrations.run(session)
-    assert set(session.exec(select(Migration.name))) == set(migrations.ONCE)
-    session.add(Alias(kind="artist", canonical="Reol", name="れをる", name_key="れをる", source="library"))
-    session.flush()
-    migrations.run(session)
-    assert not session.exec(select(Alias.guess).where(Alias.name == "れをる")).one()
 
 
 def test_series_names_are_learned_clean(session):

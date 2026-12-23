@@ -16,7 +16,6 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-LEGACY_DATA_DIR = PROJECT_ROOT / "data"  # before 2026-12: everything lived here (moved once: services/library_dir)
 
 AUDIO_FORMATS = ("mp3", "m4a", "opus")
 OPEN_IN = ("window", "tab")
@@ -28,7 +27,6 @@ HOST, PORT = "127.0.0.1", 8765
 APP_URL = f"http://{HOST}:{PORT}"
 LAUNCHER_ENV = "LIBSYNC_LAUNCHER"  # set by the launcher for its server: Restart is possible
 EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows ends a process with 3 on Ctrl+Break)
-EXIT_DATA_MOVE_FAILED = 76  # the server's exit code when moving the old data/ folder failed (nothing was changed)
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
@@ -144,7 +142,6 @@ class Config:
     # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
     anime_name_language: str = "common"
-    name_rules_version: int = 2
     # Netscape-format cookies.txt exported from your browser (used for playlists + downloads).
     cookies_file: str = ""
     # Alternative: "firefox" or "chrome" to read cookies straight from the browser.
@@ -195,10 +192,6 @@ def load_config() -> Config:
     known = {f.name for f in fields(Config)}
     raw = {**{k: v for k, v in library.items() if k not in COMPUTER_FIELDS},
            **{k: v for k, v in local.items() if k in COMPUTER_FIELDS}}
-    if library and raw.get("name_rules_version", 1) < 2:  # "the more common name" replaced the romaji default
-        if raw.get("anime_name_language", "romaji") == "romaji":
-            raw["anime_name_language"] = "common"
-        raw["name_rules_version"] = 2
     return Config(**{k: v for k, v in raw.items() if k in known})
 
 

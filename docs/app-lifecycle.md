@@ -10,8 +10,8 @@ instance; stopping takes seconds, even during a job; no console window ever flas
   starts), starts the server as a child (`procs.popen(keep_console=True)`: run.bat shows its log and Ctrl+C reaches it),
   holds the window and tray, restarts the server on `EXIT_RESTART` (75; not 3: Windows uses 3 for Ctrl+Break).
   Each server start gets the registry's current PATH (`launcher.server_env`), so a program installed meanwhile is found
-  after Restart. `EXIT_DATA_MOVE_FAILED` (76): the launcher shows why. Any other exit: a message box "Start it again?".
-- **Server** (`server.py`, `uvicorn.Server`): `_prepare_library` (legacy data move, daily backup, in-use check) before
+  after Restart. Any other exit: a message box "Start it again?".
+- **Server** (`server.py`, `uvicorn.Server`): `_prepare_library` (finish a move, daily backup, in-use check) before
   uvicorn starts. Shutdown `server._finish()`: `jobs.request_stop()`, wait for the worker, `http.save_usage()`, WAL
   checkpoint (a closed library is one file). Handles the Ctrl+Break uvicorn re-raises, so cleanup runs.
 - **Subprocesses** only via `procs.run` / `procs.popen` (`CREATE_NO_WINDOW`).

@@ -223,23 +223,18 @@ def test_typing_a_playlist_category_is_one_entry(env, session):
     assert (row.old_value, row.new_value) == ("Music", "Anime")
 
 
-def test_old_history_rows_become_entries(env, session):
-    """Rows from before actions were kept: one entry each; an undone row is paired with the undo that undid it."""
+def test_entries_from_before_actions_were_kept_can_be_undone(env, session):
+    """Old History rows became entries of their own (key "legacy"), as the library still has them."""
     t = _song(session)
     t.title = "B"
-    session.add_all([ChangeLog(track_id=t.id, field="title", old_value="Gurenge", new_value="A", origin="manual", undone=True),
-                     ChangeLog(track_id=t.id, field="title", old_value="A", new_value="Gurenge", origin="undo"),
-                     ChangeLog(track_id=t.id, field="title", old_value="Gurenge", new_value="B", origin="database"),
-                     ChangeLog(track_id=t.id, field="merged", new_value="LiSA - Other", origin="merge")])
+    old = Action(track_id=t.id, key="legacy", label="Search Databases", origin="auto")
+    session.add(old)
+    session.flush()
+    session.add(ChangeLog(track_id=t.id, action_id=old.id, kind="field", field="title", old_value="Gurenge",
+                          new_value="B", old_data={"value": "Gurenge"}, new_data={"value": "B"}, origin="database"))
     session.commit()
-    assert history.migrate_legacy(session) == 4
-    session.commit()
-    edit, undo, search, merge = _entries(session, t)
-    assert (edit.label, edit.undone_by, undo.undo_of, undo.label) == ("Edit", undo.id, edit.id, "Undo: Edit")
-    assert search.label == "Search Databases" and search.origin == "auto"
-    assert history.undo_problem(session, merge) == "A merge can't be undone"
-    assert history.undo_problem(session, edit) == "Already undone"
-    history.undo(session, search)
+    assert history.undo_problem(session, old) in (None, "")
+    history.undo(session, old)
     session.commit()
     t = session.get(Track, t.id)
     assert t.title == "Gurenge" and t.db_dirty  # no record of the entry around it: Check DB

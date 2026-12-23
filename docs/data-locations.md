@@ -8,9 +8,9 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
-  `name_rules_version` runs one-off setting migrations.
-- New model fields are added as columns on startup (`db/session.py`), plus one-off data migrations there. Columns
-  removed from the model are dropped (`session.REMOVED`; the old whole-song lock becomes a lock on every field).
+- New model fields are added as columns on startup (`db/session.py`). There are no data migrations: one library,
+  changed in place when a change needs it. A removed field's column must be dropped too (a NOT NULL one makes
+  every insert fail).
 - **Overrides:** `LIBSYNC_LOCAL` (tests) replaces `local_dir()`; `MUSIC_ORGANIZER_DATA` (trial run on a database copy)
   replaces `get_data_dir()` and puts computer settings in its `local` folder, never the real library.
 
@@ -24,8 +24,6 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
   server deletes old files that have a same-size copy (others stay) and empty folders, Syncthing's `.stfolder` first (so
   Syncthing stops instead of syncing deletions). `desktop.ini` / `Thumbs.db` and the old folder stay. A stopped or
   failed copy removes what it copied.
-- The repo's old `data/` is moved once at server start (`library_dir.migrate_legacy`, renamed `data.moved`); on failure
-  nothing changes and the server exits with 76.
 
 ## Several computers
 - **In use** (`in-use.json`: computer, pid, since, last_seen; heartbeat every 60 s, stale after 180 s): another computer

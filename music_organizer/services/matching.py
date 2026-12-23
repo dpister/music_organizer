@@ -1147,14 +1147,3 @@ def _drop_series_artists(session: Session, track: Track, c: musicdb.DbCandidate)
         keep.append(a)
     if keep and keep != split_artists(track.artist):
         set_field(session, track, "artist", join_artists(keep), origin="database")
-
-
-def judge_unjudged(session: Session) -> int:
-    """Songs checked before the Data state existed get judged once, offline, from what was saved. Songs that were
-    judged are never judged again here: only a search changes a judgement."""
-    n = 0
-    for t in session.exec(select(Track).where(Track.data_status == "", Track.db_status != "")):
-        how = "fingerprint" if "AcoustID" in (t.db_note or "") else "anime" if t.db_source in ANIME_SONG_SOURCES else ""
-        judge_data(session, t, names_source(session, t), how)
-        n += 1
-    return n

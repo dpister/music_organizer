@@ -1,6 +1,6 @@
 # Matching rework: game music and `check_track` as stages (not built, later)
 
-Written 2026-12-22. Waits for the import of the whole library. Takes over code review 3.8, 4.1, 4.2, 4.4 (the
+Written 2026-12-22. Waits for the import of the whole library. Takes over code review 3.7, 3.8, 4.1, 4.2, 4.4 (the
 cleanup; the review of 2026-12-21 is in git history), and part 3 items 4 and 5 of the performance plan (git history, `docs/plans/performance.md`) as sections 6
 (fewer searches) and 7 (several songs at once): decide them with the log's calls per song ([jobs.md](../jobs.md)).
 
@@ -45,6 +45,22 @@ artist index of the performance plan); what is left is making it readable: one p
 ### 4. "Title and artist the other way round" once (code review 3.8)
 Four places read a video's "X - Y" either way round: the swapped search in `check_track`, `agrees` in
 `_fingerprint_match`, `data_conflicts`, and the title parser. One helper, used by the stages.
+
+### 4b. Title clean-up in one place, its word lists as data (code review 3.7)
+- Today several regexes strip parts of a title, each a little differently: `matching.clean_db_title` (version,
+  producer, `<AM>`), `matching._base_title` (everything after `(` or ` - `), the remix / edit / version regex in
+  `anime_info.enrich_anime`, `title_parser.without_edit_kind`; for series `anime.series_display` /
+  `clean_series_name` / `title_case`.
+- The hard-coded lists in `title_parser.py` are of two kinds. **Junk** (`BUILTIN_NOISE`: "Official Video", "Lyrics",
+  "HD"): removing it is all it does. **Markers** that decide something: the variant patterns (variant, length check),
+  OP / ED / OST (series, Info, category), "TV size" (a shorter length), the edit kinds ("Radio Edit" is the song, "(No
+  Opera Edit)" a fan edit).
+- Steps: (a) one clean-up module with junk and markers apart, used by the parser and the matching (no change in
+  results); (b) the built-in junk as data you see and can switch off, markers with more spellings of the same meaning
+  ("スピードアップ" = sped up), their meaning stays in code with tests; (c) learned junk as suggestions you confirm,
+  never added on its own ("Audio" is in real titles): from your title edits (you removed "[Nightcore Reality]") and
+  from matched songs (words of video titles their database titles never have, over many songs).
+- (b) and (c) change what `detect()` gives: measured like 6, against the import's check.
 
 ### 5. Game music (to work out with the failures of the import)
 Questions to answer with real songs, not decided:
@@ -93,8 +109,8 @@ while the others are idle, not more calls.
 2. After the whole library is imported and checked once: collect what is not found or wrong, by kind (game, anime,
    other), into `docs/failures/`.
 3. Then, in its own session, in this order: stages and the plan (1), `detect()` without writes (2),
-   `_localized_artists` (3), the swapped reading once (4): no change in results, the existing matching tests decide.
-   Then fewer searches (6), measured against the import's check. Then game music (5), stage by stage, against the
+   `_localized_artists` (3), the swapped reading once (4), one title clean-up (4b a): no change in results, the existing matching tests decide.
+   Then fewer searches (6) and the word lists as data (4b b, c), measured against the import's check. Then game music (5), stage by stage, against the
    collected failures. Several songs at once (7) last, if the calls per song still spread over several services.
 
 ## Keep in mind until then

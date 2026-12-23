@@ -74,8 +74,6 @@ def _local_dir(tmp_path, monkeypatch):
     from music_organizer import config
     from music_organizer.services import library_dir
     monkeypatch.setattr(config, "DEFAULT_LIBRARY", tmp_path / "DefaultLibrary")
-    monkeypatch.setattr(library_dir, "DEFAULT_LIBRARY", tmp_path / "DefaultLibrary")
-    monkeypatch.setattr(library_dir, "LEGACY_DATA_DIR", tmp_path / "no-legacy-data")
     monkeypatch.setattr(library_dir, "in_use_warning", None)
 
 

@@ -93,7 +93,6 @@ sorts itself gets the video back, not its place. An Undo of an import's video ch
 playlist has the new one: the song shows *Not in playlist*, as it should.
 
 ## Entries from before actions were kept
-Once, when the `action_id` column is added (`db/session.py` → `history.migrate_legacy`), every old row becomes an
-entry of its own, named after its origin. An undone row is paired with the undo row that undid it. Its Undo puts back
-the value only (no mark was recorded): a name of the entry's set (title, artist, variant, series) marks the Database
-as *Check DB*. Old `video` rows find their upload by `(platform:id)`.
+Old History rows are entries of their own (key `legacy`), named after their origin. Their Undo puts back the value
+only (no mark was recorded): a name of the entry's set (title, artist, variant, series) marks the Database as *Check
+DB*.

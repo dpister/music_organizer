@@ -37,7 +37,6 @@ from music_organizer.config import (
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Action, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track, Untracked
-from music_organizer.db import migrations
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
@@ -98,7 +97,7 @@ async def lifespan(_app: FastAPI):
         if not (note.get("job") and jobs.finish_job(note["job"], note["message"])):
             jobs.submit("notice", note["label"], lambda _ctx, msg=note["message"]: msg)
     with Session(get_engine()) as s:
-        if migrations.run(s) | alias_service.tidy(s):
+        if alias_service.tidy(s):
             s.commit()
         todo = artist_cleanup_needed(s)
     if todo:

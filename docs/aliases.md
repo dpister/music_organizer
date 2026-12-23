@@ -31,9 +31,6 @@ A group = the names of one artist, series or song title with one library name (`
   each new title joins the group of the previous one ("【Ado】うっせぇわ", "うっせぇわ", "Usseewa").
 - Changes to a title group touch only its song; its names are searched only for it and go with it when it is deleted
   (merged songs: the merged song's titles become names of the kept one).
-- Title names of older versions (shared by every song of one name) are given to their songs once ([migrations.md](migrations.md)): one group
-  per song, named after its title; of a group two songs share, each gets the names it was called or uploaded as, both get
-  the rest ("アゲイン" goes to the "Again" once called that). Groups you kept apart stay apart.
 - Adding a name: top of the Song titles tab (type, pick the song from the best matches) or "Add name…" on its row.
 
 ## Artists

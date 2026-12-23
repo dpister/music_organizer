@@ -1,12 +1,10 @@
-import json
-
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import Session, select
 
 from conftest import action_at, actions_in, has_action, has_mark, step
 from music_organizer.app import app
-from music_organizer.db.models import EDITABLE_FIELDS, Track
+from music_organizer.db.models import Track
 
 
 @pytest.fixture
@@ -58,26 +56,20 @@ def test_migration_adds_new_columns_to_old_database(tmp_path, monkeypatch):
 
     from music_organizer.db import session as db_session
     monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path))
-    # An "old" database without name_source, and with columns that are gone (NOT NULL, so an insert would fail)
+    # An "old" database without most columns: they are added, with their defaults
     con = sqlite3.connect(tmp_path / "library.db")
-    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL, needs_review BOOLEAN NOT NULL, "
-                "locked BOOLEAN NOT NULL)")
-    con.execute("INSERT INTO track (id, title, needs_review, locked) VALUES (1, 'Old song', 1, 0), (2, 'Frozen', 0, 1)")
-    con.execute("CREATE TABLE source (id INTEGER PRIMARY KEY, unavailable_reason VARCHAR NOT NULL)")
-    con.execute("INSERT INTO source VALUES (1, 'couldn''t compare the sound: timed out'), (2, 'Video unavailable')")
+    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL)")
+    con.execute("INSERT INTO track (id, title) VALUES (1, 'Old song')")
     con.commit()
     con.close()
     db_session.reset_engine()
     with db_session.get_engine().connect() as conn:
-        rows = conn.exec_driver_sql("SELECT title, name_source, locked_fields FROM track ORDER BY id").all()
-        notes = conn.exec_driver_sql("SELECT unavailable_reason, sound_note FROM source ORDER BY id").all()
+        rows = conn.exec_driver_sql("SELECT title, name_source, db_dirty FROM track ORDER BY id").all()
     with Session(db_session.get_engine()) as s:
         s.add(Track(title="New song"))
         s.commit()
     db_session.reset_engine()
-    assert tuple(rows[0][:2]) == ("Old song", "")
-    assert json.loads(rows[1][2]) == list(EDITABLE_FIELDS)  # the whole-track lock: every field locked
-    assert [tuple(n) for n in notes] == [("", "couldn't compare the sound: timed out"), ("Video unavailable", "")]
+    assert tuple(rows[0]) == ("Old song", "", 0)
 
 
 def test_step_menus_order_and_options(env, session):
@@ -662,14 +654,6 @@ def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(mat
         assert _state(session, matched_song.id)[1][5] == "database"
         client.post(f"/tracks/{matched_song.id}/act/db-remove")
         assert _state(session, matched_song.id)[1][5] == "youtube"  # automatic: it left with the entry
-
-
-def test_app_start_judges_no_song_again(matched_song, session):
-    from music_organizer.services.matching import judge_unjudged
-    matched_song.artist = "Somebody Else"  # would be a conflict with the video if it were judged again
-    session.add(matched_song)
-    session.commit()
-    assert judge_unjudged(session) == 0 and matched_song.data_status == "confident"
 
 
 def test_not_in_db_goes_back_to_check_db_when_it_might_be_found(matched_song, session, env):

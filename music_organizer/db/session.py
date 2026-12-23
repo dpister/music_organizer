@@ -44,47 +44,10 @@ def _create_engine() -> Engine:
             cur.close()
 
         SQLModel.metadata.create_all(engine)
-        added = _add_missing_columns(engine)
-        _drop_removed_columns(engine)
-        if ("track", "db_edited") in added:
-            # "Recheck changed songs" now means: edited by you since the last check. Once: songs waiting for a
-            # check that carry a hint or a lock.
-            with engine.begin() as conn:
-                conn.exec_driver_sql("UPDATE track SET db_edited = 1 WHERE db_dirty = 1 AND ("
-                                     "COALESCE(hinted_fields, '[]') != '[]' OR COALESCE(locked_fields, '[]') != '[]')")
-        if ("source", "sound_note") in added:
-            # Why a sound comparison failed was kept in unavailable_reason: it gets its own column, once.
-            with engine.begin() as conn:
-                conn.exec_driver_sql("UPDATE source SET sound_note = unavailable_reason, unavailable_reason = '' "
-                                     "WHERE unavailable_reason LIKE 'couldn''t compare the sound%'")
-        if ("changelog", "action_id") in added:
-            # The History is kept by action now: each entry from before becomes one (services/history.py).
-            from music_organizer.services import history  # noqa: PLC0415
-            with Session(engine) as s:
-                history.migrate_legacy(s)
-                s.commit()
+        _add_missing_columns(engine)
         _engine = engine
         rows.changes.touch_all()  # another library, or the same one opened again: every row may differ
     return _engine
-
-
-# Columns that were removed from the model. Kept here so older databases lose them (an insert would fail on a NOT NULL
-# column the model no longer fills).
-REMOVED = (("track", "needs_review"), ("track", "locked"))
-
-
-def _drop_removed_columns(engine: Engine) -> None:
-    import json  # noqa: PLC0415
-    from music_organizer.db.models import EDITABLE_FIELDS  # noqa: PLC0415
-    insp = inspect(engine)
-    with engine.begin() as conn:
-        for table, column in REMOVED:
-            if column not in {c["name"] for c in insp.get_columns(table)}:
-                continue
-            if (table, column) == ("track", "locked"):  # the whole-track lock: every field locked instead
-                conn.exec_driver_sql("UPDATE track SET locked_fields = ? WHERE locked = 1",
-                                     (json.dumps(list(EDITABLE_FIELDS)),))
-            conn.exec_driver_sql(f'ALTER TABLE "{table}" DROP COLUMN "{column}"')
 
 
 def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:

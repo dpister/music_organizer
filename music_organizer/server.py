@@ -13,7 +13,7 @@ from types import FrameType
 
 import uvicorn
 
-from music_organizer.config import EXIT_DATA_MOVE_FAILED, EXIT_RESTART, HOST, LAUNCHER_ENV, PORT
+from music_organizer.config import EXIT_RESTART, HOST, LAUNCHER_ENV, PORT
 
 log = logging.getLogger("libsync")
 
@@ -69,17 +69,12 @@ def _finish() -> None:
 
 
 def _prepare_library() -> int | None:
-    """Before the database is opened: move the old data/ folder (once), finish a library move, use the other
+    """Before the database is opened: finish a library move, use the other
     version of the database if you chose it (Syncthing conflict), make the daily
     backup, and check that no other computer has the library open. An exit code if LibSync must not start."""
     from music_organizer.config import is_set_up  # noqa: PLC0415
     from music_organizer.services import library_dir  # noqa: PLC0415
 
-    try:
-        library_dir.migrate_legacy()
-    except library_dir.MoveError:
-        log.exception("Moving the data folder failed")
-        return EXIT_DATA_MOVE_FAILED
     if not is_set_up():
         return None  # the welcome page asks where the library is
     try:

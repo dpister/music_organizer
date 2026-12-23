@@ -1,6 +1,5 @@
 r"""The library's own folder (<library>\.libsync) and this computer's pointer to it.
 
-- `migrate_legacy`: once, the old repo `data/` folder moves into the library (before the database is opened).
 - `daily_backup`: a copy of the database each day, the last 7 kept.
 - In use: `.libsync\in-use.json` says which computer has the library open, so a library synced to two
   computers is not opened on both at once by accident.
@@ -26,8 +25,8 @@ from pathlib import Path
 from typing import Callable
 
 from music_organizer.config import (
-    COMPUTER_FIELDS, DEFAULT_LIBRARY, LEGACY_DATA_DIR, LIBRARY_DATA, Config, data_dir_of, get_data_dir,
-    local_dir, local_settings_path, prepare_data_dir, split, write_json,
+    COMPUTER_FIELDS, LIBRARY_DATA, data_dir_of, get_data_dir, local_dir, local_settings_path, prepare_data_dir,
+    write_json,
 )
 
 log = logging.getLogger("libsync")
@@ -209,67 +208,6 @@ def finish_swap() -> None:
     log.info("Database replaced by %s (%s songs); the old one is %s", other.name, songs, kept)
     notice("The other database is in use", f"LibSync now uses {other.name} ({songs} songs). The database it used "
            f"before is kept in {kept}." if kept.exists() else f"LibSync now uses {other.name} ({songs} songs).")
-
-
-# ---- the old data/ folder (once) ----
-
-def migrate_legacy(legacy: Path | None = None) -> bool:
-    """Move the old `data/` folder (database, covers, settings) into <library>\\.libsync and this computer's
-    folder. Only when this computer has no settings yet and `data/config.json` exists. Nothing is deleted: `data/`
-    is renamed to `data.moved`. Raises MoveError (and changes nothing) if anything goes wrong. True if moved."""
-    legacy = legacy or LEGACY_DATA_DIR
-    if local_settings_path().exists() or not (legacy / "config.json").exists():
-        return False
-    raw = json.loads((legacy / "config.json").read_text(encoding="utf-8"))
-    known = {f for f in Config.__dataclass_fields__}
-    cfg = Config(**{k: v for k, v in raw.items() if k in known})
-    root = Path(cfg.library_root or DEFAULT_LIBRARY)
-    target = data_dir_of(root)
-    if (target / DB).exists():
-        raise MoveError(f"{target} already has a library database (opened on another computer?). Nothing was "
-                        f"moved: your data is still in {legacy}.")
-    written: list[Path] = []
-    created = not target.exists()
-    log.info("Moving %s into %s", legacy, target)
-    try:
-        prepare_data_dir(target)
-        if (legacy / DB).exists():
-            copy_db(legacy / DB, target / DB)
-            written.append(target / DB)
-        if (legacy / "covers").is_dir():
-            shutil.copytree(legacy / "covers", target / "covers", dirs_exist_ok=True)
-        computer, library = split(cfg)
-        write_json(target / "settings.json", library)
-        written.append(target / "settings.json")
-        if (legacy / "api_usage.json").exists():
-            local_dir().mkdir(parents=True, exist_ok=True)
-            shutil.copy2(legacy / "api_usage.json", local_dir() / "api_usage.json")
-        write_json(local_settings_path(), computer)  # last: from now on the app uses the new place
-    except Exception as e:
-        if created:
-            shutil.rmtree(target, ignore_errors=True)
-        else:
-            for path in written:
-                path.unlink(missing_ok=True)
-        local_settings_path().unlink(missing_ok=True)
-        raise MoveError(f"Your data could not be moved to {target}: {e}. Nothing was changed: your data is "
-                        f"still in {legacy}.") from e
-    moved_to = legacy.with_name("data.moved")
-    n = 2
-    while moved_to.exists():
-        moved_to = legacy.with_name(f"data.moved{n}")
-        n += 1
-    try:
-        legacy.rename(moved_to)
-        old = f"The old copy is in {moved_to}: delete it when you're happy."
-    except OSError as e:
-        log.warning("Could not rename %s: %s", legacy, e)
-        old = f"The old copy is still in {legacy}: delete it when you're happy."
-    notice("Your data moved into the library",
-           f"Your database, covers and settings now live in {target}, so they go wherever the library goes. "
-           f"This computer's settings are in {local_dir()}. {old}")
-    log.info("Data moved to %s", target)
-    return True
 
 
 # ---- backups ----

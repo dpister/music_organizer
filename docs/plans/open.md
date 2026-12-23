@@ -15,10 +15,6 @@ the full library import).
 ## Pages
 - **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
 
-## Data
-- **Delete the one-time fixes** in `db/migrations.py` and `db/session.py` once every library has run them
-  ([migrations.md](../migrations.md)).
-
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).
 - An `.exe` (PyInstaller: launcher, server as `LibSync.exe --server`) with an installer (Inno Setup) replacing
