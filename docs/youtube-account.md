@@ -31,7 +31,7 @@ check in Settings found a problem), or for a playlist of another channel, it is 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
 
 ## Replacing a video
-- **Locally** (*Replace Video locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
+- **Locally** (*Replace source link locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
 - **On YouTube:** in every playlist the song is in that still has one of its old videos, the new video is inserted at
   the old one's position, then the old one removed (never missing). A playlist YouTube sorts itself takes no position.
   Already there: only the old one is removed. Steps are noted at once.

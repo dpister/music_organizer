@@ -7,7 +7,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | Thing | UI word | Code name | Not |
 |---|---|---|---|
 | The song in LibSync, with everything it has (sources, names, entry, cover, audio file, History) | **Song** | `Track` | track (UI) |
-| One upload or link of a song (YouTube, SoundCloud, Bandcamp…) | **source** | `Source` | upload |
+| One upload or link of a song (YouTube, SoundCloud, Bandcamp…) | **source**, **source link** | `Source` | upload |
 | The source a song uses (`library.preferred_source`); the first State part | **Video** (label), the song's video | `video`, `src` | upload |
 | A source found by *Find another source*, not chosen yet | **suggestion** | `Source.suggested` | |
 | A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
@@ -23,6 +23,12 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | One label of the State column (Video, Search DB, Data?, My Cover…) | **state label** | `.step` | flag |
 | Series, game or album of a song | **series**; headers *Series / Game / Album*, short *Origin* | `series` | (`Source.origin` is where a source came from) |
 | YouTube | **YouTube** | `youtube` | Youtube |
+
+## Interchangeable
+Either word, whichever is shorter or says more in that place:
+- **source** / **source link** (*Add source link*, *Replace source link locally*: the link changes, the video on
+  YouTube is untouched).
+- **search** / **find** (*Search DB*, *Find another source*).
 
 ## Capitals
 - In action names (`app.ACTIONS`), confirmation buttons and state labels the **part words** are capitalized: Video,

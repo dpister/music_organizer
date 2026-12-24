@@ -156,7 +156,7 @@ ACTIONS = {
     "video_search": ("external-link", "Search on YouTube"),
     "video_add": ("link", "Add source link"),
     "video_youtube": ("square-play", "Replace Video on YouTube"),
-    "video_local": ("check", "Replace Video locally"),
+    "video_local": ("check", "Replace source link locally"),
     "video_next": ("arrow-right", "Show next"),
     "video_next_search": ("search", "Find something else"),  # instead of video_next on the last source
     "video_back": ("arrow-left", "Previous source"),
@@ -992,8 +992,8 @@ def job_rename_all(ctx: jobs.JobContext) -> str:
 
 
 def changed_track_ids(session: Session) -> list[int]:
-    """Songs you hinted or locked (title, artist, series, Info or variant) since their last
-    database check. Not: songs that were never checked, or whose entry you removed (select those and search)."""
+    """Songs you hinted or locked (title, artist, series, Info or variant) since their last database check, or ever
+    if they were never checked (`db_edited`). Not: songs you didn't hint or lock, checked or not."""
     return list(session.exec(select(Track.id).where(Track.db_edited == True)))  # noqa: E712
 
 
@@ -2216,7 +2216,7 @@ NOT_IN_PLAYLIST = "The song's old video is in none of its YouTube playlists."
 
 
 def replace_song(session: Session, track: Track, src: Source, youtube: bool, overwrite: bool = False) -> tuple[bool, str]:
-    """"Replace Video locally": the source becomes the song's video in LibSync. "Replace Video on YouTube": first in
+    """"Replace source link locally": the source becomes the song's video in LibSync. "Replace Video on YouTube": first in
     the YouTube playlists; if none of them has it then, nothing is changed here either. overwrite: the song's file too.
     (done?, what went wrong)"""
     problems: list[str] = []

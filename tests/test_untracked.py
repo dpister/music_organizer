@@ -453,7 +453,7 @@ def test_delete_untracked_videos(env, session, monkeypatch):
     assert len(untracked.listed(session, env)) == 2
 
 
-# ---------- "Replace Video on YouTube" / "Replace Video locally" ----------
+# ---------- "Replace Video on YouTube" / "Replace source link locally" ----------
 
 class FakeYouTube:
     """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}. The daily check of every
@@ -549,7 +549,7 @@ def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
     assert untracked.listed(session, env) == []
     with TestClient(app) as client:
         window = client.post(f"/tracks/{t.id}/picker").text
-        assert "Replace Video locally" in window and "isn't possible: sign in to YouTube first" in window
+        assert "Replace source link locally" in window and "isn't possible: sign in to YouTube first" in window
         assert client.post(f"/tracks/{t.id}/picker/{found.id}/local").headers["HX-Refresh"] == "true"
         jobs.wait_idle()
         session.expire_all()

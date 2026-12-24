@@ -3,6 +3,21 @@
 Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
 don't write, the open code review points; after the full library import).
 
+## Code
+- **Code names = UI words, History wiped once** (estimate: 8–10 h; without `Track` → `Song` 4–5 h). A one-off
+  script (backup first, deleted after) renames tables / columns, rewrites stored values and empties History; then:
+  - `Track` → `Song` (~2,800 lines: the `track` table, `track_id` in ~12 tables, `/tracks/` routes; clashes with
+    the existing "song" names in `untracked` and the tag keys).
+  - check → search for the database search (`check_track`, `job_check_db`, `run_check`, `db_checked_at`; ~100 lines).
+  - `variant` → `version` (column, `VARIANTS`, `detect_variant`; ~230 lines; the app / tool "version" names move).
+  - Stored values: `cover_source` (`youtube` / `thumbnail` / `manual`), `video_state`, action keys `video_*` /
+    `source_*` (~220 lines).
+  - Old-data code goes: History entries with key `legacy`, `Action.label` / `undone`, the "no mark" branches in
+    `history.py`; `app.entry_preview`'s fetch for entries from before previews were kept; `title_parser.OLD_VARIANTS`
+    and its cleanup.
+  - [vocabulary.md](../vocabulary.md)'s code column becomes the UI word; docs follow.
+  - Lost: every History entry (no Undo of earlier actions) and the files History keeps for Undo.
+
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
   AcoustID.

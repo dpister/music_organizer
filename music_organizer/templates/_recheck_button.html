@@ -1,5 +1,5 @@
 {# The wrapper re-fetches itself every 2 seconds, so the count stays right after edits and checks #}
 <span class="recheck" hx-get="/recheck-button" hx-trigger="every 2s" hx-swap="outerHTML">
   <button name="action" value="recheck-changed" data-job {% if not changed_count %}disabled{% endif %}
-          title="Search the databases for every song you hinted or locked (title, artist, series, Info or version) since its last search. No selection needed. Songs that were never searched are not included: select them and use Search DB.">{{ icon('refresh-cw') }} Search DB for changed songs ({{ changed_count }})</button>
+          title="Search the databases for every song you hinted or locked (title, artist, series, Info or version) since its last search. No selection needed. A song you didn't hint or lock isn't included, searched or not: select it and use Search DB.">{{ icon('refresh-cw') }} Search DB for changed songs ({{ changed_count }})</button>
 </span>

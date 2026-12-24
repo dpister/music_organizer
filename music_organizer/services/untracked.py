@@ -8,7 +8,7 @@ file's tags, and the file. The database decides:
   back). One listing per playlist.
 The Import page shows (`listed`, compared anew each time) the files and videos no song has, the songs that
 aren't in the LibSync playlist of their YouTube playlist (you removed them), and the videos whose song uses another
-one now ("Replace Video locally"). Nothing is imported by itself. `replace_on_youtube` swaps a song's video in the
+one now ("Replace source link locally"). Nothing is imported by itself. `replace_on_youtube` swaps a song's video in the
 YouTube playlist.
 """
 from __future__ import annotations

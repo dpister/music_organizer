@@ -88,9 +88,9 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
 - **Keep my file / Overwrite it with the source's audio** (only with a file; default keep) applies to both Replace
   buttons and to a link.
 - **Replace Video on YouTube:** swaps it in the YouTube playlists ([youtube-account.md](youtube-account.md#replacing-a-video)),
-  then as *Replace Video locally*. Refused → nothing changes, the window says why. Greyed out with the reason when
+  then as *Replace source link locally*. Refused → nothing changes, the window says why. Greyed out with the reason when
   not signed in or no playlist has the old video.
-- **Replace Video locally:** LibSync only; window closes, page reloads. The song is *Not in playlist*; the old video is
+- **Replace source link locally:** LibSync only; window closes, page reloads. The song is *Not in playlist*; the old video is
   untracked while it is in the YouTube playlist.
 - **Show next / Previous source:** only look. **Find something else** (on the last one): every source seen goes to
   Wrong sources and YouTube is searched again. *Previous source* on the first one takes these marks back, last first
