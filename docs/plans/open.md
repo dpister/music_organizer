@@ -18,6 +18,13 @@ don't write, the open code review points; after the full library import).
   - [vocabulary.md](../vocabulary.md)'s code column becomes the UI word; docs follow.
   - Lost: every History entry (no Undo of earlier actions) and the files History keeps for Undo.
 
+## Jobs
+- **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
+  conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
+  allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
+- **Failed jobs and API calls:** rules for when to repeat, when to ignore and when to ask the user. Today a download
+  job goes on with the next song after "try again later" / "not a bot".
+
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
   AcoustID.
@@ -37,6 +44,7 @@ don't write, the open code review points; after the full library import).
 ## Pages
 - **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
 - **Simpler Actions box:** shorter names, fewer options; some only in a row's state menus or on the song page.
+- **Simpler filters:** a shorter list of filters at the top of the Library page.
 
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).
