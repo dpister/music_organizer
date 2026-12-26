@@ -484,8 +484,8 @@ td.fname.planned, td.pls, .orig { color: var(--g500); }
 .actrow { gap: 6px; }
 .boxes .box:first-child { flex: 3 1 440px; }
 .boxes .box:last-child { flex: 2 1 340px; }
-.boxes .box button, .boxes .box .btnlike { font-size: 13px; padding: 4px 10px; border-radius: 15px; }  /* pills, as the state labels */
-.boxes .box .menu-list button, .boxes .box .actrow:last-of-type > button, .boxes .box .bulkpl > .btnlike { border-radius: 7px; }  /* the second line: ordinary buttons */
+.boxes .box button, .boxes .box .btnlike, .boxes .box .menu-link { font-size: 13px; padding: 4px 10px; border-radius: 15px; }  /* pills, as the state labels */
+.boxes .box .menu-list button, .boxes .box .menu-link, .boxes .box .actrow:last-of-type > button, .boxes .box .bulkpl > .btnlike { border-radius: 7px; }  /* the second line: ordinary buttons */
 .boxes .box .markbtns button { padding: 4px 7px; }
 .boxes .box input:not([type=checkbox]):not([type=file]) { padding: 4px 8px; }
 .job, .dbbox, .plcard, .desc, table, .menu-list, dialog.dialog { border-radius: 12px; }
