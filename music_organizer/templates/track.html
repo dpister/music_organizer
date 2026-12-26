@@ -15,7 +15,6 @@
     </form>
     <div class="row">
       <form method="post" action="/tracks/{{ t.id }}/do/cover_auto"><button title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/do/cover_thumbnail"><button title="The video's thumbnail, as your choice: a database match doesn't replace it">{{ L.cover_thumbnail }}</button></form>
       <form method="post" action="/tracks/{{ t.id }}/do/cover_none"><button title="No cover at all; a database search never adds one">{{ L.cover_none }}</button></form>
     </div>
     {% if r.has_file %}<audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="metadata" src="/audio/{{ t.id }}"></audio>
@@ -85,7 +84,7 @@
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or version above and search again, or approve the name yourself.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
-        'youtube': 'YouTube thumbnail', 'file': 'from the imported file', 'thumbnail': 'YouTube thumbnail, chosen by you'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
+        'youtube': 'YouTube thumbnail', 'file': 'from the imported file'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
       {% set entry = has_entry(t) %}
       <div class="row">
         {% if t.db_status == 'doubt' and t.db_id %}<form method="post" action="/tracks/{{ t.id }}/do/db_accept"><button title="The entry is right: fill the song from it">{{ L.db_accept }}</button></form>{% endif %}

@@ -11,15 +11,16 @@
   {# data-…: what the confirmation windows say (import.html). data-newfile: a new song from a file #}
   <tr data-kind="{{ kind }}" data-name="{{ r.title or r.key }}"{% if kind == 'file' and item.what not in ('fileless', 'double') and not item.other %} data-newfile{% endif %}
       {%- if kind == 'video' %} data-playlists="{{ item.playlists|map(attribute='name')|join(', ') }}"{% if r.dead %} data-dead{% endif %}{% endif %}
-      {%- if item.can_import %} data-import{% endif %}{% if item.what in ('removed', 'double', 'fileless', 'replaced', 'merged') %} data-insong{% endif %}>
+      {%- if item.can_import %} data-import{% endif %}{% if item.what in ('removed', 'double', 'fileless', 'replaced', 'merged', 'local') %} data-insong{% endif %}>
     <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select"></td>
-    <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what in ('removed', 'replaced', 'merged')) or 'Unknown video ' ~ r.key }}</a>
+    <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what in ('removed', 'replaced', 'merged', 'local')) or 'Unknown video ' ~ r.key }}</a>
       {% else %}{{ r.title }}{% endif %}
       {% if r.dead %}<span class="pill bad">Video gone</span>{% endif %}
       {% if item.song %}<div class="small muted">
         {{- {'double': 'Not imported: this song already has an audio file:', 'fileless': 'The missing audio file of', 'source': 'Found before as another source of',
              'removed': 'In your library, but not in ' ~ ('this playlist:' if item.playlists|length == 1 else 'these playlists:'),
              'replaced': 'Still in the YouTube playlist, but this song has another video now:',
+             'local': 'Still in the YouTube playlist, but this song is marked as local only:',
              'merged': 'Still in the YouTube playlist: its song was merged into',
              'maybe': 'Maybe you already have it:'}[item.what] }} <a href="/tracks/{{ item.song.id }}">{{ item.song.artist }} - {{ item.song.title }}</a></div>{% endif %}
       {% if item.twin %}<div class="small muted">Looks like the same song as “{{ item.twin }}” in this list: importing both makes two songs</div>{% endif %}

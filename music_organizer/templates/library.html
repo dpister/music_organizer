@@ -37,9 +37,38 @@
 {%- endmacro %}
 
 <div class="tabs">
-  {% for key, label, count in tabs %}
-  <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count" data-tab="{{ key }}">{{ count }}</span></a>
+  {% for key, label in quick %}
+  <a class="tab {% if status == key %}on{% endif %}" href="{{ link(status_=key) }}">{{ label }} <span class="count" data-tab="{{ key }}">{{ counts[key] }}</span></a>
   {% endfor %}
+  {# The state labels to show songs of: applied by its button, or when it closes with other ticks (script below) #}
+  {% macro tick(key, name, sub=false) -%}
+  <label class="menu-check{% if sub %} sub{% endif %}{% if not counts[key] %} zero{% endif %}"><input type="checkbox" value="{{ key }}" {% if key in chosen %}checked{% endif %}>
+    {{ name }} <span class="n" data-tab="{{ key }}">{{ counts[key] }}</span></label>
+  {%- endmacro %}
+  <details class="filtermenu" data-url="{{ link(status_='') }}">
+    <summary class="tab {% if chosen %}on{% endif %}" title="{{ 'Songs with any of: ' ~ chosen_words|join(', ') if chosen else 'Show the songs with certain state labels' }}">
+      {%- if not chosen %}Filter{% elif chosen_words|length == 1 %}Filter: {{ chosen_words[0] }}{% else %}Filter: {{ chosen|length }} labels{% endif %}
+      {% if chosen %}<span class="count" data-tab="filter">{{ found }}</span>{% endif %} {{ icon('chevron-down', 'caret') }}</summary>
+    <div class="filterpop">
+      <div class="filtercols">
+        {% for part, labels in filters.items() %}
+        <div class="filterpart">
+          <h4>{{ part }}</h4>
+          {% for key, name in labels.items() %}
+          {% for g, (gname, keys) in groups.items() if keys[0] == key %}
+          <label class="menu-check{% if not counts[g] %} zero{% endif %}"><input type="checkbox" data-group="{{ keys|join(',') }}"> {{ gname }} <span class="n" data-tab="{{ g }}">{{ counts[g] }}</span></label>
+          {% endfor %}
+          {{ tick(key, name, key in groups.values()|map(attribute=1)|sum(start=())) }}
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="row filterbtns">
+        <button type="button" class="primary" data-filter="apply">{{ L.filter_apply }}</button>
+        <button type="button" data-filter="clear">{{ L.filter_clear }}</button>
+      </div>
+    </div>
+  </details>
   <form class="search" method="get" action="/">
     <span class="search-icon">{{ icon('search') }}</span>
     <input type="search" name="q" value="{{ q }}" placeholder="Search title, artist, series…" autocomplete="off" aria-label="Search"
@@ -50,6 +79,47 @@
     {% if playlist %}<input type="hidden" name="playlist" value="{{ playlist }}">{% endif %}
   </form>
 </div>
+<script>
+  (() => {
+    const menu = document.querySelector('.filtermenu'), pop = menu.querySelector('.filterpop');
+    const boxes = [...menu.querySelectorAll('input[value]')], groups = [...menu.querySelectorAll('input[data-group]')];
+    const members = g => boxes.filter(b => g.dataset.group.split(',').includes(b.value));
+    const picked = () => boxes.filter(b => b.checked).map(b => b.value).join(',');
+    const show = () => groups.forEach(g => {  // ticked: all its labels are; dash: some
+      const n = members(g).filter(b => b.checked).length;
+      g.checked = n === members(g).length; g.indeterminate = n > 0 && !g.checked;
+    });
+    const was = picked();
+    const go = () => {
+      const keys = picked();
+      if (keys === was) { menu.open = false; return; }
+      location.href = menu.dataset.url + (keys ? 'status=' + keys : '');
+    };
+    menu.addEventListener('change', e => {
+      if (e.target.dataset.group) members(e.target).forEach(b => b.checked = e.target.checked);
+      show();
+    });
+    menu.addEventListener('click', e => {
+      const button = e.target.closest('[data-filter]');
+      if (!button) return;
+      if (button.dataset.filter === 'clear') { boxes.forEach(b => b.checked = false); show(); }
+      go();
+    });
+    document.addEventListener('click', e => { if (menu.open && !menu.contains(e.target) && !e.target.closest('a[href]')) go(); });
+    document.addEventListener('keydown', e => {  // Escape: closed, the ticks as they were
+      if (e.key !== 'Escape' || !menu.open) return;
+      boxes.forEach(b => b.checked = was.split(',').includes(b.value));
+      show(); menu.open = false;
+    });
+    menu.addEventListener('toggle', () => {  // inside the window, however narrow
+      if (!menu.open) return;
+      pop.style.left = '0px';
+      const r = pop.getBoundingClientRect(), room = document.documentElement.clientWidth - 12;
+      if (r.right > room) pop.style.left = Math.max(12 - r.left, room - r.right) + 'px';
+    });
+    show();
+  })();
+</script>
 
 {% if playlists %}
 {# One row of chips; when they don't fit in it, a dropdown instead (script below) #}
@@ -80,7 +150,7 @@
 
 <p class="help">
   Every song is looked up in music and anime databases; without a match, its names come from the YouTube video.<br>
-  An orange state label like <span class="step todo">Data?</span> means the song still needs work: click it for its actions.<br>
+  An orange state label like <span class="step todo">Unsure Data</span> means the song still needs work: click it for its actions.<br>
   Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
   Downloaded songs are also recognised by their audio. <br>
   Alternative spellings or names of an artist or anime can be configured on the <a href="/names">Names</a> page.
@@ -105,10 +175,12 @@
         <span class="steplabel">Video</span>
         <button name="action" value="video_check" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }}</button>
         <button name="action" value="video_find" data-job title="Search YouTube for other sources of the selected songs with the same length and version. Nothing is replaced: the sources wait in the song's Video menu (Show alternative sources), where you choose.">{{ L.video_find }}</button>
+        <button name="action" value="local_only" {{ ask_local_only(yt, true) }} title="The audio file is enough: the selected songs need no video, neither here nor in your YouTube playlists. Songs without an audio file are left alone; the sources stay known.">{{ L.local_only }}</button>
+        <button name="action" value="local_only_off" {{ ask_local_only(yt, false) }} title="The selected songs need a video again: without one they show under Unresolved state">{{ L.local_only_off }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Database</span>
-        <button name="action" value="db_accept" data-job title="Songs with an unsure database entry (Unsure): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
+        <button name="action" value="db_accept" data-job title="Songs with an unsure database entry (Unsure DB): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }}</button>
         <button name="action" value="db_search" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }}</button>
         <button name="action" value="db_own" data-job id="ownentry" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }} (Select one song.)">{{ L.db_own }}</button>
         <button name="action" value="db_approve" title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }}</button>
@@ -120,13 +192,12 @@
       <div class="row actrow">
         <span class="steplabel">Data</span>
         <button name="action" value="data_auto" data-job title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button>
-        <button name="action" value="data_approve" title="Title, artist, series and Info are right as they are (songs with an orange Data? state)">{{ L.data_approve }}</button>
+        <button name="action" value="data_approve" title="Title, artist, series and Info are right as they are (songs with an orange Unsure Data state)">{{ L.data_approve }}</button>
         <button name="action" value="data_unapprove" title="Take back your approval of the names">{{ L.data_unapprove }}</button>
       </div>
       <div class="row actrow">
         <span class="steplabel">Cover</span>
         <button name="action" value="cover_auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button>
-        <button name="action" value="cover_thumbnail" data-job title="The video's thumbnail, as your choice: a database match doesn't replace it.">{{ L.cover_thumbnail }}</button>
         <label class="btnlike" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
         <button name="action" value="cover_none" {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove Covers",
           one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove Cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }}</button>
@@ -357,13 +428,20 @@
       btn.form.requestSubmit(btn);
     });
   });
-  // Automatic Cover / Use YouTube thumbnail ask first when a selected song has a cover you uploaded
-  for (const btn of bar.querySelectorAll('[value=cover_auto], [value=cover_thumbnail]')) btn.addEventListener('click', () => {
+  // Automatic Cover asks first when a selected song has a cover you uploaded
+  for (const btn of bar.querySelectorAll('[value=cover_auto]')) btn.addEventListener('click', () => {
     const n = sels().filter(c => c.checked && c.hasAttribute('data-owncover')).length;
     if (n) Object.assign(btn.dataset, {confirm: 'Replace your own covers?', confirmOk: 'Replace covers',
       confirmText: `${n} of the selected songs ${n === 1 ? 'has a cover' : 'have covers'} you uploaded. ${n === 1 ? 'It is' : 'They are'} deleted.`});
     else delete btn.dataset.confirm;
   });
+  // Local only asks about YouTube only when a selected song has a video that can leave / go into a YouTube playlist
+  for (const [key, mark] of [['local_only', 'data-ytremove'], ['local_only_off', 'data-ytadd']]) {
+    const btn = bar.querySelector(`[value=${key}]`), title = btn.dataset.confirm;
+    if (title) btn.addEventListener('click', () => {
+      if (sels().some(c => c.checked && c.hasAttribute(mark))) btn.dataset.confirm = title; else delete btn.dataset.confirm;
+    });
+  }
   // "Upload my own Cover": one image for every selected song
   document.getElementById('bulkcover').addEventListener('change', async e => {
     const body = new FormData();
@@ -425,7 +503,7 @@
   document.body.addEventListener('htmx:afterSwap', e => { if (e.target.id === 'track-rows' || e.detail.target.id === 'track-rows') updateBar(); });
 
   // Live tabs: counts update while checks/downloads run, and songs move in/out of the current tab
-  // (e.g. leave "Needs fixing" once a database confirmed them). Not while you're editing or choosing.
+  // (e.g. leave "Unresolved state" once a database confirmed them). Not while you're editing or choosing.
   const shownIds = () => [...document.querySelectorAll('#track-rows tr[id^="track-"]')].map(tr => +tr.id.slice(6));
   const busy = () => document.querySelector('details.menu[open], #track-rows td.editing')
     || (document.activeElement && document.activeElement.closest && document.activeElement.closest('#track-rows'));
@@ -441,8 +519,9 @@
     const q = rowsQuery();
     try { state = await (await fetch(`/library-state?${q}${q ? '&' : ''}since=${since}`)).json(); } catch { return; }
     for (const [key, n] of Object.entries(state.counts)) {
-      const el = document.querySelector(`.count[data-tab="${key}"]`);
+      const el = document.querySelector(`.tabs [data-tab="${key}"]`);
       if (el && el.textContent !== String(n)) el.textContent = n;
+      if (el && el.matches('.n')) el.closest('label').classList.toggle('zero', !n);
     }
     const shown = shownIds(), want = state.ids.slice(0, Math.max(shown.length, 1));
     const shownSet = new Set(shown);

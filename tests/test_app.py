@@ -20,7 +20,7 @@ def test_pages_render(lemon):
         for url in ["/", "/?status=fix", "/playlists", "/import", "/settings", f"/tracks/{lemon.id}", "/jobs", "/names"]:
             assert client.get(url).status_code == 200, url
         r = client.get("/?status=fix&q=Lemon")
-        assert '<datalist id="labels-artist"><option value="Kenshi Yonezu">' in r.text and "Cover missing" in r.text
+        assert '<datalist id="labels-artist"><option value="Kenshi Yonezu">' in r.text and "Unresolved state" in r.text
 
 
 def test_inline_edit_hint_lock_and_empty_title(lemon):
@@ -80,18 +80,18 @@ def test_step_menus_order_and_options(env, session):
     with TestClient(the_app) as client:
         html = client.get("/").text
         row = html[html.index(f'id="track-{t.id}"'):]
-        order = [row.index(step(x)) for x in ("No Video", "Not in DB", "Data?", "No Cover")] + [row.index("Download</button>")]
+        order = [row.index(step(x)) for x in ("No Video", "Not in DB", "Unsure Data", "No Cover")] + [row.index("Download</button>")]
         assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
         assert not has_action(row, "db_wrong") and not has_action(row, "db_remove")  # it has no entry
-        for key in ("db_search", "db_own", "db_approve", "data_approve", "data_auto", "cover_auto", "cover_thumbnail",
+        for key in ("db_search", "db_own", "db_approve", "data_approve", "data_auto", "cover_auto",
                     "cover_upload", "cover_none"):
             assert has_action(row, key), key
-        assert "Not in database <span class=\"count\" data-tab=\"nodb\">1</span>" in html
-        assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html
+        assert 'data-tab="nodb">1<' in html and 'data-tab="notindb">1<' in html
+        assert "Unresolved state <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/db_approve")
         html = client.get("/").text
-        assert "Not in database <span class=\"count\" data-tab=\"nodb\">0</span>" in html
-        assert "Needs fixing <span class=\"count\" data-tab=\"fix\">1</span>" in html  # still has no video
+        assert 'data-tab="nodb">0<' in html and 'data-tab="dbapproved">1<' in html
+        assert "Unresolved state <span class=\"count\" data-tab=\"fix\">1</span>" in html  # still has no video
 
 
 def test_rows_refresh_themselves_while_work_is_pending(env, session):
@@ -224,7 +224,7 @@ def test_db_approve_removes_a_found_entry(env, session):
     session.commit()
     with TestClient(app) as client:
         row = client.post(f"/tracks/{t.id}/act/db_approve").text
-        assert step("DB approved") in row and "Search DB" not in row and "Data?" not in row
+        assert step("DB approved") in row and "Search DB" not in row and "Unsure Data" not in row
     session.expire_all()
     t = session.get(Track, t.id)
     assert (t.user_approved, t.db_status, t.db_id, t.db_rejected) == (True, "", "", [])
@@ -237,10 +237,10 @@ def test_data_flag_conflict_needs_fixing_and_can_be_approved(env, session):
     session.commit()
     with TestClient(app) as client:
         html = client.get("/").text
-        assert 'Data to check <span class="count" data-tab="data">1</span>' in html
-        assert step("Data?") in html and "Conflicting data: The video names A, not B" in html
+        assert 'data-tab="data">1<' in html
+        assert step("Unsure Data") in html and "Conflicting data: The video names A, not B" in html
         row = client.post(f"/tracks/{t.id}/act/data_approve").text
-        assert step("Data?") not in row and "Remove Data approval" in row
+        assert step("Unsure Data") not in row and "Remove Data approval" in row
         assert client.get("/library-state").json()["counts"]["data"] == 0
 
 
@@ -381,7 +381,7 @@ def _state(session, track_id):
 def test_remove_db_entry_resets_names_and_cover_without_a_wrong_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db_remove").text
-        assert step("Search DB") in row and step("Data?") in row and step("Thumbnail") in row
+        assert step("Search DB") in row and step("Unsure Data") in row and step("Thumbnail") in row
         assert not has_action(row, "db_remove") and not has_action(row, "db_wrong")  # nothing left to remove
     t, state = _state(session, matched_song.id)
     assert state == ("", "", False, "", False, "youtube")
@@ -495,7 +495,7 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
         box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Edit data</legend>")]
         order = [action_at(box, key) for key in ("db_accept", "db_search", "db_own", "db_approve", "db_unapprove",
                                                  "db_remove", "db_wrong", "db_forget", "data_auto", "data_approve",
-                                                 "data_unapprove", "cover_auto", "cover_thumbnail", "cover_upload",
+                                                 "data_unapprove", "cover_auto", "cover_upload",
                                                  "cover_none", "download", "reset_song")]
         assert order == sorted(order)
 
@@ -653,7 +653,7 @@ def test_own_entry_is_doubted_when_the_audio_points_elsewhere(matched_song, sess
     assert _state(session, t.id)[1][:2] == ("matched", "deezer:5")
 
 
-def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(matched_song, session, env, monkeypatch):
+def test_automatic_cover_follows_the_entry(matched_song, session, env, monkeypatch):
     from dataclasses import replace
 
     from music_organizer.app import job_check_db
@@ -664,10 +664,14 @@ def test_thumbnail_is_a_lasting_choice_and_automatic_cover_follows_the_entry(mat
     monkeypatch.setattr(musicdb, "PROVIDERS",
                         [lambda t, a: [musicdb.DbCandidate("Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c")]])
     with TestClient(app) as client:
-        row = client.post(f"/tracks/{matched_song.id}/act/cover_thumbnail").text
-        assert step("My thumbnail") in row
+        assert client.post(f"/tracks/{matched_song.id}/act/cover_thumbnail").status_code == 404  # (gone)
+        session.expire_all()
+        song = session.get(Track, matched_song.id)
+        song.cover_source = "thumbnail"  # chosen when that was possible: like any thumbnail now
+        session.commit()
+        assert "My thumbnail" not in client.get(f"/tracks/{song.id}/row").text
         job_check_db(_Ctx(), [matched_song.id])
-        assert _state(session, matched_song.id)[1][5] == "thumbnail"  # the match didn't replace your choice
+        assert _state(session, matched_song.id)[1][5] == "database"
         assert step("Cover") in client.post(f"/tracks/{matched_song.id}/act/cover_auto").text
         assert _state(session, matched_song.id)[1][5] == "database"
         client.post(f"/tracks/{matched_song.id}/act/db_remove")
@@ -719,7 +723,7 @@ def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
 
     with TestClient(app) as client:
         page = client.get(f"/playlists/{pl.id}").text
-        for label in ("No Video", "Search DB", "Data?", "No Cover", "No Audio File"):  # all five states of a new song
+        for label in ("No Video", "Search DB", "Unsure Data", "No Cover", "No Audio File"):  # all five states of a new song
             assert f">{label}</span>" in page, label
         assert 'class="grip"' in page and "Move up" not in page
         assert client.post(f"/playlists/{pl.id}/order", data={"ids": [three, one, two]}).status_code == 200
@@ -827,7 +831,7 @@ def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
     for part in (box, row):
         assert part.count('<details class="menu">') == 4 and "No Audio File" not in part  # Video, Database, Data, Cover
         assert f'hx-post="/tracks/{t.id}/act/db_search"' in part and f'hx-post="/tracks/{t.id}/act/cover_auto"' in part
-    assert box.index("No Video") < box.index("Not in DB") < box.index("Data?") < box.index("No Cover") < box.index("Download")
+    assert box.index("No Video") < box.index("Not in DB") < box.index("Unsure Data") < box.index("No Cover") < box.index("Download")
     # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
     assert 'hx-target="closest tr"' in row and 'name="back"' in row
     assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 8

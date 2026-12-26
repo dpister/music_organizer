@@ -2,14 +2,16 @@
 only start a job (docs/pages.md)."""
 import time
 
+from conftest import has_action, make_mp3, step
 from fastapi.testclient import TestClient
 from sqlalchemy import update
+from sqlmodel import select
 
 import music_organizer.app as app_module
 from music_organizer.app import app
 from music_organizer.config import load_config
-from music_organizer.db.models import AudioFile, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
-from music_organizer.services import edits, jobs, rows, untracked, videos
+from music_organizer.db.models import Action, AudioFile, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.services import edits, history, jobs, rows, untracked, videos
 from music_organizer.services.library import audio_file_for, playlists_of, preferred_source
 
 
@@ -234,3 +236,117 @@ def test_names_page_hints_are_worked_out_again_only_after_a_change_of_names(env,
         session.commit()
         page = client.get("/names?kind=artist").text
     assert worked == ["artist", "artist"] and "spelled almost the same" in page
+
+
+def _state(client, status=""):
+    state = client.get(f"/library-state?status={status}").json()
+    return state["ids"], state["counts"]
+
+
+def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
+    fine = {"db_status": "matched", "data_status": "confident", "cover_path": "x.jpg", "cover_source": "database"}
+    songs = {name: Track(title=name, **{**fine, **changed}) for name, changed in {
+        "fine": {}, "gone": {}, "blocked": {}, "novideo": {}, "unsure": {"db_status": "doubt"}, "searched": {"db_dirty": True},
+        "notindb": {"db_status": "not_found"}, "data": {"data_status": "conflict"},
+        "nocover": {"cover_path": None, "cover_source": ""}, "chosen": {"cover_path": None, "cover_source": "none"},
+        "notinpl": {}, "stillinpl": {}}.items()}
+    session.add_all(songs.values())
+    pl = Playlist(name="From YouTube", origin_url="https://www.youtube.com/playlist?list=PL1", video_count=3)
+    session.add(pl)
+    session.flush()
+    for name, t in songs.items():
+        if name != "novideo":
+            state = name if name in ("gone", "blocked") else ""
+            session.add(Source(track_id=t.id, external_id=name, url=f"https://youtu.be/{name}", video_state=state, alive=not state))
+    session.add(PlaylistEntry(playlist_id=pl.id, track_id=songs["notinpl"].id, position=0))
+    session.add(Untracked(kind="video", key="stillinpl", playlist_ids=[pl.id]))
+    session.commit()
+    ids = {name: t.id for name, t in songs.items()}
+
+    def shown(client, status):
+        return {name for name, i in ids.items() if i in _state(client, status)[0]}
+
+    with TestClient(app) as client:
+        assert shown(client, "") == shown(client, "nonsense") == set(ids)
+        assert shown(client, "fix") == {"gone", "blocked", "novideo", "unsure", "searched", "notindb", "data", "nocover",
+                                         "notinpl", "stillinpl"}
+        assert shown(client, "rec") == {"notinpl", "stillinpl"}  # (a link from before)
+        assert shown(client, "unsure") == {"unsure"} and shown(client, "unsure,data") == {"unsure", "data"}
+        assert shown(client, "nodb") == {"unsure", "searched", "notindb"}
+        assert shown(client, "dead") == {"gone", "blocked", "novideo"}  # (a link from before)
+        assert shown(client, "nocover") == {"nocover", "chosen"}
+        counts = _state(client, "unsure,data")[1]
+        assert (counts["filter"], counts["nodb"], counts["inaccessible"], counts["notinpl"]) == (2, 3, 2, 1)
+        # the button: its plain name, one label or a whole group by name, several as a number; lit when it filters
+        page = client.get("/").text
+        assert ">Filter\n" in page and 'summary class="tab "' in page
+        assert "Filter: Unsure DB" in client.get("/?status=unsure").text
+        assert "Filter: No confirmed DB entry" in client.get("/?status=nodb").text
+        page = client.get("/?status=unsure,data").text
+        assert "Filter: 2 labels" in page and 'summary class="tab on"' in page
+
+
+def test_age_restricted_needs_action_only_while_it_cant_be_downloaded(env, session):
+    lib = load_config().library_path
+    for i in (1, 2):
+        session.add(Track(id=i, title=f"Song {i}", user_approved=True, cover_source="none"))
+        session.flush()
+        session.add(Source(track_id=i, external_id=f"v{i}", url=f"https://youtu.be/v{i}", video_state="age"))
+    session.add(AudioFile(track_id=2, path="Song 2.opus"))
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / "Song 2.opus").write_bytes(b"x")
+    session.commit()
+    with TestClient(app) as client:
+        assert _state(client, "fix")[0] == _state(client, "age")[0] == [1]
+
+
+def test_local_only_song_needs_no_video(env, session):
+    """Marked by you: a song with its audio file. Nothing is asked of its video; without the file the mark says nothing.
+    Undo takes it back."""
+    lib = load_config().library_path
+    lib.mkdir(parents=True, exist_ok=True)
+    for i, name in enumerate(("no video", "gone", "no file", "plays"), start=1):
+        session.add(Track(id=i, title=name, user_approved=True, cover_source="none"))
+        session.flush()
+        if name != "no file":
+            session.add(AudioFile(track_id=i, path=f"{i}.mp3"))
+            make_mp3(lib / f"{i}.mp3")
+        if name in ("gone", "plays"):
+            session.add(Source(track_id=i, external_id=f"v{i}", url=f"https://youtu.be/v{i}", alive=name == "plays",
+                               video_state="gone" if name == "gone" else ""))
+    session.commit()
+    with TestClient(app) as client:
+        assert sorted(_state(client, "fix")[0]) == [1, 2, 3]
+        assert has_action(client.get("/tracks/1/row").text, "local_only")
+        assert not has_action(client.get("/tracks/3/row").text, "local_only")
+        client.post("/tracks/bulk", data={"action": "local_only", "ids": [1, 2, 3, 4]})
+        jobs.wait_idle()
+        assert sorted(_state(client, "localonly")[0]) == [1, 2, 4] and _state(client, "fix")[0] == [3]
+        row = client.get("/tracks/2/row").text
+        assert step("Local only") in row and has_action(row, "local_only_off") and 'class="dead"' not in row
+        client.post("/tracks/2/act/local_only_off")
+        assert sorted(_state(client, "fix")[0]) == [2, 3]
+        act = session.exec(select(Action).where(Action.track_id == 1, Action.key == "local_only")).one()
+        history.undo(session, act)
+        session.commit()
+        assert sorted(_state(client, "fix")[0]) == [1, 2, 3]
+        client.post("/tracks/1/act/local_only")
+        jobs.wait_idle()
+        path = session.exec(select(AudioFile.path).where(AudioFile.track_id == 1)).one()
+        (lib / path).unlink()
+        rows.changes.touch([1])
+        assert sorted(_state(client, "fix")[0]) == [1, 2, 3]
+
+
+def test_number_at_library_is_unresolved(env, session, monkeypatch):
+    monkeypatch.setattr(app_module, "_unresolved_kept", None)
+    session.add_all([Track(id=i, title=f"Song {i}", user_approved=True, cover_source="none") for i in (1, 2)])
+    session.commit()
+    with TestClient(app) as client:
+        assert client.get("/library-state").json()["counts"]["fix"] == app_module.unresolved_count() == 2  # no video
+        assert 'title="Unresolved state: 2 songs">2<' in client.get("/names").text
+        session.add(Source(track_id=1, external_id="v1", url="https://youtu.be/v1"))
+        session.commit()
+        app_module._unresolved_kept = (*app_module._unresolved_kept[:2], 0.0, app_module._unresolved_kept[3])  # (worked out at once)
+        page = client.get("/jobs").text  # the jobs panel keeps it up to date
+        assert 'title="Unresolved state: 1 song">1<' in page and 'id="unresolved-badge" class="navcount" hx-swap-oob="true"' in page

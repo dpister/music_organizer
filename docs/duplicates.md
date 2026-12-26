@@ -8,7 +8,7 @@ Each sign is enough on its own:
 - **Sound:** stored fingerprints of the files compared (first two minutes, ≥ 90 %, any shift, so a longer intro doesn't
   matter). Measured on 183 songs: two sources of one song 92 %, the most alike other pair 57 %. TV size, live or sped-up
   versions don't sound the same.
-- **Entry:** both matched (not Unsure) to the same database entry, same version.
+- **Entry:** both matched (not Unsure DB) to the same database entry, same version.
 - **Names:** same title and version and an artist in common (any script, `romaji.fold`; `duplicates.Names`, also used
   before an import). The title alone says nothing
   ("Again" by YUI and by Masaru Yokoyama).
@@ -18,7 +18,7 @@ Names and entries are compared whenever songs are shown. The sound is compared i
 fingerprint is listened to first (needs fpcalc, not an AcoustID key). All local: nothing is sent.
 
 Shown as *Possible duplicate* under the title, tab *Duplicates?*, and on the song page with the reasons, both videos and
-both files. Not part of *Needs fixing*. **Not a duplicate** hides it on both songs for good (`DuplicatePair.different`);
+both files. Under *Unresolved state*. **Not a duplicate** hides it on both songs for good (`DuplicatePair.different`);
 *Might be a duplicate* takes that back.
 
 ## Merging two songs (`duplicates.merge`)

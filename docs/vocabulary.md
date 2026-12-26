@@ -11,6 +11,10 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The source a song uses (`library.preferred_source`); the first State part | **Video** (label), the song's video | `video`, `src` | upload |
 | A source found by *Find another source*, not chosen yet | **suggestion** | `Source.suggested` | |
 | A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
+| A song whose audio file is enough: no video needed, not in YouTube playlists | **Local only** (label), *Mark as local only* | `local_only` | offline |
+| A video gone, blocked, members only, or 18+ and not downloadable | **inaccessible** (filter) | `inaccessible` | |
+| A song with an orange or red state label (but Download), or a possible duplicate | **Unresolved state** (filter) | `unresolved` | needs fixing, action needed |
+| A choice of songs in the Library | **filter** | `status`, `FILTERS` | tab |
 | The window that shows sources one by one (`_picker.html`) | **source window** | picker | upload window |
 | The file of a song on disk | **audio file**; the State part **Audio File** | `AudioFile`, `file` | file (UI, alone) |
 | Who uploaded a source | **channel** | `Source.uploader` (yt-dlp's name) | uploader (UI) |
@@ -20,7 +24,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | A field you set: kept until reset | **lock** (verb and noun: "locked") | `locked_fields` | edited by hand, manual, your edit |
 | Nightcore / slowed / instrumental… | **version** | `variant` | variant (UI; "variant" is only a spelling variant) |
 | A database's record of a song | **entry**, *DB Entry* | `db_id`, entry | match (for the entry) |
-| One label of the State column (Video, Search DB, Data?, My Cover…) | **state label** | `.step` | flag |
+| One label of the State column (Video, Search DB, Unsure Data, My Cover…) | **state label** | `.step` | flag |
 | Series, game or album of a song | **series**; headers *Series / Game / Album*, short *Origin* | `series` | (`Source.origin` is where a source came from) |
 | YouTube | **YouTube** | `youtube` | Youtube |
 
@@ -33,8 +37,7 @@ Either word, whichever is shorter or says more in that place:
 ## Capitals
 - In action names (`app.ACTIONS`), confirmation buttons and state labels the **part words** are capitalized: Video,
   Database / DB, DB Entry, Data, Cover, Audio File, and **Song** where it means the whole song (*Reset Song*, *Delete
-  Song*, *Merge into this Song*). Other words are lower case: *Find another source*, *Mark wrong source*, *No Cover*,
-  *My thumbnail*.
+  Song*, *Merge into this Song*). Other words are lower case: *Find another source*, *Mark wrong source*, *No Cover*.
 - In running text (tooltips, notes, messages, docs prose) they are ordinary words: "the song's video", "its cover".
 - **DB** in action names and state labels (*Search DB*, *Not in DB*, *DB approved*); **database** in running text and
   in the state label *Database*.

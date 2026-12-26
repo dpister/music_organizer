@@ -51,14 +51,14 @@ from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, V
 from music_organizer.services import duplicates, history, jobs, library_dir, replay, search, tools, untracked, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
-    PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
+    playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
     names_source, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
     approve, check_track, forget_wrong_entries, has_entry, mark_not_found, might_be_found_now,
     redetect_cover,
-    remove_cover, remove_entry, unapprove, use_thumbnail,
+    OWN_COVERS, remove_cover, remove_entry, unapprove,
 )
 from music_organizer.services import aliases as alias_service
 from music_organizer.services import rows as rows_service
@@ -146,7 +146,6 @@ ACTIONS = {
     "data_approve": ("circle-check", "Approve Data"),
     "data_unapprove": ("x", "Remove Data approval"),
     "cover_auto": ("wand-sparkles", "Automatic Cover"),
-    "cover_thumbnail": ("square-play", "Use YouTube thumbnail"),
     "cover_upload": ("upload", "Upload my own Cover"),
     "cover_none": ("image-off", "No Cover"),
     "download": ("download", "Download"),
@@ -156,6 +155,8 @@ ACTIONS = {
     "video_search": ("external-link", "Search on YouTube"),
     "video_add": ("link", "Add source link"),
     "video_youtube": ("square-play", "Replace Video on YouTube"),
+    "local_only": ("check", "Mark as local only"),
+    "local_only_off": ("x", "Remove local only mark"),
     "video_local": ("check", "Replace source link locally"),
     "video_next": ("arrow-right", "Show next"),
     "video_next_search": ("search", "Find something else"),  # instead of video_next on the last source
@@ -179,6 +180,8 @@ ACTIONS = {
     "jobs_show": ("panel-right-open", "Show the jobs panel"),
     "actions_hide": ("chevron-up", "Hide the buttons"),
     "actions_show": ("chevron-down", "Show the buttons"),
+    "filter_apply": ("check", "Show songs"),
+    "filter_clear": ("x", "Clear filter"),
     "library_open": ("folder-open", "Open another library"),
     "library_move": ("folder-input", "Move library here"),
     "shortcut_here": ("link", "Make a shortcut here"),
@@ -307,6 +310,45 @@ def _playlist_questions(pl: Playlist, add: bool, yt: YouTubeAccess, r: dict | No
         return playlist_question(pl, f"“{r['t'].title}”", add, yt, r), None
     return (playlist_question(pl, "The selected songs", add, yt, many=True),
             playlist_question(pl, "The selected song", add, yt))
+
+
+def local_only_lists(yt: YouTubeAccess, on: bool, r: dict) -> tuple[list[Playlist], str]:
+    """(the YouTube playlists the song's video can leave (on) or be added to again when it is (un)marked as local
+    only, why that isn't possible). No playlists: YouTube is no question, as for a song without a YouTube video."""
+    lists = r["on_lists"] if on else r["missing_lists"]
+    if yt.why or not lists or (not on and (r["src"] is None or r["src"].platform != "youtube")):
+        return [], ""
+    if not on and r["dead"]:
+        return lists, "its video is gone"
+    allowed = [pl for pl in lists if not yt.for_playlist(pl)]
+    return (allowed, "") if allowed else (lists, yt.for_playlist(lists[0]))
+
+
+def ask_local_only(yt: YouTubeAccess, on: bool, r: dict | None = None) -> Markup:
+    """Mark as local only (on) / Remove local only mark: with a sign-in that works, asks whether the video also leaves
+    the YouTube playlists / is added to them again. Without one, or where YouTube is no question: nothing is asked.
+    r: the song (track_view), None: the selected songs (library.html asks only if it matters for one of them)."""
+    lists, why = local_only_lists(yt, on, r) if r else ([], "")
+    if yt.why or (r and not lists):
+        return Markup("")
+
+    def question(many: bool) -> tuple:
+        what = f"“{r['t'].title}”" if r else "The selected songs" if many else "The selected song"
+        it, s = ("their videos", "s") if many else ("its video", "" if r and len(lists) == 1 else "s")
+        names = " “" + "”, “".join(pl.name for pl in lists) + "”" if r else ""
+        if on:
+            return (f"Mark {'the selected songs' if many else 'this song'} as local only?",
+                    f"{what} {'stay' if many else 'stays'} in your library and in the LibSync playlists, without needing a video.",
+                    "A video that stays in a YouTube playlist is listed on the Import page.", N_LOCAL_ONLY[on],
+                    [confirm_option("youtube", f"Also remove {it} from your YouTube playlist{s}{names}", why_not=why)])
+        return (f"Remove the local only mark{'s' if many else ''}?", f"{what} {'need' if many else 'needs'} a video again.", "",
+                N_LOCAL_ONLY[on],
+                [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end)", why_not=why)])
+    attrs = confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
+    return attrs if on else attrs + Markup(" data-confirm-adds")
+
+
+N_LOCAL_ONLY = {True: ACTIONS["local_only"][1], False: ACTIONS["local_only_off"][1]}
 
 
 def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
@@ -440,11 +482,12 @@ ACTION_LABELS = {key: icon(ic) + Markup(" ") + name for key, (ic, name) in ACTIO
 ACTION_ICONS = {key: icon(ic) for key, (ic, _name) in ACTIONS.items()}  # an icon-only button (its name on hover)
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
-                  "\"Unsure\" until you use it.")
+                  "\"Unsure DB\" until you use it.")
 templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
                              L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon,
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
-                             ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
+                             ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
+                             local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
@@ -484,7 +527,34 @@ def ago(when: datetime) -> str:
     return "just now"
 
 
-templates.env.globals.update(untracked_count=untracked_count, country_label=countries.label)
+
+
+_unresolved_kept: tuple[int, float, float, int] | None = None  # (version of its tables, when, how long it took, the number)
+UNRESOLVED_TABLES = (*UNTRACKED_TABLES, "duplicatepair")
+
+
+def unresolved_count() -> int:
+    """The number at "Library" in the navigation bar: songs under Unresolved state. On every page and with the jobs panel
+    every 2 s: worked out again after a write to a table it reads, or after STATE_KEPT_FOR (a file deleted outside
+    the app); while a job writes all the time, at most a tenth of the time goes into it."""
+    global _unresolved_kept
+    if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
+        return 0
+    writes, start = rows_service.changes.version(*UNRESOLVED_TABLES), time.monotonic()
+    if _unresolved_kept is not None:
+        kept, at, took, n = _unresolved_kept
+        if start - at < (STATE_KEPT_FOR if kept == writes else 10 * took):
+            return n
+    with Session(get_engine()) as s:
+        c, tracks = cfg(), list(s.exec(select(Track)))
+        pre, shared = rows_service.prefetch(s, tracks), _shared(s, c)
+        n = sum(_light_view(s, c, t, pre, shared, filename=False)["unresolved"] for t in tracks)
+    now = time.monotonic()
+    _unresolved_kept = (writes, now, now - start, n)
+    return n
+
+
+templates.env.globals.update(untracked_count=untracked_count, unresolved_count=unresolved_count, country_label=countries.label)
 templates.env.filters["ago"] = ago
 
 
@@ -898,14 +968,14 @@ def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unre
     return run_check(s, track, c, chosen, entry)
 
 
-def job_covers(ctx: jobs.JobContext, track_ids: list[int], what: str) -> str:
-    """Bulk cover actions. what: auto ("Automatic Cover") | thumbnail ("Use YouTube thumbnail")."""
+def job_covers(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """"Automatic Cover" for several songs."""
     c, batch = cfg(), history.new_batch()
     done = 0
 
     def cover(s: Session, track: Track) -> bool:
-        with history.action(s, track, f"cover_{what}", batch=batch):
-            got = redetect_cover(s, track, force=True) != "none" if what == "auto" else bool(use_thumbnail(s, track))
+        with history.action(s, track, "cover_auto", batch=batch):
+            got = redetect_cover(s, track, force=True) != "none"
         sync_track_file(s, track, c)
         return got
 
@@ -1195,55 +1265,88 @@ def track_views(session: Session, c: Config, tracks: list[Track]) -> list[dict]:
 
 def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Prefetch, shared: dict,
                 filename: bool = True) -> dict:
-    """What the tabs, their counts and the sorting need (STATUS_TABS, SORT_KEYS): no row is built for it.
+    """What the filters, their counts and the sorting need (QUICK_FILTERS, FILTERS, SORT_KEYS): no row is built for it.
     filename: also the file name (sorting by it; the name a song not downloaded will get takes a moment)."""
     src = pre.preferred_source(session, track)
     f = pre.files.get(track.id)
     has_file = file_exists(c, f)
     dead = src is not None and not src.alive
-    # Not in a database (and not approved by you) / no cover (and you didn't choose "no cover").
-    no_db = not track.user_approved and (track.db_status != "matched" or track.db_dirty)
-    no_cover = not track.cover_path and track.cover_source != "none"
-    data_conflict = track.data_conflict
+    missing, left = untracked.mismatch(session, src, pre.playlists[track.id], pre.places.get(track.id, {}))
+    age = src is not None and src.video_state == "age"
+    cookies = shared["cookies_set"] and shared["deno"]  # an 18+ video can be downloaded
+    local_only = track.local_only and has_file
+    missing_lists = [pl for pl in missing if not pl.gone]  # (where "Remove local only mark" can add it again)
+    if local_only:  # no video is wanted: only where one is left is worth a word (the Import page lists it)
+        missing, left = [], _lists_with(pre.all_playlists, pre.places.get(track.id, {}))
+    # The state labels the row shows (keys of FILTERS; "" for the plain green ones): the Video part's first.
+    video = ("localonly" if local_only else (src.video_state if src.video_state in DEAD_STATES else "gone") if dead
+             else "novideo" if src is None else ("" if cookies or has_file else "age") if age
+             else "notinpl" if missing else "stillinpl" if left else "")
+    labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track),
+              "dup" if shared["dups"].get(track.id) else ""} - {""}
+    # No Cover is fine when you chose it
+    needed = (labels & UNRESOLVED) - ({"nocover"} if track.cover_source == "none" else set())
     return {
-        "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead,
+        "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead, "age": age, "cookies": cookies,
+        "local_only": local_only, "labels": labels, "missing_lists": missing_lists,
+        "missing": [p.name for p in missing],  # YouTube playlists of the song that don't have its video
+        "left": [p.name for p in left],  # YouTube playlists that have the video, but not the song in LibSync (local only: all that have it)
         # Downloaded: the real file name. Not yet: the name it *will* get (same template).
         "filename": (Path(f.path).name if has_file else render_relative_path(track, c, c.audio_format).name)
         if filename else "",
-        "no_db": no_db, "no_cover": no_cover, "data_conflict": data_conflict,
-        "needs_fixing": dead or src is None or no_db or no_cover or data_conflict,
+        "unresolved": bool(needed),
         "playlists": [p.name for p in pre.playlists[track.id]],
         "duplicates": [(session.get(Track, d.other), d) for d in shared["dups"].get(track.id, [])],
     }
+
+
+def _lists_with(playlists: dict[int, Playlist], places: dict[str, list[int]]) -> list[Playlist]:
+    """The YouTube playlists that have one of the song's videos (places: untracked.on_youtube), by name."""
+    found = {pid: playlists[pid] for ids in places.values() for pid in ids if pid in playlists}
+    return sorted((pl for pl in found.values() if pl.origin_url), key=lambda pl: pl.name.lower())
+
+
+def _db_label(track: Track) -> str:
+    """The Database part's state label as a key of FILTERS ("" for Database)."""
+    if track.user_approved and not has_entry(track):
+        return "dbapproved"
+    if track.db_dirty or track.db_status in ("", "unavailable"):
+        return "search"
+    if track.db_status == "matched":
+        return ""
+    return "dbapproved" if track.user_approved else "unsure" if track.db_status == "doubt" else "notindb"
+
+
+def _cover_label(track: Track) -> str:
+    """The Cover part's state label as a key of FILTERS ("" for the entry's cover)."""
+    if not track.cover_path:
+        return "nocover"
+    return {"database": "", "manual": "mycover"}.get(track.cover_source, "thumbnail")
 
 
 def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Prefetch, shared: dict) -> dict:
     r = _light_view(session, c, track, pre, shared)
     src, dead = r["src"], r["dead"]
     pending = jobs.pending_for(track.id)
-    playlists = pre.playlists[track.id]
     places = pre.places[track.id]
-    missing, left = untracked.mismatch(session, src, playlists, places)
     return {
         **r,
         "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
         "queued": "download" in pending, "video_queued": bool({"videos", "youtube"} & pending),
         # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other sources found
-        "video": videos.video_label(src), "age": src is not None and src.video_state == "age",
-        "cookies": shared["cookies_set"] and shared["deno"],  # an 18+ video can be downloaded
+        "video": videos.video_label(src),
         "cookies_set": shared["cookies_set"], "deno": shared["deno"],
         "suggested": pre.alternatives(track, src),
         "search_url": search_url((videos.search_queries(session, track) or [track.title])[0])
         if src is None or not videos.usable(src) else "",
         "replacement": src is not None and src.replacement,
-        # YouTube playlists of the song that don't have its video; those where it can take the old one's place
-        "missing": [p.name for p in missing],
-        "left": [p.name for p in left],  # YouTube playlists that have the video, but not the song in LibSync
         # ids of the YouTube playlists with one of the song's videos, and of those with the one in use
+        "on_lists": _lists_with(pre.all_playlists, places),
         "on_youtube": {pid for ids in places.values() for pid in ids},
         "video_in": places.get(src.external_id, []) if src is not None else [],
+        # YouTube playlists where the song's video can take the old one's place
         "swap_in": [p.name for p, _old in untracked.replaceable(session, track, src)]
-        if missing and src is not None and not dead and src.platform == "youtube" else [],
+        if r["missing"] and src is not None and not dead and src.platform == "youtube" else [],
     }
 
 
@@ -1272,37 +1375,77 @@ def after_track_change(session: Session, track: Track) -> None:
 
 # ---------------- library ----------------
 
-STATUS_TABS = {
+# The library's filter (docs/ui.md#library-filters): `status` is one of QUICK_FILTERS, or keys of FILTERS joined by commas.
+QUICK_FILTERS = {
     "": ("All songs", lambda r: True),
-    "fix": ("Needs fixing", lambda r: r["needs_fixing"]),
+    "fix": ("Unresolved state", lambda r: r["unresolved"]),
     "missing": ("Not downloaded", lambda r: not r["has_file"] and not r["dead"]),
-    "dead": ("Video gone", lambda r: r["dead"] or not r["src"]),
-    "nodb": ("Not in database", lambda r: r["no_db"]),
-    "data": ("Data to check", lambda r: r["data_conflict"]),
-    "nocover": ("Cover missing", lambda r: r["no_cover"]),
-    "dup": ("Duplicates?", lambda r: bool(r["duplicates"])),
 }
+# The Filter dropdown: part of the song -> state labels (_light_view: "labels").
+FILTERS = {
+    "Video": {"gone": "Video gone", "blocked": "Blocked here", "members": "Members only",
+              "age": "18+ (can't download)", "novideo": "No Video", "localonly": "Local only",
+              "notinpl": "Not in playlist", "stillinpl": "Still in playlist"},
+    "Database": {"search": "Search DB", "unsure": "Unsure DB", "notindb": "Not in DB", "dbapproved": "DB approved"},
+    "Data": {"data": "Unsure Data"},
+    "Cover": {"nocover": "No Cover", "thumbnail": "Thumbnail", "mycover": "My Cover"},
+    "Other": {"dup": "Possible duplicate"},
+}
+FILTER_NAMES = {key: name for part in FILTERS.values() for key, name in part.items()}
+# One tick for several state labels (they are listed under it).
+FILTER_GROUPS = {
+    "inaccessible": ("Video inaccessible", ("gone", "blocked", "members", "age")),
+    "nodb": ("No confirmed DB entry", ("search", "unsure", "notindb")),
+}
+UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "unsure", "notindb", "data", "nocover",
+                 "notinpl", "stillinpl", "dup"}
+_OLD_STATUS = {"check": "fix", "review": "fix", "dead": "inaccessible,novideo", "rec": "notinpl,stillinpl,dup"}  # links from before
+
+
+def filter_keys(status: str) -> list[str]:
+    """The state labels a `status` picks, in the dropdown's order ([]: one of QUICK_FILTERS)."""
+    chosen = set()
+    for key in _OLD_STATUS.get(status, status).split(","):
+        chosen.update(FILTER_GROUPS[key][1] if key in FILTER_GROUPS else (key,))
+    return [key for key in FILTER_NAMES if key in chosen]
+
+
+def clean_status(status: str) -> str:
+    """`status` as the page's links have it ("" for what isn't known)."""
+    status = _OLD_STATUS.get(status, status)
+    return status if status in QUICK_FILTERS else ",".join(filter_keys(status))
+
+
+def filter_words(keys: list[str]) -> list[str]:
+    """The chosen labels in words, a whole group by its name."""
+    words, left = [], list(keys)
+    for name, group in FILTER_GROUPS.values():
+        if set(group) <= set(left):
+            words.append(name)
+            left = [k for k in left if k not in group]
+    return words + [FILTER_NAMES[k] for k in left]
+
+
 PAGE_ROWS = 150  # rows built at a time: the page comes with these, the next ones load while you scroll
 
 
 @dataclass
 class LibraryList:
-    songs: list[dict]  # the current tab's songs in display order: _light_view, no rows built
-    tabs: list[tuple[str, str, int]]  # (tab key, label, count)
+    songs: list[dict]  # the current filter's songs in display order: _light_view, no rows built
+    counts: dict[str, int]  # songs per key of QUICK_FILTERS, FILTERS and FILTER_GROUPS
     pre: rows_service.Prefetch
     shared: dict
 
     def rows(self, session: Session, c: Config, offset: int, limit: int | None) -> list[dict]:
         """Full rows of songs[offset:offset + limit] (limit None: to the end)."""
         part = self.songs[offset:None if limit is None else offset + limit]
-        rows_service.prefetch_places(session, self.pre, [r["t"] for r in part])
         return [_track_view(session, c, r["t"], self.pre, self.shared) for r in part]
 
 
 def library_list(session: Session, c: Config, q: str, playlist: int | None, status: str, sort: str,
                  dir: str) -> LibraryList:
-    """The songs of the current tab, in display order, and the tab counts: from the light view of every song of the
-    library (or of the search), without building a row."""
+    """The songs of the current filter (status: clean_status), in display order, and the counts of all filters: from
+    the light view of every song of the library (or of the search), without building a row."""
     stmt = select(Track)
     if playlist:
         stmt = stmt.join(PlaylistEntry, PlaylistEntry.track_id == Track.id).where(PlaylistEntry.playlist_id == playlist)
@@ -1312,17 +1455,23 @@ def library_list(session: Session, c: Config, q: str, playlist: int | None, stat
     tracks = list(session.exec(stmt))
     if q.strip():  # not only exact spellings, best matches first (services/search.py)
         tracks = search.filter_tracks(session, q, tracks)
-    pre, shared = rows_service.prefetch(session, tracks, places=False), _shared(session, c)
+    pre, shared = rows_service.prefetch(session, tracks), _shared(session, c)
     songs = [_light_view(session, c, t, pre, shared, filename=sort == "file") for t in tracks]
-    tabs = [(key, label, sum(1 for r in songs if pred(r))) for key, (label, pred) in STATUS_TABS.items()]
-    songs = [r for r in songs if STATUS_TABS.get(status, STATUS_TABS[""])[1](r)]
+    found = Counter(label for r in songs for label in r["labels"])
+    counts = {key: sum(1 for r in songs if pred(r)) for key, (_name, pred) in QUICK_FILTERS.items()}
+    counts |= {key: found[key] for key in FILTER_NAMES}
+    counts |= {key: sum(found[k] for k in group) for key, (_name, group) in FILTER_GROUPS.items()}  # (never two on a song)
+    if keys := set(filter_keys(status)):
+        songs = [r for r in songs if r["labels"] & keys]
+    else:
+        songs = [r for r in songs if QUICK_FILTERS.get(status, QUICK_FILTERS[""])[1](r)]
     if status == "dup":  # the songs that belong together one below the other
         songs.sort(key=lambda r: min(r["t"].id, *(d.other for _t, d in r["duplicates"])))
     if sort in SORT_KEYS:  # click a column header: ascending, click again: descending
         songs.sort(key=lambda r: (SORT_KEYS[sort](r) == "", SORT_KEYS[sort](r)), reverse=dir == "desc")
         if dir == "desc":  # keep empty values at the bottom either way
             songs.sort(key=lambda r: SORT_KEYS[sort](r) == "")
-    return LibraryList(songs, tabs, pre, shared)
+    return LibraryList(songs, counts, pre, shared)
 
 
 def _library_query(request: Request) -> str:
@@ -1335,15 +1484,16 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
             sort: str = "", dir: str = "asc", error: str = "", limit: int = 0):
     """limit: how many rows to build at once (the page drawn again after a change: as many as were shown)."""
     c = cfg()
-    if status in ("check", "review"):  # old links
-        status = "fix"
+    status = clean_status(status)
     since = rows_service.changes.seq()  # (before reading: a change made meanwhile is sent by the next poll)
     lst = library_list(session, c, q, playlist, status, sort, dir)
     limit = max(PAGE_ROWS, limit)
     rows = lst.rows(session, c, 0, limit)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
-                  tabs=lst.tabs, back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
+                  quick=[(key, name) for key, (name, _pred) in QUICK_FILTERS.items()], counts=lst.counts,
+                  filters=FILTERS, groups=FILTER_GROUPS, chosen=filter_keys(status),
+                  chosen_words=filter_words(filter_keys(status)), found=len(lst.songs), back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
                   labels=labels_found(session, c), sort=sort, dir=dir, error=error,
                   changed_count=len(changed_track_ids(session)), more=len(lst.songs) > len(rows),
                   next_offset=len(rows), query=_library_query(request), since=since, offset=0,
@@ -1357,8 +1507,7 @@ def library_more_rows(request: Request, session: SessionDep, q: str = "", playli
     """The next rows of the library page (scrolled to the end of the ones shown), with the row that asks for the
     ones after them. limit 0: all the rest ("Select all")."""
     c = cfg()
-    if status in ("check", "review"):
-        status = "fix"
+    status = clean_status(status)
     lst = library_list(session, c, q, playlist, status, sort, dir)
     rows = lst.rows(session, c, offset, PAGE_ROWS if limit is None else limit or None)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
@@ -1377,8 +1526,7 @@ def library_state(session: SessionDep, q: str = "", playlist: int | None = None,
     """Polled by the library page: the tab counts and the songs of the current tab in order (songs move in and out
     of tabs while checks and downloads run), and the songs changed since `since` (their rows are drawn again; "all":
     a change that can't say which). Builds no row."""
-    if status in ("check", "review"):
-        status = "fix"
+    status = clean_status(status)
     now = rows_service.changes.seq()
     changed = rows_service.changes.since(since) if since >= 0 else []
     key = (q, playlist, status, sort, dir)
@@ -1387,7 +1535,7 @@ def library_state(session: SessionDep, q: str = "", playlist: int | None = None,
         lst = library_list(session, cfg(), q, playlist, status, sort, dir)
         if len(_state_kept) > 20:
             _state_kept.clear()
-        kept = _state_kept[key] = (now, time.monotonic(), {"counts": {k: n for k, _label, n in lst.tabs},
+        kept = _state_kept[key] = (now, time.monotonic(), {"counts": {**lst.counts, "filter": len(lst.songs)},
                                                            "ids": [r["t"].id for r in lst.songs]})
     return JSONResponse({**kept[2], "seq": now, "changed": changed})
 
@@ -1499,7 +1647,7 @@ def reset_song(session: Session, track: Track) -> None:
     """"Reset Song": as if it had just been imported and never checked. The imported video, no sources found or
     added since, no database entry, no "wrong" marks, no hints, locks or approvals; names from the video, cover =
     the video's thumbnail (also instead of your own). The History stays, and Undo brings it all back."""
-    track.locked_fields, track.hinted_fields, track.db_rejected = [], [], []
+    track.locked_fields, track.hinted_fields, track.db_rejected, track.local_only = [], [], [], False
     videos.reset_sources(session, track)  # the imported video again; sources found or added since are forgotten
     session.flush()
     remove_entry(session, track)
@@ -1747,6 +1895,43 @@ def _replace_on_youtube(s: Session, track: Track, _text: str) -> str:
     return " | ".join(problems) or ("" if done else NOT_IN_PLAYLIST)
 
 
+def mark_local_only(s: Session, track: Track) -> None:
+    """"Mark as local only": the audio file is enough, no video is needed. Songs without a file are left alone."""
+    if file_exists(cfg(), audio_file_for(s, track.id)):
+        track.local_only = True
+
+
+def local_only_on_youtube(on: bool, actions: dict[int, int]) -> None:
+    """The YouTube part of (un)marking songs as local only, in the background: their videos leave the YouTube
+    playlists they are in, or the video in use goes into those of the song's playlists that don't have it.
+    actions: {song: its History entry}, which gets the steps."""
+    changes: dict[int, list[str]] = {}
+    steps: dict[str, tuple[int, int]] = {}
+    access = youtube_access(cfg())
+    with Session(get_engine()) as s:
+        for tid, action_id in actions.items():
+            track = s.get(Track, tid)
+            if track is None:
+                continue
+            src, places = preferred_source(s, track), untracked.on_youtube(s, track)
+            if on:
+                todo = [(pid, video) for video, ids in places.items() for pid in ids]
+            elif src is not None and src.platform == "youtube" and src.alive:
+                missing, _left = untracked.mismatch(s, src, playlists_of(s, tid), places)
+                todo = [(pl.id, src.external_id) for pl in missing if not pl.gone]
+            else:
+                todo = []
+            for pid, video in todo:
+                pl = s.get(Playlist, pid)
+                if pl is not None and pl.origin_url and not access.for_playlist(pl):
+                    changes.setdefault(pid, []).append(video)
+                    steps[video] = (tid, action_id)
+    if changes:
+        ids = list(dict.fromkeys(tid for tid, _action in steps.values()))
+        label = f"{'Remove' if on else 'Add'} the videos of {_songs(len(ids))} {'from' if on else 'to'} your YouTube playlists"
+        jobs.submit_tracks("youtube", label, job_change_youtube, ids, not on, changes, steps)
+
+
 SONG_ACTIONS: dict[str, SongAction] = {
     "db_search": SongAction(when=lambda t: not t.user_approved, job=_search),  # approved without DB entry: no search
     "db_accept": SongAction(when=lambda t: t.db_status == "doubt" and bool(t.db_id),
@@ -1765,25 +1950,25 @@ SONG_ACTIONS: dict[str, SongAction] = {
     "data_unapprove": SongAction(when=lambda t: t.data_approved, change=_set("data_approved", False)),
     "cover_auto": SongAction(change=_do(lambda s, t: redetect_cover(s, t, force=True)),
                              many=lambda ids: jobs.submit_tracks("covers", f"Covers of {_songs(len(ids))}", job_covers,
-                                                                 ids, "auto")),
-    "cover_thumbnail": SongAction(change=_do(use_thumbnail),
-                                  many=lambda ids: jobs.submit_tracks("covers", f"Covers of {_songs(len(ids))}",
-                                                                      job_covers, ids, "thumbnail")),
+                                                                 ids)),
     "cover_none": SongAction(change=_do(remove_cover)),
     "video_check": SongAction(job=_job("videos", "Check the videos of {}", job_check_videos)),
     "video_find": SongAction(job=_job("videos", "Find other sources of {}", job_find_sources)),
     "video_add": SongAction(one=True, change=lambda s, t, text: add_source_link(s, t, text)),
     "video_youtube": SongAction(one=True, change=_replace_on_youtube),
+    "local_only": SongAction(when=lambda t: not t.local_only, change=_do(mark_local_only)),
+    "local_only_off": SongAction(when=lambda t: t.local_only, change=_set("local_only", False)),
     "reset_song": SongAction(change=_do(reset_song),
                              many=lambda ids: jobs.submit_tracks("reset", f"Reset {_songs(len(ids))}", job_reset, ids)),
     "download": SongAction(job=_job("download", "Download {}", job_download)),
 }
 
 
-def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk: bool = False) -> str:
+def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk: bool = False,
+                    youtube: bool = False) -> str:
     """Run SONG_ACTIONS[key] for these songs (only those it acts on). Returns what went wrong, "" if nothing.
     bulk (the selection bar): `many` runs it, also for one song. Several songs: changes are one batch in the
-    History, their files follow in the background."""
+    History, their files follow in the background. youtube: local_only / local_only_off also on YouTube."""
     act = SONG_ACTIONS.get(key) or _404()
     tracks = [t for t in (tracks if isinstance(tracks, list) else [tracks]) if act.when(t)]
     if not tracks or (act.one and len(tracks) > 1):
@@ -1794,7 +1979,17 @@ def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk:
         act.many([t.id for t in tracks])
         return ""
     batch = history.new_batch() if len(tracks) > 1 else ""
-    problems = [song_change(t.id, key, lambda s, track: act.change(s, track, text), batch) for t in tracks]
+    entries: dict[int, int] = {}  # song -> its History entry, for the YouTube steps
+
+    def change(s: Session, track: Track) -> str:
+        was = track.local_only
+        problem = act.change(s, track, text)
+        if youtube and track.local_only != was and (rec := history.current(track.id)) is not None:
+            entries[track.id] = rec.action_id()
+        return problem
+    problems = [song_change(t.id, key, change, batch) for t in tracks]
+    if entries:
+        local_only_on_youtube(key == "local_only", entries)
     if len(tracks) == 1:
         with Session(get_engine()) as s:
             if (track := s.get(Track, tracks[0].id)) is not None:
@@ -1815,12 +2010,12 @@ def reveal_file(track_id: int, session: SessionDep):
 
 
 @app.post("/tracks/{track_id}/act/{key}", response_class=HTMLResponse)
-def row_action(request: Request, track_id: int, key: str, session: SessionDep):
+def row_action(request: Request, track_id: int, key: str, session: SessionDep, youtube: Annotated[bool, Form()] = False):
     """The state menus of a row post here (SONG_ACTIONS key; what you typed comes as HX-Prompt); returns the
     updated row, with what went wrong as an alert (library.html listens for app-alert)."""
     track = session.get(Track, track_id) or _404()
     session.close()  # (only read: a change has a session of its own)
-    problem = run_song_action(key, track, unquote(request.headers.get("HX-Prompt", "")))
+    problem = run_song_action(key, track, unquote(request.headers.get("HX-Prompt", "")), youtube=youtube)
     response = render_row(request, session, session.get(Track, track_id) or _404())
     if problem:
         response.headers["HX-Trigger"] = json.dumps({"app-alert": problem})
@@ -1980,7 +2175,7 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
         return done()
     if action in SONG_ACTIONS:
         session.close()  # (only read: each change has a session of its own)
-        return done(run_song_action(action, tracks, text, bulk=True))
+        return done(run_song_action(action, tracks, text, bulk=True, youtube=youtube))
     if action == "song_delete":
         if len(tracks) > 1:  # files tagged or recycled one by one: in the jobs panel
             jobs.submit_tracks("delete", f"Delete {_songs(len(tracks))}", job_delete, [t.id for t in tracks],
@@ -2294,7 +2489,7 @@ def lookup_after_pick(s: Session, track: Track, c: Config) -> None:
     """refresh_after_pick's names and cover (online: in a replay unit in a job)."""
     if c.music_db_lookup and not track.user_approved:
         run_check(s, track, c)
-    if not track.cover_path or track.cover_source in ("", "youtube"):
+    if not track.cover_path or track.cover_source not in (*OWN_COVERS, "database"):
         redetect_cover(s, track)
 
 

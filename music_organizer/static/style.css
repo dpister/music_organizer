@@ -28,7 +28,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 sys
 a { color: var(--accent); text-decoration: none; }
 a:hover { text-decoration: underline; }
 code { background: var(--chip); padding: 1px 5px; border-radius: 4px; }
-.top { display: flex; align-items: center; gap: 24px; height: var(--nav-h); padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 5; }
+.top { display: flex; align-items: center; gap: 24px; height: var(--nav-h); padding: 0 20px; background: var(--panel); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 6; }
 .brand { font-weight: 700; font-size: 16px; color: var(--text); }
 .top nav { display: flex; gap: 16px; flex-wrap: wrap; }
 /* Jobs panel / Restart / Quit: icon buttons at the right end of the bar */
@@ -832,3 +832,21 @@ a.btnlike:hover { text-decoration: none; border-color: var(--g500); }
 .pickrow .chips .chip { flex: none; white-space: nowrap; }
 .pickrow [name=new_playlist] { flex: none; }
 .stack .menu-check { flex-direction: row; font-weight: 400; }
+
+/* Library: the Filter dropdown, next to the quick filters */
+.filtermenu { position: relative; }
+.filtermenu > summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.filtermenu > summary::-webkit-details-marker { display: none; }
+.filterpop { position: absolute; left: 0; top: calc(100% + 8px); z-index: 5; width: max-content; max-width: calc(100vw - 24px);
+  background: var(--g900); border: 1px solid var(--g700); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .7); padding: 12px 14px; }
+.filtercols { columns: 3 200px; column-gap: 22px; }
+.filterpart { break-inside: avoid; padding-bottom: 12px; }
+.filterpart h4 { margin: 0 0 2px; font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.filterpart .menu-check { white-space: nowrap; padding: 3px 6px; }
+.filterpart .menu-check.sub { padding-left: 28px; }
+.filterpart .menu-check.zero { color: var(--g500); }
+.filterpart .menu-check input { width: 15px; height: 15px; margin: 0; flex: none; }
+.filterpart .n { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
+.filterbtns { border-top: 1px solid var(--g800); padding-top: 10px; }
+/* room for the numbers at Library and Import (up to three digits) */
+.top nav a:has(> .navcount:not([hidden])) { margin-right: 12px; }

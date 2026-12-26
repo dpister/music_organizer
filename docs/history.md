@@ -29,6 +29,7 @@ with history.action(session, track, "db_wrong"):
 | `title` … `year` | a name field: value and its mark (hint / lock) | both |
 | `entry` | `db_status`, source, id, url, note, cover url, `data_status`, `data_note`, `db_checked_at` | all |
 | `rejected` / `approval` / `data_approval` | wrong DB entries / `user_approved` / `data_approved` | all |
+| `local_only` | marked as local only | all |
 | `cover` | `cover_source`, path, hash of the image | source and image |
 | `video` | `preferred_source_id` | id |
 | `file` | the `AudioFile` row | exists, which source |
@@ -41,7 +42,7 @@ a file renamed after a name change don't count as changes of the part.
 
 ## Undo (`history.undo`)
 Puts back the "before" of every row, in this order: sources, video, playlists, file, cover, entry, wrong entries,
-approvals, names (with their marks; a title follows `aliases.follow`). `state` columns are put back only where they are
+approvals, local only, names (with their marks; a title follows `aliases.follow`). `state` columns are put back only where they are
 still as the action left them. Then the file is renamed and tagged (`after_track_change`).
 
 The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets `undone_by`. Undoing an Undo is a redo

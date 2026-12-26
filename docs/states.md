@@ -2,27 +2,28 @@
 
 The **State** column shows five independent parts: Video, Database, Data, Cover, Audio File. An action on one part often
 changes another: the actions are in [actions.md](actions.md) (Video actions: [sources.md](sources.md)). The row and
-the song page share the markup (`templates/_pipeline.html`). Library tabs built from these states: [ui.md](ui.md#library-tabs).
+the song page share the markup (`templates/_pipeline.html`). Library filters built from these states: [ui.md](ui.md#library-filters).
 
 ## Video
-One label, the first that fits: gone / blocked / members only, 18+, *Not in playlist*, *Still in playlist*, Video.
+One label, the first that fits: Local only, gone / blocked / members only, 18+, *Not in playlist*, *Still in playlist*, Video.
 The menu still names every playlist mismatch.
 
 | Label | `Source.video_state` | Meaning |
 |---|---|---|
 | Video | empty | Available. Dashed: a `replacement` stands in for a dead video; names stay those of the old one. |
-| Not in playlist (dashed, green) | empty | A YouTube playlist the song belongs to doesn't have its video (replaced only locally, removed on YouTube, or added to the playlist only in LibSync). From the last check (`untracked.mismatch`). |
-| Still in playlist (dashed, green) | empty | The song's video (or a former one) is in an imported YouTube playlist, but the song isn't in that playlist in LibSync. Also listed as untracked. |
+| Not in playlist (orange) | empty | A YouTube playlist the song belongs to doesn't have its video (replaced only locally, removed on YouTube, or added to the playlist only in LibSync). From the last check (`untracked.mismatch`). |
+| Still in playlist (orange) | empty | The song's video (or a former one) is in an imported YouTube playlist, but the song isn't in that playlist in LibSync. Also listed as untracked. |
 | Video gone | `gone` | Deleted, private, channel terminated. The import snapshot keeps the song. |
 | Blocked here | `blocked` | Not available in this country (also copyright blocks). |
 | Members only | `members` | Channel members / Premium only. |
-| 18+ | `age` | Needs an age-verified sign-in. Orange; green when cookies and Deno are set (then it downloads). Not dead. |
+| 18+ | `age` | Needs an age-verified sign-in. Orange; green when downloaded, or when cookies and Deno are set (then it downloads). Not dead. |
+| Local only (dashed, green) | `Track.local_only` | You said the audio file is enough: no video is needed, here or on YouTube, so no mismatch. A video left in a YouTube playlist is listed on the Import page ([sync.md](sync.md#the-list)). Without its file the song has the label it would have without the mark. |
 | No Video | | No source linked (imported from a file without a link: [sync.md](sync.md#importing-files)). |
 | Checking… | | A video check or source search is running. |
 
-- Gone, blocked and members are dead (`Source.alive` false, `ytdlp.DEAD_STATES`): tab *Video gone*, Audio File can't download.
+- Gone, blocked and members are dead (`Source.alive` false, `ytdlp.DEAD_STATES`): Audio File can't download.
   "Video gone (3)": sources found and waiting for your choice.
-- Neither mismatch label is in *Needs fixing*. Replacing a video on YouTube only touches playlists the song is in, so a
+- The mismatch labels are *Unresolved state*, like possible duplicates. Replacing a video on YouTube only touches playlists the song is in, so a
   mismatch can remain.
 - No action of another part changes the Video. Name resets go back to the song's own video (`library.names_source`:
   the preferred source, or the first non-replacement source), also when it is gone (its snapshot).
@@ -32,11 +33,11 @@ The menu still names every playlist mismatch.
 |---|---|---|
 | Search DB | `db_status` empty / `unavailable`, or `db_dirty` | Never searched, databases unreachable, or something the search relied on changed. |
 | Database | `matched` | An entry fits. |
-| Unsure | `doubt` | An entry was found but something doesn't fit (length, version, the video names something else); the note says what. |
+| Unsure DB | `doubt` | An entry was found but something doesn't fit (length, version, the video names something else); the note says what. |
 | Not in DB | `not_found` | Nothing found, or the found entry was marked wrong. |
 | DB approved | `user_approved` | You said no entry is needed. No entry; searches skip the song. |
 
-- **Has an entry:** Database, Unsure, or Search DB with an old `db_id`.
+- **Has an entry:** Database, Unsure DB, or Search DB with an old `db_id`.
 - **Databases unreachable** (`unavailable`): `app.run_check` puts back every Track column as it was before the check;
   a song without an entry keeps only `app.OFFLINE_COLUMNS` (its Database state says the check couldn't be done). A new
   column is covered without being listed. (Not a rollback: that would also undo what the caller did before.)
@@ -57,7 +58,7 @@ How far title, artist, series and Info can be trusted; judged at the end of ever
 |---|---|---|
 | Data (green) | `confident` | A matched entry fits the video and every name is readable. |
 | Data (dashed) | `data_approved`, or DB approved | You approved the names. |
-| Data? (orange) | `conflict`, `unverified`, empty | The video says something else (title, artist, series, or no artist), a name is only in Japanese script (unless hinted/locked), the names are a best guess from an Unsure entry, nothing confirmed them, or not judged yet. Tab *Data to check*. |
+| Unsure Data (orange) | `conflict`, `unverified`, empty | The video says something else (title, artist, series, or no artist), a name is only in Japanese script (unless hinted/locked), the names are a best guess from an Unsure DB entry, nothing confirmed them, or not judged yet. |
 
 A Data approval survives a search only if the judgement comes out exactly the same.
 
@@ -66,9 +67,8 @@ A Data approval survives a search only if the judgement comes out exactly the sa
 |---|---|---|
 | Cover | `database` | Automatic: the matched entry's cover. Exists only while matched. |
 | Thumbnail | `youtube` | Automatic: the video thumbnail (no matched entry). |
-| My thumbnail | `thumbnail` | The thumbnail, chosen by you. |
 | My Cover | `manual` | Uploaded by you. |
-| No Cover | `none` / empty | Chosen, or nothing could be loaded (*Cover missing* tab unless chosen). |
+| No Cover | `none` / empty | Chosen by you (dashed, green), or nothing could be loaded (orange, *Unresolved state*). |
 
 Own covers (`matching.OWN_COVERS`) are never replaced by anything automatic.
 

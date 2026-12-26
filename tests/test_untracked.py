@@ -206,11 +206,11 @@ def test_check_playlists_lists_new_videos_and_imports_them(env, session, monkeyp
     listing = [{"id": A, "title": "[Deleted video]"}, entry(B, "Aimer - Brave Shine"), {"id": C, "title": "[Private video]"}]
     monkeypatch.setattr(untracked, "fetch_playlist", lambda url, cfg: {"entries": listing})
     with TestClient(app) as client:
-        assert 'class="navcount" hidden' in client.get("/import").text
+        assert 'id="untracked-badge" class="navcount" hidden' in client.get("/import").text
         assert "every 1s" in client.post("/import/check").text.split("</section>")[0]
         jobs.wait_idle()
         page = client.get("/import").text
-        assert 'title="2 untracked songs to import">2</span>' in page and "Aimer - Brave Shine" in page
+        assert 'title="2 untracked songs to import or remove from YouTube">2</span>' in page and "Aimer - Brave Shine" in page
         assert page.count("· checked just now") == 2 and 'hx-swap-oob="true"' in client.get("/jobs").text
         session.expire_all()
         assert session.exec(select(Source).where(Source.external_id == A)).one().video_state == "gone"
@@ -275,7 +275,7 @@ def test_a_song_removed_from_its_playlist_is_listed(env, session, monkeypatch):
         client.post(f"/playlists/{pl.id}/tracks/{t.id}/remove")
         page = client.get("/import").text
         assert "In your library, but not in this playlist:" in page and "Add back" in page
-        assert 'title="1 untracked song to import">1</span>' in page
+        assert 'title="1 untracked song to import or remove from YouTube">1</span>' in page
         item, = untracked.listed(session, env)
         client.post("/import/untracked", data={"only": item.row.id})
         jobs.wait_idle()
@@ -715,6 +715,73 @@ def test_playlist_changes_on_youtube_too(env, session, linked):
         jobs.wait_idle()
     session.expire_all()
     assert playlist_names_for(session, t.id) == [] and yt.videos() == ["x1"]
+
+
+def test_local_only_song_and_its_youtube_playlist(env, session, linked):
+    """Marking asks whether the video leaves the YouTube playlist, removing the mark whether it goes in again. Left
+    there, the Import page lists it with a note."""
+    t, pl, yt = linked
+    with TestClient(app) as client:
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Also remove its video from your YouTube playlist " in row
+        # only here: listed, but nothing to import; no mismatch
+        row = client.post(f"/tracks/{t.id}/act/local_only", data={"youtube": "false"}).text
+        jobs.wait_idle()
+        assert "Local only" in row and "Still in playlist" not in row and "still in your YouTube playlist Mine" in row
+        session.expire_all()
+        item, = untracked.listed(session, env)
+        assert (item.what, item.can_import, [p.name for p in item.playlists]) == ("local", False, ["Mine"])
+        assert "marked as local only" in client.get("/import/untracked").text and untracked.count(session, env) == 1
+        assert playlist_names_for(session, t.id) == ["Mine"] and not yt.calls
+        # the mark removed: it is in the playlist, nothing to ask
+        assert "Also add its video" not in row
+        client.post(f"/tracks/{t.id}/act/local_only_off")
+        session.expire_all()
+        assert untracked.listed(session, env) == []
+        # marked again, also on YouTube
+        client.post(f"/tracks/{t.id}/act/local_only", data={"youtube": "true"})
+        jobs.wait_idle()
+        session.expire_all()
+        assert yt.videos() == ["x1"] and untracked.listed(session, env) == []
+        assert playlist_names_for(session, t.id) == ["Mine"]  # LibSync's playlist keeps the song
+        act = session.exec(select(Action).where(Action.key == "local_only").order_by(Action.id.desc())).first()
+        assert [s["op"] for s in history.youtube_steps(session, act)] == ["remove"]
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert "Not in playlist" not in row and "Also add its video to your YouTube playlist " in row
+        # the mark removed for selected songs, and added on YouTube again
+        client.post("/tracks/bulk", data={"action": "local_only_off", "ids": [t.id], "youtube": "true"})
+        jobs.wait_idle()
+        assert yt.videos() == ["x1", A] and "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
+        youtube_account._file().unlink()  # signed out: no question about YouTube
+        assert "Also remove its video from" not in client.get(f"/tracks/{t.id}/row").text
+
+
+@pytest.mark.parametrize("video, asks", [("none", False), ("soundcloud", False), ("plays", True), ("gone", True)])
+def test_removing_the_local_only_mark_asks_only_with_a_youtube_video(env, session, linked, video, asks):
+    """A song that never had a YouTube video, in a LibSync playlist that comes from YouTube: nothing is asked and
+    nothing goes to YouTube. A video that is gone: the option is greyed out and says so."""
+    t, pl, yt = linked
+    src = session.get(Source, t.preferred_source_id)
+    untracked.compare(session, pl, [])  # not in the YouTube playlist
+    yt.playlists["PL1"] = [("i1", "x1")]
+    t.local_only = True
+    if video == "none":
+        t.preferred_source_id = None
+        session.delete(src)
+    elif video == "soundcloud":
+        src.platform = "soundcloud"
+    elif video == "gone":
+        src.alive, src.video_state = False, "gone"
+    session.commit()
+    with TestClient(app) as client:
+        row = client.get(f"/tracks/{t.id}/row").text
+        assert ("Also add its video to your YouTube playlist" in row) == asks
+        assert ("its video is gone" in row) == (video == "gone") and ("data-ytadd" in row) == (video == "plays")
+        client.post(f"/tracks/{t.id}/act/local_only_off", data={"youtube": "true"})
+        jobs.wait_idle()
+        assert yt.videos() == (["x1", A] if video == "plays" else ["x1"])
+        session.expire_all()
+        assert not session.get(Track, t.id).local_only
 
 
 def test_changing_youtube_needs_the_sign_in(env, session, linked):

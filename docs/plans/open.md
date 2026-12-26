@@ -44,7 +44,8 @@ don't write, the open code review points; after the full library import).
 ## Pages
 - **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
 - **Simpler Actions box:** shorter names, fewer options; some only in a row's state menus or on the song page.
-- **Simpler filters:** a shorter list of filters at the top of the Library page.
+- **Unsure Data** only for real problems with the names (they contradict the video, the video names no artist, only in Japanese
+  script), not for what the Database label says already (best guess, not confirmed, not searched).
 
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).

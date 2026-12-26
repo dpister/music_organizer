@@ -1,1 +1,1 @@
-{% set n = untracked_count() %}<span id="untracked-badge" class="navcount"{% if oob %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %} title="{{ n }} untracked song{{ '' if n == 1 else 's' }} to import">{{ n }}</span>
+{% set n = untracked_count() %}<span id="untracked-badge" class="navcount"{% if oob %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %} title="{{ n }} untracked song{{ '' if n == 1 else 's' }} to import or remove from YouTube">{{ n }}</span>

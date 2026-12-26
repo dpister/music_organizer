@@ -14,10 +14,10 @@ Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill
 ### Search DB (`app.run_check`, the only search of one song)
 DB approved: skipped. Otherwise:
 1. Names back to the video (`naming.start_from_video`).
-2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure or Not in DB.
-3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure + names fit the video → entry's
-   names as best guess (`_apply_entry`), Data?. Unsure + video contradicts, or Not in DB → video's names (anime info
-   still filled in), Data?.
+2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure DB or Not in DB.
+3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure DB + names fit the video → entry's
+   names as best guess (`_apply_entry`), Unsure Data. Unsure DB + video contradicts, or Not in DB → video's names (anime info
+   still filled in), Unsure Data.
 4. Cover: automatic cover = entry's for Database, else thumbnail.
 5. Audio file renamed and retagged, embedded cover replaced.
 6. Databases unreachable: nothing changes.
@@ -27,7 +27,7 @@ The History gets one entry for the whole search: the net change, not the reset a
 **Search DB for changed songs** runs this for every song hinted or locked since its last search (`db_edited`). No selection.
 Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
 
-### Use found DB Entry (Unsure)
+### Use found DB Entry (Unsure DB)
 Re-runs the check with `accept=<db_id>`: the entry is read by id (not searched) and counts as a match, even where the
 video says otherwise. Data approved. Nothing else searched.
 
@@ -38,7 +38,7 @@ A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_f
 - Downloaded song: if AcoustID is sure the file is another artist's recording or another song of the same artists,
   the entry is doubted. MusicBrainz entries compare by recording id; Deezer/Apple by artist and title, with the
   fingerprint-vs-video rules (alternative names count; across scripts the artist decides).
-- Pass → Database. Fail → Unsure with the reason; names stay the video's unless only length/version is in doubt (best guess).
+- Pass → Database. Fail → Unsure DB with the reason; names stay the video's unless only length/version is in doubt (best guess).
 - Ends a DB approval; removes a wrong mark of that entry. An unreadable link changes nothing.
 
 ### Approve without DB Entry
@@ -53,7 +53,7 @@ Back to Search DB / Not in DB. Names and cover unchanged. Data orange unless app
 ### Remove DB Entry / Mark wrong DB Entry (songs with an entry)
 - Database: Search DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
 - Names back to the video (may ask the anime databases); a year the entry gave is removed.
-- Data? (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
+- Unsure Data (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
 - `app.reject_entry` (mark) / `drop_entry` (remove). From the selection bar: `app.job_bulk_entries`.
 
 ### Forget wrong DB Entries
@@ -62,7 +62,7 @@ List emptied (or one entry, from the song page) → Search DB (the last search l
 ## Data
 ### Fill in Data automatically (`app.fill_data`)
 - With an entry: re-read by id, names filled in as after a search that found it; nothing searched. Matched stays
-  matched; Unsure is judged again (best guess or video's names).
+  matched; Unsure DB is judged again (best guess or video's names).
 - Without: what an import of the video gives today.
 - Hints are overwritten and become automatic (the value isn't yours); locks stay. A year you gave stays when the song
   has no entry (only an entry has a year).
@@ -77,8 +77,14 @@ and by every action that removes the entry.
 ## Cover
 Only the cover (and the one in the file) changes.
 - **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched.
-- **Use YouTube thumbnail:** My thumbnail. **Upload my own Cover:** My Cover (Actions box: one image for all selected).
-- **No Cover.** Asks first; Automatic Cover / thumbnail also ask when they would replace an uploaded cover.
+- **Upload my own Cover:** My Cover (Actions box: one image for all selected).
+- **No Cover.** Asks first; Automatic Cover also asks when it would replace an uploaded cover.
+
+## Video
+**Mark as local only / Remove local only mark** (`app.mark_local_only`): sets / clears `Track.local_only`. Only for songs with
+an audio file; sources, names, LibSync playlists and the other parts stay. Reset Song ends it too. Signed in, the
+confirmation has an unticked box (`ask_local_only`, `local_only_on_youtube`): remove its videos from the YouTube
+playlists / add its video to those of its playlists that don't have it (at the end).
 
 ## Audio File
 **Download:** Audio File changes. Not in DB → Search DB if an AcoustID key is set (the next search listens). Nothing is

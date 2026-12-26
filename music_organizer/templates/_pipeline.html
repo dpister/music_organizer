@@ -14,15 +14,16 @@
   {% if r.video_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
   {% else %}
   <details class="menu">
-    {% if r.dead %}<summary class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}{% if r.src.title %}. It was: {{ r.src.title }}{% if r.src.uploader %} ({{ r.src.uploader }}){% endif %}{% endif %}">{{ r.video }}{% if r.suggested %} ({{ r.suggested|length }}){% endif %} {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif r.age %}<summary class="step {{ 'ok' if r.cookies else 'todo' }}" title="{{ 'The video is 18+: it downloads with the YouTube cookies in Settings' if r.cookies else 'The video is 18+: YouTube only plays it to a signed-in, age-verified account. ' ~ ('Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and download Deno') ~ ' in Settings, or use another source' }}">18+ {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif r.missing and r.src %}<summary class="step ok alt" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}">Not in playlist {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif r.left %}<summary class="step ok alt" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist">Still in playlist {{ icon('chevron-down', 'caret') }}</summary>
+    {% if r.local_only %}<summary class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.dead %}<summary class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}{% if r.src.title %}. It was: {{ r.src.title }}{% if r.src.uploader %} ({{ r.src.uploader }}){% endif %}{% endif %}">{{ r.video }}{% if r.suggested %} ({{ r.suggested|length }}){% endif %} {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.age %}<summary class="step {{ 'ok' if r.cookies or r.has_file else 'todo' }}" title="{{ 'The video is 18+: it downloads with the YouTube cookies in Settings' if r.cookies else 'The video is 18+: YouTube only plays it to a signed-in, age-verified account. ' ~ ('Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and download Deno') ~ ' in Settings, or use another source' }}">18+ {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.missing and r.src %}<summary class="step todo" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}">Not in playlist {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.left %}<summary class="step todo" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist">Still in playlist {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.src %}<summary class="step ok{% if r.replacement %} alt{% endif %}" title="{{ 'Another source of the same song stands in for the video that is gone (the names stay those of the old one)' if r.replacement else 'The YouTube video is available' }}">Video {{ icon('chevron-down', 'caret') }}</summary>
     {% else %}<summary class="step todo" title="No source linked yet">No Video {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if r.missing %}<div class="menu-note">Not in your YouTube playlist {{ r.missing|join(', ') }}{% if r.swap_in %}: the song's old video is still there{% endif %}</div>{% endif %}
-      {% if r.left %}<div class="menu-note">A video of it is still in your YouTube playlist {{ r.left|join(', ') }}, but not in that playlist in LibSync</div>{% endif %}
+      {% if r.left %}<div class="menu-note">A video of it is still in your YouTube playlist {{ r.left|join(', ') }}{{ ', although it is local only: the Import page can remove it' if r.local_only else ', but not in that playlist in LibSync' }}</div>{% endif %}
       {% if r.src and not r.dead %}<a class="menu-link" href="{{ r.src.url }}" target="_blank" rel="noopener">{{ icon('external-link') }} Open video</a>{% endif %}
       {% if r.dead or r.age or not r.src or r.suggested %}
       <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
@@ -31,6 +32,8 @@
       {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video, then Add source link">{{ L.video_search }}</a>{% endif %}
       <button type="button" hx-post="/tracks/{{ t.id }}/act/video_add" data-ask="{{ N.video_add }}" data-ask-text="{{ add_help }}" data-ask-placeholder="https://www.youtube.com/watch?v=…" data-ask-ok="{{ N.video_add }}" {{ swap_row|safe }} title="{{ add_help }}">{{ L.video_add }}</button>
       {% if r.src %}{{ act(t.id, 'video_check', L.video_check, 'Ask YouTube whether the video is still there (deleted, private, blocked here, members only or 18+)') }}{% endif %}
+      {% if t.local_only %}{{ act(t.id, 'local_only_off', L.local_only_off, 'The song needs a video again: without one it shows under Unresolved state', ask=ask_local_only(yt, false, r)) }}
+      {% elif r.has_file %}{{ act(t.id, 'local_only', L.local_only, 'The audio file is enough: the song needs no video, neither here nor in your YouTube playlists. Its sources stay known', ask=ask_local_only(yt, true, r)) }}{% endif %}
       {% if r.age and not r.cookies %}<a class="menu-link" href="/settings?tab=computer">{{ icon('arrow-right') }} {{ 'Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and Deno' }}</a>{% endif %}
       {% if not detail %}<a class="menu-link" href="/tracks/{{ t.id }}#sources">{{ icon('arrow-right') }} Show known sources</a>{% endif %}
     </div>
@@ -53,7 +56,7 @@
     {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<summary class="step todo" title="{{ db_tip }}">Search DB {{ icon('chevron-down', 'caret') }}</summary>
     {% elif matched %}<summary class="step ok" title="{{ db_tip }}">Database {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.user_approved %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif t.db_status == 'doubt' %}<summary class="step todo" title="{{ db_tip }}">Unsure {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.db_status == 'doubt' %}<summary class="step todo" title="{{ db_tip }}">Unsure DB {{ icon('chevron-down', 'caret') }}</summary>
     {% else %}<summary class="step todo" title="{{ db_tip }}">Not in DB {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if t.db_status == 'doubt' and not t.db_dirty %}<div class="menu-note">{{ t.db_note }}</div>{% endif %}
@@ -81,7 +84,7 @@
     {% set data_note = t.data_note or 'Not judged yet: search the databases' %}
     {% if t.data_status == 'confident' %}<summary class="step ok" title="{{ data_note }}">Data {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.data_approved or t.user_approved %}<summary class="step ok alt" title="Approved by you. {{ data_note }}">Data {{ icon('chevron-down', 'caret') }}</summary>
-    {% else %}<summary class="step todo" title="{{ data_note }}">Data? {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
+    {% else %}<summary class="step todo" title="{{ data_note }}">Unsure Data {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       <div class="menu-note">{% if t.data_status == 'conflict' %}Conflicting data: {% endif %}{{ data_note }}{% if t.data_approved or t.user_approved %} (approved by you){% endif %}</div>
       {{ act(t.id, 'data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.') }}
@@ -96,14 +99,13 @@
   <details class="menu">
     {% if t.cover_path and t.cover_source == 'database' %}<summary class="step ok" title="Official cover from {{ t.db_source or 'a database' }}">Cover {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.cover_path and t.cover_source == 'manual' %}<summary class="step ok alt" title="Uploaded by you">My Cover {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif t.cover_path and t.cover_source == 'thumbnail' %}<summary class="step ok alt" title="The video's thumbnail, chosen by you">My thumbnail {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.cover_path %}<summary class="step ok alt" title="The video's thumbnail (automatic: a matched database entry brings its cover)">Thumbnail {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.cover_source == 'none' %}<summary class="step ok alt" title="No cover, chosen by you">No Cover {{ icon('chevron-down', 'caret') }}</summary>
     {% else %}<summary class="step todo" title="No Cover">No Cover {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if t.cover_path %}<a class="menu-link" href="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" target="_blank" rel="noopener">{{ icon('external-link') }} View cover</a>{% endif %}
       {% set own_cover = C.cover_own if t.cover_path and t.cover_source == 'manual' else '' %}
       {{ act(t.id, 'cover_auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.', ask=own_cover) }}
-      {{ act(t.id, 'cover_thumbnail', L.cover_thumbnail, 'The video\'s thumbnail, as your choice: a database match doesn\'t replace it', ask=own_cover) }}
       <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
         {% if not detail %}<input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">{% endif %}{# no "back": return to the details page #}
         <label class="menu-link" title="Your cover is never replaced by a database search">{{ L.cover_upload }}<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>

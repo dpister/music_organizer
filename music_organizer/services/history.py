@@ -41,6 +41,7 @@ TRACK_GROUPS = {
     "rejected": ("db_rejected",),
     "approval": ("user_approved",),
     "data_approval": ("data_approved",),
+    "local_only": ("local_only",),
 }
 # Bookkeeping that follows the parts above. Put back by Undo where it is still as the action left it; never a reason
 # to refuse an Undo, and alone it makes no History entry.
@@ -57,7 +58,7 @@ LABELS = {
     "edit": "Edit", "reset_field": "Reset field", "undo": "Undo", "redo": "Redo", "lookup": "Look up with the new video",
     "playlist_add": "Add to playlist", "playlist_remove": "Remove from playlist", "playlist_category": "Playlist category",
     "cleanup": "Format clean-up", "names": "Names page", "import": "Import", "legacy": "Change",
-    "redetect": "Re-detect names",
+    "redetect": "Re-detect names", "cover_thumbnail": "Use YouTube thumbnail",  # (the last one no longer exists)
 }
 # Actions whose Undo the next search may take back: the page says how to keep it.
 SEARCHES = {"db_search", "db_accept", "data_auto", "video_check", "lookup", "redetect"}
@@ -405,7 +406,7 @@ def words(key: str, data: Any) -> str:
         return f"{what} in {data['db_source']}" if data.get("db_source") and status in ("matched", "doubt") else what
     if kind == "rejected":
         return ", ".join(data.get("db_rejected") or []) or "none"
-    if kind in ("approval", "data_approval"):
+    if kind in ("approval", "data_approval", "local_only"):
         return "yes" if any(data.values()) else "no"
     if kind == "cover":
         return {"database": "official cover", "manual": "your own", "youtube": "YouTube thumbnail", "file": "from the file",
@@ -447,7 +448,8 @@ def describe(session: Session, row: ChangeLog) -> tuple[str, str, str]:
     if kind == "merge":
         return "Merged", "", row.new_value
     return {"entry": "DB entry", "rejected": "Wrong DB entries", "approval": "Approved without DB entry",
-            "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "Audio File"}.get(kind, key), \
+            "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "Audio File",
+            "local_only": "Local only"}.get(kind, key), \
         row.old_value or "—", row.new_value or "—"
 
 
@@ -596,7 +598,7 @@ def undo(session: Session, act: Action, batch: str = "") -> Action:
     state = next((r for r in rows_of(session, act) if r.kind == "state"), None)
     with action(session, track, "redo" if redo else "undo", batch=batch, label=label, undo_of=act.id) as rec:
         for order in ("source", "video", "playlist", "file", "cover", "entry", "rejected", "approval",
-                      "data_approval", "field"):
+                      "data_approval", "local_only", "field"):
             for r in todo:
                 if r.kind == order:
                     _put_back(session, track, r, rec)

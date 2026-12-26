@@ -35,8 +35,8 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 | | year | Entry's year, only if empty. |
 | | series, Info | Anime songs only ([anime.md](anime.md)). |
 | | cover | Entry's cover. |
-| Search: Unsure, names fit the video | artist, title, year, series, Info | As a match ("best guess"), not the cover. |
-| Search: Unsure, video contradicts / not found | series, Info | Anime info only. Not found: title/artist only if the anime database has them swapped. |
+| Search: Unsure DB, names fit the video | artist, title, year, series, Info | As a match ("best guess"), not the cover. |
+| Search: Unsure DB, video contradicts / not found | series, Info | Anime info only. Not found: title/artist only if the anime database has them swapped. |
 | Use found DB Entry / Add own DB Entry | as a match | That one entry. |
 | Fill in Data automatically | name fields (hints too), year if empty | The song's entry if it has one, else the video. |
 | Merge (`duplicates.merge`) | artist, series, Info, year the kept song has none of | The merged song's, as hints (locked if locked there): [duplicates.md](duplicates.md#what-the-kept-song-gets). |
@@ -50,6 +50,6 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 - Version: only from the video or you. Category: only from the video, the playlist default or you. No database changes either.
 - Year: never overwritten; removed only with its entry (*Remove* / *Mark wrong DB Entry*, *Reset Song*).
 - Series and Info: only for the Anime category; the series only in a spelling AniList confirms.
-- A cover you chose (My thumbnail, My Cover, No Cover): only *Automatic Cover* and *Reset Song* replace it.
+- A cover you chose (My Cover, No Cover): only *Automatic Cover* and *Reset Song* replace it.
 - Databases unreachable, or lookups off in config (`music_db_lookup`, `anime_lookup`; not on the Settings page): nothing is searched or changed.
 - Data approval, DB approval, wrong DB entries: never set automatically, only dropped.

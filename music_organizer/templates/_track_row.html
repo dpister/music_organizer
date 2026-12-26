@@ -1,8 +1,8 @@
 {% set t = r.t %}
-<tr id="track-{{ t.id }}" class="{% if r.dead %}dead{% elif r.needs_fixing %}review{% endif %}"
+<tr id="track-{{ t.id }}" class="{% if r.dead and not r.local_only %}dead{% elif r.unresolved %}review{% endif %}"
     {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms [!this.querySelector('td.editing, details[open]')]" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done, but not while you edit a cell of it or have one of its menus open (edits go through while a job works on the song) #}
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk"
-             data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}></td>
+             data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}{% for on, mark in [(true, "data-ytremove"), (false, "data-ytadd")] %}{% set lists, why = local_only_lists(yt, on, r) %}{% if lists and not why %} {{ mark }}{% endif %}{% endfor %}></td>
   <td>{% if t.cover_path %}<img class="thumb" src="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" alt="" loading="lazy">{% else %}<div class="thumb none"></div>{% endif %}</td>
   {% macro mark(field) %}{% if t.is_locked(field) %} <span class="lock" title="Locked: taken as true, never changed automatically">{{ icon('lock') }}</span>{% elif t.is_hinted(field) %} <span class="lock" title="Your hint: used to search, a database may correct it">{{ icon('lightbulb') }}</span>{% endif %}{% endmacro %}
   {# the value of Info, Category, Version as the cells and the More info column show it #}

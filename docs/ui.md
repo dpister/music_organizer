@@ -18,7 +18,7 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 - **Icons:** no emoji or symbol characters. `icon('name')`: a Lucide icon from `static/icons.svg`, in the text colour;
   a new one is added to the sprite as `<symbol id="name">`.
 - **Confirmations** in the app's own window, never `confirm()`: deleting (songs, playlists, shortcuts, covers), taking
-  songs out of a playlist, adding to a YouTube playlist, Reset Song, No Cover, and Automatic Cover / thumbnail over an
+  songs out of a playlist, adding to a YouTube playlist, Reset Song, No Cover, and Automatic Cover over an
   uploaded cover. `{{ C.<key> }}` (`app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on a form, its
   button, a `type="button"` or a tick box (asks when unticked). Tick boxes: `confirm(..., options=[confirm_option(...)])`,
   `ask_playlist` / `ask_playlist_box`, `ask_delete_song`; a missing answer means LibSync only, keep everything.
@@ -28,6 +28,8 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   tick boxes via `confirm_option(..., why_not=...)` (dimmed, the reason after it; an unticked one also
   struck through), buttons
   `disabled` with "Not possible now: ..." on hover, and a line on the page where a whole list depends on it.
+  Exception: *Mark as local only* / *Remove local only mark* (`ask_local_only`) ask only when signed in and where YouTube is a question (never for a song
+  without a YouTube video).
 - **Links to other sites** get `target="_blank"` (open in the browser, not the app window).
 - **Forms that reload** keep the scroll position; redirect back to the page with its query (`app._back_to_names`), never a bare URL.
 
@@ -38,12 +40,17 @@ source. Several songs: long work goes to the jobs panel (`app.job_bulk_entries`,
 change itself is saved at once where it needs nothing online. Song jobs show "Checking…" (Video) or "Searching…" (Database, Data) on their rows
 (`jobs.submit_tracks`), and the song page reloads until they finish.
 
-## Library tabs
-`app.STATUS_TABS`:
-All songs · **Needs fixing** (dead or no video, Not in DB, Data?, cover missing) · Not downloaded (alive) · Video gone
-(dead or none) · Not in database (not matched or Search DB, and not DB approved) · Data to check · Cover missing (no
-cover you didn't choose) · Duplicates?. *Not in playlist*, *Still in playlist*, 18+ and duplicates are not
-*Needs fixing*.
+## Library filters
+One at a time (`status=`), narrowed by the playlist and the search. The labels of a song: `_light_view` (`labels`).
+- **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video,
+  no confirmed DB entry, Unsure Data, No Cover you didn't choose, Not in playlist, Still in playlist, possible duplicate) ·
+  Not downloaded (video not gone).
+- **The number at "Library"** in the navigation bar: Unresolved state of the whole library (`app.unresolved_count`).
+- **Filter** (`app.FILTERS`): tick state labels: the songs with *any* of them (`status=unsure,data`). *Video
+  inaccessible* and *No confirmed DB entry* tick several (`FILTER_GROUPS`). Not listed: the plain green labels, a green 18+.
+  Applied by *Show songs* or a click outside; Escape discards. The button names one label or group, several as a
+  number (all on hover).
+- Links from before the filters (`dead`, `rec`, `nodb`, `check`, `review`) still work.
 
 ## Search boxes (`services/search.py`)
 Library and Names page. Every word must be found in a song's title, artist, series or one of their alternative names,

@@ -16,7 +16,8 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
 - **Check now** (`app.job_check_untracked`): library folder, then every imported playlist. Imports nothing.
 - **Automatically** (`app.auto_check`, quiet, not in the jobs panel): at app start and whenever the Import page opens:
   the folder, and each playlist last read more than 6 h ago (`untracked.CHECK_AGAIN`).
-- The number at "Import" in the navigation bar: importable untracked songs (a video and its file count once).
+- The number at "Import" in the navigation bar: importable untracked songs (a video and its file count once)
+  and videos of local only songs still in a YouTube playlist.
 
 ## What a check does
 - **Library folder** (`check_files`, reads the disk only): every mp3/m4a/opus no song has is listed; hidden folders
@@ -34,7 +35,7 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
   song's video; a wrong song becomes a song of its own.
 
 **Which videos are untracked is decided when the list is shown** (`untracked.listed`): no song has it, its song isn't
-in the matching LibSync playlist, or its song uses another video now. So a song you remove from a playlist is listed at
+in the matching LibSync playlist, is local only, or uses another video now. So a song you remove from a playlist is listed at
 once and stays listed while its video is in the YouTube playlist. A video you removed on YouTube leaves the list. What
 you keep in *Delete Song* is untracked afterwards.
 
@@ -52,6 +53,7 @@ you keep in *Delete Song* is untracked afterwards.
 | Not imported: this song already has a file | Same video; not importable, not counted. |
 | In your library, but not in this playlist | Removed from the LibSync playlist. *Add back* only restores that. |
 | Still in the YouTube playlist, but this song has another video now | Replaced locally. Not importable: *Delete* removes it from YouTube, *Replace Video on YouTube* swaps it. |
+| Still in the YouTube playlist, but this song is marked as local only | Counted, but not importable: *Delete* removes it from YouTube. |
 | Still in the YouTube playlist: its song was merged into … | A source of a merged song; the song uses another video. Not importable, like the row above ([duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)). |
 | Found before as another source of … | Importing makes it that song's video. |
 | Maybe you already have it | A song with the same title, version and a shared artist; importing makes a second song. |

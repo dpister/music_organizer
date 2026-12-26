@@ -875,9 +875,9 @@ def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool
     session.add(track)
 
 
-# Cover sources you chose: your upload, the thumbnail picked by you, no cover. Nothing automatic replaces them.
+# Cover sources you chose: your upload, no cover. Nothing automatic replaces them.
 # (database and youtube are the automatic ones: the cover follows the database entry.)
-OWN_COVERS = ("manual", "thumbnail", "none")
+OWN_COVERS = ("manual", "none")
 
 
 def apply_cover(track: Track, urls: list[str], source: str) -> bool:
@@ -992,15 +992,6 @@ def might_be_found_now(session: Session, track: Track) -> bool:
     track.db_dirty = track.db_stale = True
     session.add(track)
     return True
-
-
-def use_thumbnail(session: Session, track: Track) -> bool:
-    src = preferred_source(session, track)
-    if src is None:
-        return False
-    ok = apply_cover(track, _thumbnails(src), "thumbnail")  # your choice: a database match doesn't replace it
-    session.add(track)
-    return ok
 
 
 def remove_cover(session: Session, track: Track) -> None:

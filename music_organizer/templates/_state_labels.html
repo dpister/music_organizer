@@ -7,10 +7,11 @@
 {% set entry = has_entry(t) %}
 <div class="steps">
   {% if r.video_queued %}<span class="step wait">Checking…</span>
+  {% elif r.local_only %}<span class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only</span>
   {% elif r.dead %}<span class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}">{{ r.video }}</span>
-  {% elif r.age %}<a class="step {{ 'ok' if r.cookies else 'todo' }}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is 18+{{ '' if r.cookies else ': it needs YouTube cookies (Settings) to download' }}. Click to open it">18+</a>
-  {% elif r.missing and r.src %}<a class="step ok alt" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}. Click to open it">Not in playlist</a>
-  {% elif r.left and r.src %}<a class="step ok alt" href="{{ r.src.url }}" target="_blank" rel="noopener" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist. Click to open it">Still in playlist</a>
+  {% elif r.age %}<a class="step {{ 'ok' if r.cookies or r.has_file else 'todo' }}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is 18+{{ '' if r.cookies else ': it needs YouTube cookies (Settings) to download' }}. Click to open it">18+</a>
+  {% elif r.missing and r.src %}<a class="step todo" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}. Click to open it">Not in playlist</a>
+  {% elif r.left and r.src %}<a class="step todo" href="{{ r.src.url }}" target="_blank" rel="noopener" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist. Click to open it">Still in playlist</a>
   {% elif r.src %}<a class="step ok{% if r.replacement %} alt{% endif %}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="{{ 'Another source stands in for the video that is gone' if r.replacement else 'The YouTube video is available' }}. Click to open it">Video</a>
   {% else %}<span class="step todo" title="No source linked yet">No Video</span>{% endif %}
 
@@ -20,21 +21,21 @@
   {% elif matched and t.db_url %}<a class="step ok" href="{{ t.db_url }}" target="_blank" rel="noopener" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}. Click to open the entry">Database</a>
   {% elif matched %}<span class="step ok" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}">Database</span>
   {% elif t.user_approved %}<span class="step ok alt" title="Approved by you">DB approved</span>
-  {% elif t.db_status == 'doubt' and t.db_url %}<a class="step todo" href="{{ t.db_url }}" target="_blank" rel="noopener" title="{{ t.db_note }} Click to open the entry">Unsure</a>
-  {% elif t.db_status == 'doubt' %}<span class="step todo" title="{{ t.db_note }}">Unsure</span>
+  {% elif t.db_status == 'doubt' and t.db_url %}<a class="step todo" href="{{ t.db_url }}" target="_blank" rel="noopener" title="{{ t.db_note }} Click to open the entry">Unsure DB</a>
+  {% elif t.db_status == 'doubt' %}<span class="step todo" title="{{ t.db_note }}">Unsure DB</span>
   {% else %}<span class="step todo" title="{{ t.db_note }}">Not in DB</span>{% endif %}
 
   {% set data_note = t.data_note or 'Not judged yet: search the databases' %}
   {% if r.db_queued %}<span class="step wait">Searching…</span>
   {% elif t.data_status == 'confident' %}<span class="step ok" title="{{ data_note }}">Data</span>
   {% elif t.data_approved or t.user_approved %}<span class="step ok alt" title="Approved by you. {{ data_note }}">Data</span>
-  {% else %}<span class="step todo" title="{{ data_note }}">Data?</span>{% endif %}
+  {% else %}<span class="step todo" title="{{ data_note }}">Unsure Data</span>{% endif %}
 
   {% if r.cover_queued %}<span class="step wait">Loading…</span>
   {% elif t.cover_path and t.cover_source == 'database' %}<a class="step ok" href="{{ cover_url }}" target="_blank" title="Official cover from {{ t.db_source or 'a database' }}. Click to view it">Cover</a>
   {% elif t.cover_path and t.cover_source == 'manual' %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="Uploaded by you. Click to view it">My Cover</a>
-  {% elif t.cover_path and t.cover_source == 'thumbnail' %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="The video's thumbnail, chosen by you. Click to view it">My thumbnail</a>
   {% elif t.cover_path %}<a class="step ok alt" href="{{ cover_url }}" target="_blank" title="The video's thumbnail. Click to view it">Thumbnail</a>
+  {% elif t.cover_source == 'none' %}<span class="step ok alt" title="No cover, chosen by you">No Cover</span>
   {% else %}<span class="step todo" title="No Cover">No Cover</span>{% endif %}
 
   {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">Audio File</button>

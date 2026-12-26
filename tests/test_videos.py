@@ -179,7 +179,7 @@ def test_gone_video_gets_its_names_from_the_archive(env, monkeypatch):
         assert "Video gone" in row and "Find another source" in row and "Add source link" in row
         assert "Search on YouTube" in row and "youtube.com/results?search_query=" in row
         assert "Wayback Machine (2020-01-15)" in row
-        assert 'data-tab="dead">1<' in client.get("/").text
+        assert 'data-tab="gone">1<' in client.get("/").text
     with Session(get_engine()) as session:
         t = session.get(Track, tid)
         assert t.title == "World is Mine" and "Hatsune Miku" in t.artist  # (+ the channel: a vocal synth rule)
@@ -401,7 +401,8 @@ def test_age_restricted_song_row(env, session):
     with TestClient(app) as client:
         row = client.get(f"/tracks/{t.id}/row").text
         assert ">18+" in row and "Set YouTube cookies and Deno" in row and "Find another source" in row
-        assert 'data-tab="dead">0<' in client.get("/").text  # 18+ is not gone
+        page = client.get("/").text
+        assert 'data-tab="gone">0<' in page and 'data-tab="age">1<' in page  # 18+ is not gone
 
 
 # ---------- the jobs panel ----------

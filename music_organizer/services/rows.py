@@ -49,8 +49,7 @@ class Prefetch:
         return [s for s in found if current is None or s.id != current.id]
 
 
-def prefetch(session: Session, tracks: list[Track], places: bool = True) -> Prefetch:
-    """places: also where the songs' videos are on YouTube (only the rows shown need it: prefetch_places later)."""
+def prefetch(session: Session, tracks: list[Track]) -> Prefetch:
     ids = [t.id for t in tracks]
     out = Prefetch(sources={i: [] for i in ids}, playlists={i: [] for i in ids})
     for part in _chunks(ids):
@@ -64,14 +63,12 @@ def prefetch(session: Session, tracks: list[Track], places: bool = True) -> Pref
             out.playlists[tid].append(p)
     # untracked.mismatch looks playlists up by id: from the session's memory now (it keeps them while they are held)
     out.all_playlists = {p.id: p for p in session.exec(select(Playlist))}
-    if places:
-        prefetch_places(session, out, tracks)
+    _prefetch_places(session, out, ids)
     return out
 
 
-def prefetch_places(session: Session, pre: Prefetch, tracks: list[Track]) -> None:
-    """untracked.on_youtube of these songs, into pre.places (those it has already are kept)."""
-    ids = [t.id for t in tracks if t.id not in pre.places]
+def _prefetch_places(session: Session, pre: Prefetch, ids: list[int]) -> None:
+    """untracked.on_youtube of these songs, into pre.places."""
     for tid in ids:
         pre.places[tid] = {}
     for part in _chunks(ids):

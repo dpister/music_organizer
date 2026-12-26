@@ -422,14 +422,14 @@ class Item:
     song: Track | None = None  # the song of the library it belongs to, or looks like
     # "" new | fileless (becomes that song's file) | double (that song has its file) | source (found before as another
     # source of that song) | removed (that song isn't in those playlists) | replaced (that song has another video now)
-    # | merged (a source of a song merged into that one, which uses another video) | maybe (a song with the same names)
+    # | local (that song is local only) | merged (a source of a song merged into that one, which uses another video) | maybe (a song with the same names)
     what: str = ""
     twin: str = ""  # another entry of the list that looks like the same song (the same names)
     other: Untracked | None = None  # imported with it: the file of this video, or the video of this file
 
     @property
     def can_import(self) -> bool:
-        return self.what not in ("double", "replaced", "merged")
+        return self.what not in ("double", "replaced", "merged", "local")
 
     @property
     def video_id(self) -> str:
@@ -465,7 +465,10 @@ def listed(session: Session, cfg: Config, names: bool = True) -> list[Item]:
             if in_library:
                 item.song = session.get(Track, src.track_id)
                 used = videos.get(src.track_id) or getattr(preferred_source(session, item.song), "id", None)
-                if used in (None, src.id):
+                f = files.get(src.track_id)
+                if item.song.local_only and f is not None and (cfg.library_path / f.path).exists():
+                    item.what = "local"  # in whatever playlist: no video is wanted there
+                elif used in (None, src.id):
                     item.playlists = [p for p in item.playlists if (p.id, src.track_id) not in members]
                     item.what = "removed"
                 else:
@@ -538,11 +541,12 @@ def songs_of(items: list[Item], row_ids: list[int]) -> list[tuple[Item | None, I
 
 
 def count(session: Session, cfg: Config) -> int:
-    """How many songs wait to be imported (the number at "Import" in the navigation bar)."""
+    """The number at "Import" in the navigation bar: songs that wait to be imported, and videos of local only songs that
+    are still in a YouTube playlist."""
     def song(item: Item) -> str | int:
         row = item.other if item.other is not None and item.row.kind == "video" else item.row  # (its file names its other videos too)
         return row.key if row.kind == "video" else row.link.partition(":")[2] or row.id
-    return len({song(item) for item in listed(session, cfg, names=False) if item.can_import})
+    return len({song(item) for item in listed(session, cfg, names=False) if item.can_import or item.what == "local"})
 
 
 def _twin(by_title: dict[str, list[Track]], row: Untracked) -> Track | None:

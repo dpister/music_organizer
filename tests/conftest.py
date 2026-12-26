@@ -48,7 +48,7 @@ def action_at(html: str, key: str) -> int:
 
 
 def step(text: str) -> str:
-    """A State menu as the row shows it: its text and the caret ('Not in DB', 'Data?')."""
+    """A State menu as the row shows it: its text and the caret ('Not in DB', 'Unsure Data')."""
     from music_organizer.app import icon
     return f"{text} {icon('chevron-down', 'caret')}"
 
