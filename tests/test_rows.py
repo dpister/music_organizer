@@ -338,15 +338,20 @@ def test_local_only_song_needs_no_video(env, session):
         assert sorted(_state(client, "fix")[0]) == [1, 2, 3]
 
 
-def test_number_at_library_is_unresolved(env, session, monkeypatch):
-    monkeypatch.setattr(app_module, "_unresolved_kept", None)
+def test_number_at_library_is_unresolved_or_not_downloaded(env, session, monkeypatch):
+    monkeypatch.setattr(app_module, "_library_kept", None)
     session.add_all([Track(id=i, title=f"Song {i}", user_approved=True, cover_source="none") for i in (1, 2)])
     session.commit()
     with TestClient(app) as client:
-        assert client.get("/library-state").json()["counts"]["fix"] == app_module.unresolved_count() == 2  # no video
-        assert 'title="Unresolved state: 2 songs">2<' in client.get("/names").text
+        assert client.get("/library-state").json()["counts"]["fix"] == app_module.library_count() == 2  # no video
+        assert 'title="2 songs with an unresolved state or not downloaded">2<' in client.get("/names").text
         session.add(Source(track_id=1, external_id="v1", url="https://youtu.be/v1"))
+        session.commit()  # (its state is fine now, but it isn't downloaded)
+        app_module._library_kept = None
+        assert client.get("/library-state").json()["counts"]["fix"] == 1 and app_module.library_count() == 2
+        make_mp3(load_config().library_path / "1.mp3")
+        session.add(AudioFile(track_id=1, path="1.mp3"))
         session.commit()
-        app_module._unresolved_kept = (*app_module._unresolved_kept[:2], 0.0, app_module._unresolved_kept[3])  # (worked out at once)
+        app_module._library_kept = (*app_module._library_kept[:2], 0.0, app_module._library_kept[3])  # (worked out at once)
         page = client.get("/jobs").text  # the jobs panel keeps it up to date
-        assert 'title="Unresolved state: 1 song">1<' in page and 'id="unresolved-badge" class="navcount" hx-swap-oob="true"' in page
+        assert 'title="1 song with an unresolved state or not downloaded">1<' in page and 'id="library-badge" class="navcount" hx-swap-oob="true"' in page

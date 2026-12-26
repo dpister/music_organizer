@@ -230,7 +230,7 @@
     <nav>
       {% for href, label in [("/", "Library"), ("/playlists", "Playlists"), ("/names", "Names"), ("/import", "Import"),
                              ("/services", "Services"), ("/settings", "Settings")] %}
-      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}{% if href == "/" %}{% include "_unresolved_badge.html" %}{% elif href == "/import" %}{% include "_untracked_badge.html" %}{% endif %}</a>
+      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}{% if href == "/" %}{% include "_library_badge.html" %}{% elif href == "/import" %}{% include "_untracked_badge.html" %}{% endif %}</a>
       {% endfor %}
     </nav>
     {# Restart / Quit: icons, the name shows on hover. They ask first only while a job runs (the jobs panel says

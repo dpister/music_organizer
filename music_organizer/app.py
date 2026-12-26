@@ -529,32 +529,34 @@ def ago(when: datetime) -> str:
 
 
 
-_unresolved_kept: tuple[int, float, float, int] | None = None  # (version of its tables, when, how long it took, the number)
-UNRESOLVED_TABLES = (*UNTRACKED_TABLES, "duplicatepair")
+_library_kept: tuple[int, float, float, int] | None = None  # (version of its tables, when, how long it took, the number)
+LIBRARY_TABLES = (*UNTRACKED_TABLES, "duplicatepair")
 
 
-def unresolved_count() -> int:
-    """The number at "Library" in the navigation bar: songs under Unresolved state. On every page and with the jobs panel
+def library_count() -> int:
+    """The number at "Library" in the navigation bar: songs under Unresolved state or Not downloaded (one that
+    is both counts once). On every page and with the jobs panel
     every 2 s: worked out again after a write to a table it reads, or after STATE_KEPT_FOR (a file deleted outside
     the app); while a job writes all the time, at most a tenth of the time goes into it."""
-    global _unresolved_kept
+    global _library_kept
     if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
         return 0
-    writes, start = rows_service.changes.version(*UNRESOLVED_TABLES), time.monotonic()
-    if _unresolved_kept is not None:
-        kept, at, took, n = _unresolved_kept
+    writes, start = rows_service.changes.version(*LIBRARY_TABLES), time.monotonic()
+    if _library_kept is not None:
+        kept, at, took, n = _library_kept
         if start - at < (STATE_KEPT_FOR if kept == writes else 10 * took):
             return n
     with Session(get_engine()) as s:
         c, tracks = cfg(), list(s.exec(select(Track)))
         pre, shared = rows_service.prefetch(s, tracks), _shared(s, c)
-        n = sum(_light_view(s, c, t, pre, shared, filename=False)["unresolved"] for t in tracks)
+        views = (_light_view(s, c, t, pre, shared, filename=False) for t in tracks)
+        n = sum(any(QUICK_FILTERS[key][1](r) for key in ("fix", "missing")) for r in views)
     now = time.monotonic()
-    _unresolved_kept = (writes, now, now - start, n)
+    _library_kept = (writes, now, now - start, n)
     return n
 
 
-templates.env.globals.update(untracked_count=untracked_count, unresolved_count=unresolved_count, country_label=countries.label)
+templates.env.globals.update(untracked_count=untracked_count, library_count=library_count, country_label=countries.label)
 templates.env.filters["ago"] = ago
 
 

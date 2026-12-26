@@ -1,0 +1,1 @@
+{% set n = library_count() %}<span id="library-badge" class="navcount"{% if oob %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %} title="{{ n }} song{{ '' if n == 1 else 's' }} with an unresolved state or not downloaded">{{ n }}</span>

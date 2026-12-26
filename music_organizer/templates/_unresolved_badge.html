@@ -1,1 +1,0 @@
-{% set n = unresolved_count() %}<span id="unresolved-badge" class="navcount"{% if oob %} hx-swap-oob="true"{% endif %}{% if not n %} hidden{% endif %} title="Unresolved state: {{ n }} song{{ '' if n == 1 else 's' }}">{{ n }}</span>

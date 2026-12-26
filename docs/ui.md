@@ -45,7 +45,8 @@ One at a time (`status=`), narrowed by the playlist and the search. The labels o
 - **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video,
   no confirmed DB entry, Unsure Data, No Cover you didn't choose, Not in playlist, Still in playlist, possible duplicate) ·
   Not downloaded (video not gone).
-- **The number at "Library"** in the navigation bar: Unresolved state of the whole library (`app.unresolved_count`).
+- **The number at "Library"** in the navigation bar: songs of the whole library under Unresolved state or Not
+  downloaded, each once (`app.library_count`).
 - **Filter** (`app.FILTERS`): tick state labels: the songs with *any* of them (`status=unsure,data`). *Video
   inaccessible* and *No confirmed DB entry* tick several (`FILTER_GROUPS`). Not listed: the plain green labels, a green 18+.
   Applied by *Show songs* or a click outside; Escape discards. The button names one label or group, several as a

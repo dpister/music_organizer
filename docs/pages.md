@@ -24,7 +24,7 @@ Code: `app.py` (`library_list`, `track_views`, `_shared`, `/library-rows`, `/lib
 - **Number at Import** (`app.untracked_count`, every page and the jobs panel every 2 s): worked out again only after
   a write to `app.UNTRACKED_TABLES`.
 
-- **Number at Library** (`app.unresolved_count`, as often): after a write to `app.UNRESOLVED_TABLES` or 30 s, but at most a
+- **Number at Library** (`app.library_count`, as often): after a write to `app.LIBRARY_TABLES` or 30 s, but at most a
   tenth of the time while a job writes.
 
 ## Rule: nothing costly per row
