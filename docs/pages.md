@@ -13,8 +13,7 @@ Code: `app.py` (`library_list`, `track_views`, `_shared`, `/library-rows`, `/lib
   (`rows.changes`: counted after each commit and when a job queues or finishes a song). Changed rows are drawn again
   (more than 30, or songs moved within the filter: all shown rows). Not while a cell is edited or a menu is open. Nothing
   changed: the kept answer (worked out again after 30 s at the latest).
-- **Job buttons** (`data-job` in the Actions box: searches, downloads, covers, video checks, resets, Search DB for changed
-  songs) are sent in the background (204): no dimming, selection and place stay. Other buttons reload the page.
+- **Buttons of the Actions box** are sent in the background: [ui.md](ui.md#actions-box).
 
 ## Other pages
 - **One playlist:** `track_views`, all songs at once.

@@ -239,7 +239,7 @@ RESULTS = [
 
 def test_find_sources_for_selected_songs_only_prepares(env, session, monkeypatch):
     """Actions box: like the button of one song. The sources are found, fetched and compared, nothing is chosen, not
-    even the same sound. A song that already has other sources isn't searched again."""
+    even the same sound. A song that already has other sources is left alone."""
     t, dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone")
     dead.title, dead.uploader, dead.duration = "[FULL] Mahou Shoujo Madoka★Magica ED 『Magia』", "AnimeSongs", 310
     t2, _ = _song(session, title="Other", artist="Someone", vid="dead2", alive=False, video_state="gone")
@@ -256,7 +256,7 @@ def test_find_sources_for_selected_songs_only_prepares(env, session, monkeypatch
     assert preferred_source(session, t).external_id == "dead1" and preferred_source(session, t2).external_id == "dead2"
     found = videos.alternatives(session, t)
     assert {"off1", "fan1"} <= {s.external_id for s in found} and all(s.sound_match for s in found)
-    assert videos.preview_file("off1") and videos.preview_file("had")  # the first of each is ready to play
+    assert videos.preview_file("off1")  # the first is ready to play
     # TV size (length), nightcore (variant) were never considered
     assert not {"tv1", "nc1"} & {s.external_id for s in found}
     # chosen: the names still come from the song's own video
@@ -266,6 +266,43 @@ def test_find_sources_for_selected_songs_only_prepares(env, session, monkeypatch
     assert (new.external_id, new.replacement, new.suggested) == ("off1", True, False)
     assert names_source(session, t).external_id == "dead1"
     assert video_detection(session, t, env).values["title"] != "Kalafina - Magia"
+
+
+def test_show_source_opens_the_window_with_it(env, session):
+    """Song page: every source but the one in use can be shown, also one that is gone."""
+    t, gone = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone")
+    used, other = (Source(track_id=t.id, external_id=x, url=f"https://www.youtube.com/watch?v={x}", title=x) for x in ("used", "other"))
+    session.add_all([used, other])
+    session.commit()
+    t.preferred_source_id = used.id
+    session.commit()
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}").text
+        assert page.count("Show source") == 2 and "Use this" not in page
+        window = client.get(f"/tracks/{t.id}/picker/{other.id}").text
+        assert f"/picker/{other.id}/local" in window and f"/picker/{other.id}/audio" in window
+        window = client.get(f"/tracks/{t.id}/picker/{gone.id}").text
+        assert f"/picker/{gone.id}/local" in window and "This source is gone" in window and f"/picker/{gone.id}/audio" not in window
+        assert client.post(f"/tracks/{t.id}/picker/{gone.id}/local").headers["HX-Refresh"] == "true"
+        jobs.wait_idle()
+    session.expire_all()
+    assert t.preferred_source_id == gone.id
+
+
+def test_find_more_sources_keeps_the_ones_there_are(env, session, monkeypatch):
+    t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone")
+    _dead.title, _dead.uploader, _dead.duration = "[FULL] Mahou Shoujo Madoka★Magica ED 『Magia』", "AnimeSongs", 310
+    session.add(Source(track_id=t.id, external_id="had", url="https://www.youtube.com/watch?v=had", title="Had", suggested=True,
+                       origin="search"))
+    session.commit()
+    _setup_find(monkeypatch, RESULTS, {})
+    with TestClient(app) as client:
+        assert "Find more sources" in client.get(f"/tracks/{t.id}").text
+        client.post(f"/tracks/{t.id}/find-more")
+        jobs.wait_idle()
+    session.expire_all()
+    found = {s.external_id for s in videos.suggestions(session, t)}
+    assert {"had", "off1"} <= found
 
 
 def _find(session, env, t):

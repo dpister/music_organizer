@@ -54,7 +54,8 @@ Video. Names don't change, except:
 - A playlist import runs it at once for new songs whose video is already gone.
 
 ## Find another source (`videos.find_sources`)
-Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once there are some.
+Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once there are some. On the song
+page always; *Find more sources* beside it searches again and keeps the ones there are.
 - **"The video"** in every rule is the song's own video (`library.names_source`), even when gone or replaced. A
   replacement only gives the audio.
 - **Searches:** yt-dlp, flat, one call each, at most three, until three sources fit: artist + title (+ version), the own
@@ -69,7 +70,7 @@ Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once th
   equal bits at the best shift up to 10 s; local, no AcoustID call. **≥ 90 % = same recording.** Measured: same source
   99.8 %, official source of the same recording 93 %, a 90 s TV edit 86 %, another version 77 %, another song ~50 %.
 - **Nothing is used on its own:** names, length and version choose; the sound only adds the percentage. You choose.
-- Actions box (several songs): searches (not for songs that already have sources to show), fetches the first source of
+- Actions box (several songs; only those whose video is gone, 18+ or missing and that have no sources to show yet): searches, fetches the first source of
   each and compares; nothing is replaced, the sources wait in each song's Video menu.
 
 ## The source window (`_picker.html`, `app.picker_*`)
@@ -97,7 +98,8 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
   (`Source.rejected_at`).
 
 ## Choosing a source (`videos.use_source`)
-From the window, a pasted link (*Add source link*), or *Use this* on one of the song's own sources.
+From the window, a pasted link (*Add source link*), or *Show source* on the song page (any source or suggestion, also one that
+is gone: the same window, without a preview).
 - The video it takes over from is gone or 18+: a **replacement** (`Source.replacement`, names stay). The song's first
   source is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Search DB).
 - Other found sources are discarded; wrong sources kept.

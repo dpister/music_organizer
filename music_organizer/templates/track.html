@@ -2,6 +2,11 @@
 {% set t = r.t %}
 {% block title %}{{ t.title }} · LibSync{% endblock %}
 {% block content %}
+{% set acts = bulk_actions(r) %}
+{# A button of this page. All of a song's actions are here; one that can't be used now is greyed out (off: why). #}
+{% macro do(key, label, tip='', off='', ask='') -%}
+  <form method="post" action="/tracks/{{ t.id }}/do/{{ key }}"><button {% if off %}disabled title="Not possible now: {{ off }}"{% else %}title="{{ tip }}" {{ ask }}{% endif %}>{{ label }}</button></form>
+{%- endmacro %}
 <p><a href="/">{{ icon('arrow-left') }} Library</a></p>
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
 {% if note %}<div class="banner warn">{{ icon('info') }} {{ note }}</div>{% endif %}
@@ -14,8 +19,9 @@
       <button title="Your cover is never replaced by a database search">{{ L.cover_upload }}</button>
     </form>
     <div class="row">
-      <form method="post" action="/tracks/{{ t.id }}/do/cover_auto"><button title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }}</button></form>
-      <form method="post" action="/tracks/{{ t.id }}/do/cover_none"><button title="No cover at all; a database search never adds one">{{ L.cover_none }}</button></form>
+      {{ do('cover_auto', L.cover_auto, "The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.",
+            off='' if 'cover_auto' in acts else 'it is the automatic cover already' if t.cover_path else 'there is no entry and no video to take it from', ask=C.cover_own if t.cover_path and t.cover_source == 'manual' else '') }}
+      {{ do('cover_none', L.cover_none, 'No cover at all; a database search never adds one', off='' if 'cover_none' in acts else 'you chose No Cover already', ask=C.cover_none if t.cover_path else '') }}
     </div>
     {% if r.has_file %}<audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="metadata" src="/audio/{{ t.id }}"></audio>
     <p class="muted small">{{ r.file.path }}</p>{% endif %}
@@ -46,7 +52,8 @@
     </div>
 
     <div class="row actions">
-      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead %}disabled title="Source unavailable"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead or not r.src %}disabled title="Not possible now: {{ 'the video is gone' if r.dead else 'the song has no video' }}"{% elif r.has_file %}title="Download the song's video again. The file it has now is replaced; Undo in the History brings it back"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+      <button type="button" {% if r.has_file %}hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}"{% else %}disabled title="Not possible now: the song has no audio file"{% endif %}>{{ icon('folder-open') }} Show in file explorer</button>
       <form method="post" action="/tracks/{{ t.id }}/do/reset_song" data-confirm="Reset this song?" data-confirm-text="Back to the imported video. Its database entry, found sources, wrong marks, hints, locks, approvals and own cover are forgotten."
             data-confirm-note="Names and cover go back to what the video says. The audio file stays." data-confirm-ok="Reset Song">
         <button title="As if the song had just been imported: no database entry, no 'wrong entry' marks, no hints, locks or approvals; names from the video, cover = the video's thumbnail. The audio file stays.">{{ L.reset_song }}</button></form>
@@ -122,7 +129,8 @@
       {% elif t.data_approved or t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you.</p>
       {% else %}<p>{{ t.data_note or 'Not judged yet: search the databases' }}.</p>{% endif %}
       <div class="row">
-        <form method="post" action="/tracks/{{ t.id }}/do/data_auto"><button title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }}</button></form>
+        {{ do('data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.',
+              off='' if 'data_auto' in acts else 'the names are the automatic ones already (locked fields stay)') }}
         {% if t.data_approved or t.data_conflict %}<form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
           <button>{{ L.data_unapprove if t.data_approved else L.data_approve }}</button></form>{% endif %}
       </div>
@@ -143,11 +151,18 @@
     {% macro sound(s) %}{% if s.sound_match is not none %}<span title="How alike it sounds to your audio file (from 90 % on: the same recording)">sound {{ (s.sound_match * 100)|round|int }} %{% if s.sound_match >= 0.9 %} (the same){% endif %}</span>{% endif %}{% endmacro %}
     <h3 id="sources" title="The sources of this song: the star is the one in use">Sources</h3>
     {% if r.dead or r.age %}<p class="muted small srcnote">{{ r.video }}: {{ (r.src.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}.
-      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another source.{% endif %}</p>
+      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another source.{% endif %}</p>{% endif %}
     <div class="row srcactions">
       <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
-      {% if r.search_url %}<a class="menu-link" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video and paste it below">{{ L.video_search }}</a>{% endif %}
-    </div>{% endif %}
+      {% if r.suggested %}<form method="post" action="/tracks/{{ t.id }}/find-more"><button title="Search YouTube for sources that aren't listed here yet. The ones you have stay; new ones are added to the Suggestions">{{ L.video_more }}</button></form>{% endif %}
+      {{ do('video_check', L.video_check, 'Ask YouTube whether the video is still there (deleted, private, blocked here, members only or 18+)', off='' if r.src else 'the song has no video') }}
+      {{ do('video_youtube', L.video_youtube, "On YouTube, the song's video takes the place of its old one in “" ~ r.swap_in|join('”, “') ~ "”, and the old one is removed from it. Undo in the History can take it back on YouTube too",
+            off="none of its YouTube playlists has an old video of the song" if not r.swap_in else yt.why) }}
+      {% if t.local_only %}{{ do('local_only_off', L.local_only_off, 'The song needs a video again: without one it shows under Unresolved state', ask=ask_local_only(yt, false, r)) }}
+      {% else %}{{ do('local_only', L.local_only, 'The audio file is enough: the song needs no video, neither here nor in your YouTube playlists. Its sources stay known',
+                      off='' if r.has_file else 'the song has no audio file', ask=ask_local_only(yt, true, r)) }}{% endif %}
+      <a class="btnlike" href="{{ r.search_url }}" target="_blank" rel="noopener" title="YouTube's search for this song in your browser: copy the link of the right video and paste it below">{{ L.video_search }}</a>
+    </div>
     <table class="sources">
       <thead><tr><th></th><th>Source</th><th>Channel</th><th>Length</th><th>Audio</th><th>State</th><th></th></tr></thead>
       {% for s in sources if not s.suggested and not s.rejected %}
@@ -162,7 +177,7 @@
             {% elif s.alive %}available{% if s.sound_match is not none and not (r.src and r.src.id == s.id) %} · {{ sound(s) }}{% endif %}
             {% else %}<span title="{{ s.unavailable_reason }}">{{ {'gone': 'gone', 'blocked': 'blocked here', 'members': 'members only'}.get(s.video_state, 'unavailable') }}</span>{% endif %}</td>
         <td><div class="row">
-          {% if not (r.src and r.src.id == s.id) %}<form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button title="This source becomes the song's video again{{ '' if s.alive else ' (it is gone: the song is Video gone again)' }}. Undo in the History does the same">Use this</button></form>{% endif %}
+          {% if not (r.src and r.src.id == s.id) %}<button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ s.id }}" hx-target="#picker-body" title="This source with a preview, in the window of Show alternative sources: there you can make it the song's video">{{ L.source_show }}</button>{% endif %}
           <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This source isn't this song: it is never used or suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
         </div></td>
       </tr>
@@ -171,7 +186,6 @@
     <form method="post" action="/tracks/{{ t.id }}/sources" class="row addsource">
       <input name="url" placeholder="Paste a YouTube / SoundCloud / Bandcamp link to use instead" required size="60">
       <button>{{ L.video_add }}</button>
-      {% if r.src %}<button formaction="/tracks/{{ t.id }}/do/video_check" formnovalidate title="Ask YouTube whether the video is still there">{{ L.video_check }}</button>{% endif %}
     </form>
     {% if suggestions %}
     <h3 id="suggestions" title="Sources Find another source found for this song, best first">Suggestions</h3>
@@ -185,7 +199,7 @@
         <td>{{ length(s.duration) }}</td>
         <td>{{ sound(s) }}</td>
         <td><div class="row">
-          <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/prefer"><button class="primary" title="This source becomes the song's video{{ ' (the names stay those of the video that is gone)' if r.dead or r.age else '' }}; the other suggestions are discarded">{{ L.video_local }}</button></form>
+          <button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ s.id }}" hx-target="#picker-body" title="This source with a preview, in the window of Show alternative sources: there you can make it the song's video">{{ L.source_show }}</button>
           <form method="post" action="/tracks/{{ t.id }}/sources/{{ s.id }}/reject"><button title="This source isn't this song: it is never suggested again (Wrong sources, below: Forget takes it back)">{{ L.source_wrong }}</button></form>
         </div></td>
       </tr>

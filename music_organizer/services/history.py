@@ -45,7 +45,7 @@ TRACK_GROUPS = {
 }
 # Bookkeeping that follows the parts above. Put back by Undo where it is still as the action left it; never a reason
 # to refuse an Undo, and alone it makes no History entry.
-STATE = ("db_dirty", "db_edited", "db_stale", "db_previews", "name_source", "name_source_url", "category_source",
+STATE = ("db_dirty", "db_edited", "db_stale", "db_reset", "db_previews", "name_source", "name_source_url", "category_source",
          "series_id")
 DATES = {"db_checked_at", "rejected_at", "last_checked", "created_at"}
 SOURCE_FLAGS = ("track_id", "rejected", "suggested", "replacement", "origin")

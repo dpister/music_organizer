@@ -19,7 +19,7 @@ with history.action(session, track, "db_wrong"):
 - `origin`: `you`, or `auto` ("by LibSync": the first search after an import, the format clean-up).
 - `batch`: the same for every song of one bulk action; the entry then offers *Undo for all N*.
 - `join`: a job that finishes what a button started goes on with the button's entry. *Replace source link locally* /
-  *Use this* / *Add source link* and the lookup after it (`job_after_pick`: search, cover, file) are one entry. The job is
+  *Add source link* and the lookup after it (`job_after_pick`: search, cover, file) are one entry. The job is
   submitted once the button's entry is saved (`history.after_commit`).
 - `merge_within`: typing a playlist's default category makes one entry per song, not one per key.
 
@@ -35,7 +35,7 @@ with history.action(session, track, "db_wrong"):
 | `file` | the `AudioFile` row | exists, which source |
 | `source:<id>` | one of the song's sources (the whole row) | its marks: wrong, suggestion, replacement, origin, song |
 | `playlist:<id>` | in the playlist, at which position | in it or not |
-| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
+| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_reset`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
 
 `state` alone makes no entry and never blocks an Undo. A YouTube title change of a source, a reorder of a playlist and
 a file renamed after a name change don't count as changes of the part.
@@ -60,7 +60,7 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 **What Undo can't take back:** sources an action found stay the song's sources (unused). Import, Merge, Delete Song and
 the deletion of untracked songs have no Undo.
 
-**An automatic search undone** (Search DB, Use found DB Entry, Fill in Data automatically, the lookup after a new
+**An automatic search undone** (Search DB, Use found DB Entry, Automatic Data, the lookup after a new
 video, Check Video's recovery): the next search may find the same entry again. The page says so
 and names the two ways to keep it: *Mark wrong DB Entry*, or lock the names (`app.UNDO_SEARCH_NOTE`, a `banner warn`).
 

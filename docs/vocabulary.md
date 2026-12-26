@@ -22,6 +22,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | Asking YouTube whether a video is still there | **check**, *Check Video* | `check_video` | |
 | A field you set: kept until a match / reset | **hint** (verb and noun: "hinted") | `hinted_fields` | edited by hand, manual, your edit |
 | A field you set: kept until reset | **lock** (verb and noun: "locked") | `locked_fields` | edited by hand, manual, your edit |
+| A song hinted or locked since its last search | **edited song**, *Search DB for edited songs* | `db_edited` | changed song |
 | Nightcore / slowed / instrumental… | **version** | `variant` | variant (UI; "variant" is only a spelling variant) |
 | A database's record of a song | **entry**, *DB Entry* | `db_id`, entry | match (for the entry) |
 | One label of the State column (Video, Search DB, Unsure Data, My Cover…) | **state label** | `.step` | flag |

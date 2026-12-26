@@ -242,6 +242,7 @@ def start_from_video(session: Session, track: Track, cfg: Config, force: bool = 
 
 def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool:
     """🗑: forget your hint / lock and put the field back to what an import of the video gives."""
+    marked = bool(track.mark(field))
     track.locked_fields = [f for f in (track.locked_fields or []) if f != field]
     track.hinted_fields = [f for f in (track.hinted_fields or []) if f != field]
     session.add(track)
@@ -253,4 +254,9 @@ def reset_field(session: Session, track: Track, field: str, cfg: Config) -> bool
         track.category_source = d.category_source
     if field == "title" and not value:
         return False
-    return set_field(session, track, field, value, origin="reset")
+    changed = set_field(session, track, field, value, origin="reset")
+    if track.name_source == "manual" and not track.mark("title") and not track.mark("artist"):
+        track.name_source, track.name_source_url = d.source, d.source_url  # neither name is yours any more
+    if track.db_id and (changed or marked) and field not in ("category", "variant"):  # (no entry gives those two)
+        track.db_reset = True
+    return changed

@@ -11,12 +11,13 @@ What they should look like: [naming.md](naming.md). How a search finds them: [ma
 | Locked (`locked_fields`) | you | Taken as true; never changed automatically. Only the format clean-up at start rewrites a locked artist's spelling (comma list), through `set_field(force=True)`; it stays locked. |
 
 - Every edit goes through `services/edits.set_field`, inside the action it belongs to (History, Undo on the song page: [history.md](history.md)).
-- Same buttons wherever a field is edited (table cell, bulk edit, song page): hint, lock, reset (trash: `naming.reset_field`,
-  forgets hint/lock and puts back what an import of the video gives today), cancel. Bulk edit has the reset per field.
+- `name_source`: where title and artist came from (`manual`: from you, until neither is hinted or locked any more).
+- Same buttons wherever a field is edited (table cell, Edit data box, song page): hint, lock, reset (trash: `naming.reset_field`,
+  forgets hint/lock and puts back what an import of the video gives today), cancel. The Edit data box edits one field at a time, chosen in its dropdown.
 - Hints and locks count as "what the video says" when the Data is judged and when an entry must
   [fit the video](matching.md#fits-the-video).
 - Editing title, artist, series or version: Database → Search DB (`db_dirty`; the entry stays until the next search) and
-  the song joins *Search DB for changed songs* (`db_edited`). Hints/locks on title, artist, series, Info or version count.
+  the song joins *Search DB for edited songs* (`db_edited`). Hints/locks on title, artist, series, Info or version count.
 - A song without a video starts from its file's tags (`Track.file_tags`, `naming.detect_tags`): [naming.md](naming.md#a-song-without-a-video).
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).
@@ -38,14 +39,14 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 | Search: Unsure DB, names fit the video | artist, title, year, series, Info | As a match ("best guess"), not the cover. |
 | Search: Unsure DB, video contradicts / not found | series, Info | Anime info only. Not found: title/artist only if the anime database has them swapped. |
 | Use found DB Entry / Add own DB Entry | as a match | That one entry. |
-| Fill in Data automatically | name fields (hints too), year if empty | The song's entry if it has one, else the video. |
+| Automatic Data | name fields (hints too), year if empty | The song's entry if it has one, else the video. |
 | Merge (`duplicates.merge`) | artist, series, Info, year the kept song has none of | The merged song's, as hints (locked if locked there): [duplicates.md](duplicates.md#what-the-kept-song-gets). |
 | Playlist default category changed | category | Songs of the playlist whose category is a guess. |
 | App start | nothing | [states.md](states.md#app-start). |
 
 ## When not
 - Locked fields: never (only reset and *Reset Song* change them).
-- Hints: not reset at a search start; changed only by a correcting match, reset, *Fill in Data automatically*, *Reset Song*.
+- Hints: not reset at a search start; changed only by a correcting match, reset, *Automatic Data*, *Reset Song*.
 - DB approved songs: searches skip them.
 - Version: only from the video or you. Category: only from the video, the playlist default or you. No database changes either.
 - Year: never overwritten; removed only with its entry (*Remove* / *Mark wrong DB Entry*, *Reset Song*).

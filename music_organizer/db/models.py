@@ -55,8 +55,10 @@ class Track(SQLModel, table=True):
     db_cover_url: str = ""
     db_checked_at: datetime | None = None
     db_dirty: bool = False  # something the last check relied on changed since: the Database state is "Search DB"
-    # You edited a name (hint 💡 or lock 🔒) since the last check: "Search DB for changed songs" searches these.
+    # You edited a name (hint 💡 or lock 🔒) since the last check: "Search DB for edited songs" searches these.
     db_edited: bool = False
+    # A field the entry fills was reset to the video since: "Automatic Data" can bring the entry's value back.
+    db_reset: bool = False
     # Something other than your hints and locks changed, so a song that was "Not in DB" might be found now: a download (the
     # audio can be listened to), another source, forgotten wrong entries, a new AcoustID key.
     db_stale: bool = False

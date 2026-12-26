@@ -2,6 +2,7 @@
    and the State box of the details page (detail = true). In a library row an action answers with the new row; on the
    details page nothing is swapped and the page reloads (the script in track.html). Needs r (track_view). #}
 {% set t = r.t %}
+{% set acts = bulk_actions(r) %}{# the conditional actions that apply, as the Actions box counts them #}
 {% set detail = detail if detail is defined else false %}
 {% set swap_row = 'hx-swap="none"' if detail else 'hx-target="closest tr" hx-swap="outerHTML"' %}
   {# off: why it can't be used now (shown greyed out, the reason on hover) #}
@@ -61,7 +62,7 @@
     <div class="menu-list">
       {% if t.db_status == 'doubt' and not t.db_dirty %}<div class="menu-note">{{ t.db_note }}</div>{% endif %}
       {% if t.db_url %}<a class="menu-link" href="{{ t.db_url }}" target="_blank" rel="noopener">{{ icon('external-link') }} Open {{ t.db_source }} entry</a>{% endif %}
-      {# same order as the Database line of the Actions box; only what applies to this song is shown #}
+      {# same order as the Database menu of the Actions box; only what applies to this song is shown #}
       {% if t.db_status == 'doubt' and t.db_id %}{{ act(t.id, 'db_accept', L.db_accept,
              'The entry is right (length / version / names as the database has them): fill the song from it') }}{% endif %}
       {% if not t.user_approved %}{{ act(t.id, 'db_search', L.db_search, 'Search the music databases again, starting from what the video says (your hints and locked fields stay)') }}{% endif %}
@@ -87,7 +88,7 @@
     {% else %}<summary class="step todo" title="{{ data_note }}">Unsure Data {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       <div class="menu-note">{% if t.data_status == 'conflict' %}Conflicting data: {% endif %}{{ data_note }}{% if t.data_approved or t.user_approved %} (approved by you){% endif %}</div>
-      {{ act(t.id, 'data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.') }}
+      {% if 'data_auto' in acts %}{{ act(t.id, 'data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.') }}{% endif %}
       {% if t.data_approved %}{{ act(t.id, 'data_unapprove', L.data_unapprove, 'Take back your approval of the names') }}
       {% elif t.data_conflict %}{{ act(t.id, 'data_approve', L.data_approve, 'Title, artist, series and Info are right as they are') }}{% endif %}
     </div>
@@ -105,12 +106,12 @@
     <div class="menu-list">
       {% if t.cover_path %}<a class="menu-link" href="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" target="_blank" rel="noopener">{{ icon('external-link') }} View cover</a>{% endif %}
       {% set own_cover = C.cover_own if t.cover_path and t.cover_source == 'manual' else '' %}
-      {{ act(t.id, 'cover_auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.', ask=own_cover) }}
+      {% if 'cover_auto' in acts %}{{ act(t.id, 'cover_auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.', ask=own_cover) }}{% endif %}
       <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
         {% if not detail %}<input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">{% endif %}{# no "back": return to the details page #}
         <label class="menu-link" title="Your cover is never replaced by a database search">{{ L.cover_upload }}<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>
       </form>
-      {{ act(t.id, 'cover_none', L.cover_none, 'No cover at all; a database search never adds one', ask=C.cover_none if t.cover_path else '') }}
+      {% if 'cover_none' in acts %}{{ act(t.id, 'cover_none', L.cover_none, 'No cover at all; a database search never adds one', ask=C.cover_none if t.cover_path else '') }}{% endif %}
     </div>
   </details>
   {% endif %}
@@ -122,5 +123,6 @@
   </details>
   {% elif r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
   {% elif r.dead %}<span class="step off" title="Can't download: the video is gone. Find another source (Video)">Audio File</span>
+  {% elif not r.src %}<span class="step off" title="Can't download: the song has no video. Find another source or add a source link (Video)">Audio File</span>
   {% else %}<button class="step todo" hx-post="/tracks/{{ t.id }}/act/download" {{ swap_row|safe }} title="Download this song now{{ ' (18+: it needs the YouTube cookies and Deno in Settings)' if r.age and not r.cookies else '' }}">Download</button>{% endif %}
   </div>

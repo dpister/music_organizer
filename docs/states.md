@@ -45,7 +45,7 @@ The menu still names every playlist mismatch.
 - **Not in DB → Search DB** when a new search could find something (`matching.might_be_found_now`): you hint or lock title,
   artist, series or version; the song is downloaded (with an AcoustID key: the search can listen); another source becomes
   its video (not a replacement); wrong entries are forgotten; an AcoustID key is entered for the first time (downloaded
-  songs). Songs with an entry or DB-approved are not touched; apart from your hints and locks they are not in *Search DB for changed songs*.
+  songs). Songs with an entry or DB-approved are not touched; apart from your hints and locks they are not in *Search DB for edited songs*.
 - The song page describes the found and each wrong entry ("Title · Artist · Album (2019) · 4:12", `Track.db_previews`,
   kept at each search). An older entry is read once when the page opens (`/tracks/{id}/entry-preview`, one counted call);
   nothing if offline. Anime song database entries have no preview.
@@ -73,7 +73,7 @@ A Data approval survives a search only if the judgement comes out exactly the sa
 Own covers (`matching.OWN_COVERS`) are never replaced by anything automatic.
 
 ## Audio File
-Audio File (downloaded) · Download (not yet) · No Audio File (playlist page) · Audio File struck through (can't: video dead, or 18+ without cookies).
+Audio File (downloaded) · Download (not yet) · No Audio File (playlist page) · Audio File struck through (can't: no video, video dead, or 18+ without cookies).
 
 ## App start
 No song is searched and no name, entry or cover of a checked song changes (`app.lifespan`). Only:
@@ -107,6 +107,6 @@ it again ("no longer has the entry", nothing changes).
 - DB approved and a database entry never exist together.
 - The official cover only exists with a matched entry; names an entry gave never outlive it.
 - Removing an entry by any way (remove, mark wrong, approve without entry, reset) drops the Data approval.
-- Hints are overwritten only by a match, reset, *Fill in Data automatically*, *Reset Song*; locks only by reset and *Reset Song*.
+- Hints are overwritten only by a match, reset, *Automatic Data*, *Reset Song*; locks only by reset and *Reset Song*.
 - Wrong DB entries are forgotten only by *Forget wrong DB Entries*, *Reset Song*, and adding that entry yourself.
 - Nothing changes at app start or while a database is unreachable.

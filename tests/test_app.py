@@ -4,7 +4,7 @@ from sqlmodel import Session, select
 
 from conftest import action_at, actions_in, has_action, has_mark, step
 from music_organizer.app import app
-from music_organizer.db.models import Track
+from music_organizer.db.models import AudioFile, Source, Track
 
 
 @pytest.fixture
@@ -80,12 +80,13 @@ def test_step_menus_order_and_options(env, session):
     with TestClient(the_app) as client:
         html = client.get("/").text
         row = html[html.index(f'id="track-{t.id}"'):]
-        order = [row.index(step(x)) for x in ("No Video", "Not in DB", "Unsure Data", "No Cover")] + [row.index("Download</button>")]
-        assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Download
+        order = [row.index(step(x)) for x in ("No Video", "Not in DB", "Unsure Data", "No Cover")] + [row.index(">Audio File</span>")]  # (no video: nothing to download)
+        assert order == sorted(order)  # Video -> Database -> Data -> Cover -> Audio File
         assert not has_action(row, "db_wrong") and not has_action(row, "db_remove")  # it has no entry
-        for key in ("db_search", "db_own", "db_approve", "data_approve", "data_auto", "cover_auto",
-                    "cover_upload", "cover_none"):
+        for key in ("db_search", "db_own", "db_approve", "data_approve", "cover_upload"):
             assert has_action(row, key), key
+        for key in ("data_auto", "cover_auto", "cover_none"):  # they would change nothing: no hint, no video, No Cover chosen
+            assert not has_action(row, key), key
         assert 'data-tab="nodb">1<' in html and 'data-tab="notindb">1<' in html
         assert "Unresolved state <span class=\"count\" data-tab=\"fix\">1</span>" in html
         client.post(f"/tracks/{t.id}/act/db_approve")
@@ -165,14 +166,14 @@ def test_sort_cycles_back_and_recheck_count_is_live(env, session):
         html = client.get("/?sort=title&dir=desc").text
         assert '<a href="/?"><span class="thlabel">Title' in html  # third click: normal order again
         assert "<button>Search</button>" not in html and "search-icon" in html
-        assert "Search DB for changed songs (0)" in client.get("/recheck-button").text  # never checked isn't "changed"
+        assert "Search DB for edited songs" not in client.get("/recheck-button").text  # never checked isn't "changed"
         client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})
-        assert "Search DB for changed songs (1)" in client.get("/recheck-button").text  # your hint is
+        assert "Search DB for edited songs (1)" in client.get("/recheck-button").text  # your hint is
         from music_organizer.app import fill_data
         session.expire_all()
-        fill_data(session, session.get(Track, t.id), env)  # "Fill in Data automatically" overwrites the hint
+        fill_data(session, session.get(Track, t.id), env)  # "Automatic Data" overwrites the hint
         session.commit()
-        assert "Search DB for changed songs (0)" in client.get("/recheck-button").text  # the edit is gone
+        assert "Search DB for edited songs" not in client.get("/recheck-button").text  # the edit is gone
 
 
 def test_playlist_default_category_only_replaces_guesses(env, session):
@@ -435,7 +436,7 @@ def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
     assert t.title == "gurenge" and t.db_rejected == [] and t.db_dirty
 
 
-def test_fill_in_data_automatically_overwrites_hints_and_keeps_locks(matched_song, session, env, monkeypatch):
+def test_automatic_data_overwrites_hints_and_keeps_locks(matched_song, session, env, monkeypatch):
     from music_organizer.app import job_fill_data
     from music_organizer.metadata import musicdb
     from music_organizer.services.edits import set_field
@@ -496,8 +497,77 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
         order = [action_at(box, key) for key in ("db_accept", "db_search", "db_own", "db_approve", "db_unapprove",
                                                  "db_remove", "db_wrong", "db_forget", "data_auto", "data_approve",
                                                  "data_unapprove", "cover_auto", "cover_upload",
-                                                 "cover_none", "download", "reset_song")]
+                                                 "cover_none", "download", "song_delete")]
         assert order == sorted(order)
+
+
+def test_actions_box_offers_what_applies(env, session, monkeypatch):
+    """The conditional buttons count the songs they are for (data-acts), and run on exactly those."""
+    from music_organizer import app as app_module
+    lib = env.library_path
+    lib.mkdir(parents=True, exist_ok=True)
+    (lib / "have.mp3").write_bytes(b"x")
+    new, have, gone, bare = (Track(title=x, data_approved=x == "have") for x in ("new", "have", "gone", "bare"))
+    session.add_all([new, have, gone, bare])
+    session.commit()
+    for t in (new, have, gone):
+        session.add(Source(track_id=t.id, external_id=t.title, url=f"https://youtu.be/{t.title}", alive=t is not gone))
+    session.add(AudioFile(track_id=have.id, path="have.mp3"))
+    session.commit()
+    ids = [t.id for t in (new, have, gone, bare)]
+    acts = {i: set(app_module.bulk_actions(app_module.track_view(session, env, session.get(Track, i)))) for i in ids}
+
+    def offered(key):
+        return [i for i in ids if key in acts[i]]
+    assert offered("download") == [new.id]
+    assert offered("video_check") == [new.id, have.id, gone.id] and offered("video_find") == [gone.id, bare.id]
+    assert offered("local_only") == [have.id] == offered("data_unapprove")
+    assert offered("db_search") == ids and not offered("db_remove") and not offered("db_accept")
+    queued = []
+    monkeypatch.setattr(app_module.jobs, "submit_tracks", lambda kind, label, fn, ids, *a: queued.append(ids) or 1)
+    with TestClient(app_module.app) as client:
+        queued.clear()
+        for key in ("download", "video_check", "video_find"):
+            client.post("/tracks/bulk", data={"ids": ids, "action": key})
+    assert queued == [offered("download"), offered("video_check"), offered("video_find")]
+
+
+def test_automatic_data_and_cover_only_where_they_change_something(matched_song, session, env, monkeypatch):
+    from music_organizer import app as app_module
+    from music_organizer.metadata import musicdb
+    from music_organizer.services.edits import set_field
+    monkeypatch.setattr(musicdb, "fetch_entry", lambda entry_id, country="US": musicdb.DbCandidate(
+        "Deezer", "deezer:1", "u", "Gurenge", "LiSA", cover_url="c"))
+
+    def offered(key):
+        session.expire_all()
+        return key in app_module.bulk_actions(app_module.track_view(session, env, session.get(Track, matched_song.id)))
+    assert app_module.job_fill_data(_Ctx(), [matched_song.id]) and not offered("data_auto")  # done: not offered again
+    for lock in (False, True):  # a hint; a lock (the entry's names are judged again)
+        t = session.get(Track, matched_song.id)
+        set_field(session, t, "artist", "Aimer", origin="manual", lock=lock)
+        session.commit()
+        assert offered("data_auto")
+        app_module.job_fill_data(_Ctx(), [t.id])
+        assert not offered("data_auto")
+    for field in ("theme", "year"):  # reset to the video: the entry may have a value
+        t = session.get(Track, matched_song.id)
+        t.locked_fields = []
+        setattr(t, field, "OP1" if field == "theme" else "2019")
+        session.commit()
+        app_module.job_reset_fields(_Ctx(), [t.id], [field])
+        assert offered("data_auto") and not session.get(Track, t.id).db_dirty
+        app_module.job_fill_data(_Ctx(), [t.id])
+        assert not offered("data_auto")
+    t = session.get(Track, matched_song.id)
+    t.db_id, t.db_status, t.db_cover_url, t.cover_path, t.cover_source = "", "", "", "x.jpg", "youtube"
+    t.locked_fields, t.hinted_fields = [], ["year"]  # stays without an entry: nothing to do
+    session.commit()
+    assert not offered("data_auto") and not offered("cover_auto") and offered("cover_none")
+    for source, there in (("manual", True), ("none", True), ("database", True), ("youtube", False)):
+        session.get(Track, t.id).cover_source = source
+        session.commit()
+        assert offered("cover_auto") == there, source
 
 
 def test_approved_without_entry_is_left_alone_by_searches(matched_song, session, env, monkeypatch):
@@ -723,7 +793,7 @@ def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
 
     with TestClient(app) as client:
         page = client.get(f"/playlists/{pl.id}").text
-        for label in ("No Video", "Search DB", "Unsure Data", "No Cover", "No Audio File"):  # all five states of a new song
+        for label in ("No Video", "Search DB", "Unsure Data", "No Cover", "Audio File"):  # all five states of a new song
             assert f">{label}</span>" in page, label
         assert 'class="grip"' in page and "Move up" not in page
         assert client.post(f"/playlists/{pl.id}/order", data={"ids": [three, one, two]}).status_code == 200
@@ -830,12 +900,44 @@ def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
     # the same five states and the same actions as the row of the library
     for part in (box, row):
         assert part.count('<details class="menu">') == 4 and "No Audio File" not in part  # Video, Database, Data, Cover
-        assert f'hx-post="/tracks/{t.id}/act/db_search"' in part and f'hx-post="/tracks/{t.id}/act/cover_auto"' in part
-    assert box.index("No Video") < box.index("Not in DB") < box.index("Unsure Data") < box.index("No Cover") < box.index("Download")
+        assert f'hx-post="/tracks/{t.id}/act/db_search"' in part and f'hx-post="/tracks/{t.id}/act/cover_none"' in part
+    assert box.index("No Video") < box.index("Not in DB") < box.index("Unsure Data") < box.index("No Cover") < box.index(">Audio File</span>")
     # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
     assert 'hx-target="closest tr"' in row and 'name="back"' in row
-    assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 8
+    assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 7
     assert "closeMenus" in page and "location.reload()" in page
+
+
+def test_song_page_has_every_action(env, session, monkeypatch):
+    """Outside the State box too; what can't be used now is greyed out, with the reason."""
+    from music_organizer import app as app_module
+    t = Track(title="Lemon", artist="Kenshi Yonezu")
+    session.add(t)
+    session.commit()
+    keys = ("cover_auto", "cover_upload", "cover_none", "download", "reset_song", "song_delete", "db_search", "db_own", "db_approve",
+            "data_auto", "data_approve", "video_find", "video_check", "video_youtube", "local_only", "video_search", "video_add")
+    queued = []
+    with TestClient(app) as client:
+        def page() -> str:
+            html = client.get(f"/tracks/{t.id}").text
+            state = html.index('id="state"')
+            return html[:state] + html[html.index("<h3>Database</h3>", state):]
+        html = page()
+        for key in keys:
+            assert has_action(html, key), key
+        for why in ("the song has no video", "the song has no audio file", "none of its YouTube playlists"):
+            assert f"Not possible now: {why}" in html, why
+        # with a file: Re-download really downloads again
+        env.library_path.mkdir(parents=True, exist_ok=True)
+        (env.library_path / "a.mp3").write_bytes(b"x")
+        session.add(AudioFile(track_id=t.id, path="a.mp3"))
+        session.add(Source(track_id=t.id, external_id="a", url="https://youtu.be/a"))
+        session.commit()
+        assert "Re-download" in page() and "the song has no" not in page()
+        monkeypatch.setattr(app_module, "download_track", lambda s, track, c, force=False, to_bin=False: queued.append(force))
+        client.post(f"/tracks/{t.id}/download")
+        app_module.jobs.wait_idle()
+        assert queued == [True]
 
 
 def test_song_page_says_what_the_database_entries_are(env, session, monkeypatch):
@@ -890,6 +992,23 @@ def test_song_jobs_skip_a_song_deleted_while_they_waited(env, session):
     job_id = jobs.submit_tracks("download", "Download", app_module.job_download, [12345])
     jobs.wait_idle()
     assert session.get(Job, job_id).status == "done"
+
+
+def test_reset_name_is_no_longer_yours(matched_song, session, env):
+    """The row says "name from your lock / hint" only while the title or artist is one."""
+    with TestClient(app) as client:
+        t = session.get(Track, matched_song.id)
+        session.add(Source(track_id=t.id, external_id="n", url="https://youtu.be/n", title="lisa - gurenge"))
+        session.commit()
+
+        def edit(field, mark):
+            client.post(f"/tracks/{t.id}/field/{field}", data={"value": "Uwu", "mark": mark})
+            session.expire_all()
+            return client.get(f"/tracks/{t.id}/row").text
+        assert "name from your lock" in edit("title", "lock")
+        assert "name from your hint" in edit("artist", "hint")
+        assert "name from your lock" in edit("artist", "reset")  # the title still is
+        assert "name from your" not in edit("title", "reset") and t.name_source != "manual"
 
 
 def test_bulk_edit_says_why_it_did_nothing(matched_song, session):

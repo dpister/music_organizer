@@ -603,7 +603,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
                 break
 
     track.db_checked_at = utcnow()
-    track.db_dirty = track.db_stale = False
+    track.db_dirty = track.db_stale = track.db_reset = False
     if result and result.status == "matched":
         track.db_status = "matched"
         track.user_approved = False  # "approved without a DB entry" is over: it has one now
@@ -917,6 +917,13 @@ def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
     return result
 
 
+def cover_not_automatic(track: Track, src: Source | None) -> bool:
+    """"Automatic Cover" would change something: the cover isn't the one it takes (src: the song's video)."""
+    if track.db_status == "matched" and track.db_cover_url:
+        return not track.cover_path or track.cover_source != "database"
+    return src is not None and bool(_thumbnails(src)) and (not track.cover_path or track.cover_source != "youtube")
+
+
 # ---------------- manual decisions (pipeline menus) ----------------
 
 def approve(track: Track) -> None:
@@ -937,7 +944,7 @@ def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
     track.db_status, track.db_source, track.db_id, track.db_url, track.db_cover_url = status, "", "", "", ""
     track.db_note = note
     track.db_checked_at, track.db_dirty = (utcnow() if status else None), False
-    track.db_edited = track.db_stale = False
+    track.db_edited = track.db_stale = track.db_reset = False
     track.user_approved = False
     track.data_status, track.data_note, track.data_approved = ("unverified", "No database confirmed these names",
                                                                False) if status else ("", "", False)

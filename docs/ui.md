@@ -6,19 +6,19 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 ## Rules
 - **Actions:** one name and one icon per action, everywhere: `app.ACTIONS`; words and capitals:
   [vocabulary.md](vocabulary.md). `L.<action>` renders both, `N.<action>`
-  the name, `I.<action>` the icon. A row's state menu shows only the actions that apply; the Actions box (selected
-  songs) shows one line per state part, in the menu's order, and skips songs an action doesn't apply to. The song page's
+  the name, `I.<action>` the icon. A row's state menu shows only the actions that apply; the Actions box is
+  [below](#actions-box). The song page's
   State box uses the same menus (`templates/_pipeline.html`).
 - **What an action does to songs:** `app.SONG_ACTIONS`, keyed like `ACTIONS` (the History key too): which songs it
   acts on (`when`), a change right away (one History entry per song, the file follows), a job, or a job for many
   songs. The row posts `/tracks/{id}/act/<key>` (a typed link as `HX-Prompt`), the song page `/tracks/{id}/do/<key>`
   (`text`), the selection bar `/tracks/bulk` with `action=<key>` (`text`); all three run `app.run_song_action`.
-  Selection-bar specials: `recheck-changed`, `song_delete`, `add-playlist`, `remove-playlist:<id>`, `reset:<field>`,
+  Selection-bar specials: `recheck-changed`, `song_delete`, `add-playlist`, `reset:<field>`,
   `set:` / `setlock:<field>`.
 - **Icons:** no emoji or symbol characters. `icon('name')`: a Lucide icon from `static/icons.svg`, in the text colour;
   a new one is added to the sprite as `<symbol id="name">`.
 - **Confirmations** in the app's own window, never `confirm()`: deleting (songs, playlists, shortcuts, covers), taking
-  songs out of a playlist, adding to a YouTube playlist, Reset Song, No Cover, and Automatic Cover over an
+  songs out of a playlist, adding to a YouTube playlist, Replace Video on YouTube (Actions box), Reset Song, No Cover, and Automatic Cover over an
   uploaded cover. `{{ C.<key> }}` (`app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on a form, its
   button, a `type="button"` or a tick box (asks when unticked). Tick boxes: `confirm(..., options=[confirm_option(...)])`,
   `ask_playlist` / `ask_playlist_box`, `ask_delete_song`; a missing answer means LibSync only, keep everything.
@@ -32,6 +32,27 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   without a YouTube video).
 - **Links to other sites** get `target="_blank"` (open in the browser, not the app window).
 - **Forms that reload** keep the scroll position; redirect back to the page with its query (`app._back_to_names`), never a bare URL.
+
+## Actions box
+For the selected songs (`library.html`, `#bulk`):
+- **First line:** a menu per state part (with its icon), actions in the row menu's order. **Second line:**
+  Download (also in the Audio File menu), Add to playlist, Reset Song, Delete Song.
+  The menus are pills like the state labels, the second line ordinary buttons.
+- **Conditional actions** (`SongAction.when` / `view`; `app.bulk_actions` → `data-acts` of a row's tick box) show for how
+  many of the selected songs they are (no number for a single one) and are left out of the menus when for none. `/tracks/bulk` runs them
+  on those songs only. The box's own buttons keep
+  their places: Download (`data-main`) and an empty menu are greyed out.
+- **For a single song only** (`data-one`): Add source link, Add own DB Entry.
+- **Only in the row's menu or on the song page:** Show alternative sources, Search on YouTube, links
+  (open video / entry, view cover, show file), merging, marks of one source or one wrong entry.
+- **The page stays** (`data-job`: sent in the background, all but Delete Song): the songs stay selected, their rows are
+  drawn again; an error is shown as a message (422).
+- **Edit data:** a dropdown chooses the field (kept in `sessionStorage`); each field keeps its own typed text.
+
+## Song page
+Has every action of a song: the State box (the row's menus) and buttons by topic (cover, file and song, Database, Data,
+Playlists, Sources, duplicates, History). A button that can't be used now stays, greyed out with the reason (macro `do` in
+`track.html`); an action and its opposite (approve / remove approval, local only) share a place.
 
 ## Busy states
 A single song's action runs at once; until it answers, the song's states fade and the action reads "· working…" (a

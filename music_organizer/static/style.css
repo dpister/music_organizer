@@ -112,8 +112,12 @@ td.pls { color: var(--muted); font-size: 12px; max-width: 220px; }
 .pill.good { color: var(--good); border-color: var(--good); }
 .pill.bad { color: var(--bad); border-color: var(--bad); }
 .pill.warnp { color: var(--warn); border-color: var(--warn); }
-.detail { display: grid; grid-template-columns: 280px 1fr; gap: 28px; }
-@media (max-width: 800px) { .detail { grid-template-columns: 1fr; } }
+.detail { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 28px; }  /* minmax(0): never wider than the window */
+@media (max-width: 1000px) { .detail { grid-template-columns: 200px minmax(0, 1fr); gap: 20px; } }
+@media (max-width: 800px) { .detail { grid-template-columns: minmax(0, 1fr); } .cover-col { max-width: 280px; } }
+.cover-col input[type=file] { max-width: 100%; }
+.detail table.sources:not(.dups) td:nth-child(2), .detail table.dups td:first-child, .detail table.history li { overflow-wrap: anywhere; }
+.detail .muted.small { overflow-wrap: anywhere; }
 .cover { width: 100%; aspect-ratio: 1; border-radius: 8px; object-fit: cover; display: flex; align-items: center; justify-content: center; color: var(--muted); }
 .cover-col { display: flex; flex-direction: column; gap: 12px; }
 .cover-col audio { width: 100%; }
@@ -143,12 +147,9 @@ a.chip.on { background: var(--accent); color: var(--accent-text); border-color: 
 .box { flex: 1 1 380px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px 10px; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .box legend { font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); padding: 0 4px; }
 .box:disabled { opacity: .5; }
-.actrow { padding: 8px 0 2px; border-top: 1px solid var(--line); }
-.actrow:first-of-type { border-top: 0; padding-top: 0; }
 .ownentry input { flex: 1; min-width: 220px; }
 .wrongentries { margin: 4px 0; padding-left: 20px; font-size: 13px; }
 .dbbox h4 { margin: 12px 0 4px; }
-.steplabel { flex: 0 0 68px; font-size: 12px; font-weight: 700; color: var(--muted); }
 label.inline { display: inline-flex; gap: 6px; align-items: center; font-weight: 400; }
 form.inline { display: inline; }
 label.check { flex-direction: row !important; align-items: center; gap: 8px; font-weight: 400 !important; }
@@ -168,18 +169,11 @@ button.step:hover, a.step:hover { filter: brightness(1.1); border-width: 1px; bo
 .orig { font-size: 11px; color: var(--muted); margin-top: 2px; max-width: 320px; }
 .empty { padding: 40px; text-align: center; color: var(--muted); }
 h3 { margin-top: 24px; }
-.bulkgrid { display: flex; flex-direction: column; gap: 6px; }
-.bulkline { display: grid; grid-template-columns: 110px minmax(160px, 1fr) max-content; gap: 8px; align-items: center; }
-/* Library's Edit data box: a narrow name column ("Origin"); a wide box has room for "Series / Game / Album" */
-.bulkgrid { container-type: inline-size; }
-.bulkgrid .bulkline { grid-template-columns: 68px minmax(160px, 1fr) max-content; }
-.bulkgrid .lablong { display: none; }
-@container (min-width: 640px) {
-  .bulkgrid .bulkline { grid-template-columns: 150px minmax(160px, 1fr) max-content; }
-  .bulkgrid .lablong { display: inline; }
-  .bulkgrid .labshort { display: none; }
-}
-.bulkline label { font-weight: 600; }
+/* Library's Edit data box: the field, its text box and its buttons in one line */
+.bulkgrid { display: flex; gap: 8px; align-items: center; }
+.bulkgrid select { flex: none; }
+.bulkline { flex: 1; min-width: 0; display: flex; gap: 8px; align-items: center; }
+.bulkline > input { flex: 1; min-width: 80px; }
 .step.ok.alt { border-style: dashed; }
 
 .dbbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
@@ -447,14 +441,15 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.primary:hover { background: var(--accent-hi); border-color: var(--accent-hi); }
 /* Disabled: every control looks the same, a plain grey button at half strength (a primary one too: faded violet
    looks muddy), and hovering changes nothing. A disabled box (.box:disabled) already fades all it holds, so
-   its controls are not faded a second time; its label and summary "buttons" can't be clicked either. */
+   its controls are not faded a second time; its menus (summary) look the same (library.html keeps them shut). */
 button:disabled, button:disabled:hover { background: var(--g800); border-color: var(--g700); color: var(--g100); }
 button.ghost:disabled, button.ghost:disabled:hover { background: transparent; border-color: transparent; color: var(--g400); }
 .box:disabled button:disabled { opacity: 1; }
-.box:disabled summary.btnlike, .box:disabled label.btnlike { pointer-events: none; }
+:is(.box:disabled, .statemenu.off) summary.btnlike, :is(.box:disabled, .statemenu.off) summary.btnlike:hover { background: var(--g800); border-color: var(--g700); cursor: not-allowed; }
+.box:not(:disabled) .statemenu.off summary { opacity: .5; }
 button.ghost { background: transparent; border-color: transparent; color: var(--g400); }
 button.ghost:hover { background: var(--g800); border-color: transparent; color: var(--g200); }
-button.danger { color: var(--bad); }
+button.danger:not(:disabled) { color: var(--bad); }
 button:focus-visible, summary:focus-visible, a:focus-visible { outline: 2px solid var(--accent-hi); outline-offset: 2px; }
 
 /* tabs and chips: pills, the current one blue */
@@ -484,15 +479,15 @@ td.fname.planned, td.pls, .orig { color: var(--g500); }
 .box { background: var(--g900); border: 1px solid var(--g800); border-radius: 10px; padding: 12px 14px 14px; gap: 10px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .03); }
 .box > legend { float: left; width: 100%; padding: 0; margin: 0 0 2px; }  /* float: the legend leaves the border */
-.box legend, .steplabel { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
+.box legend { font-size: 11px; font-weight: 600; letter-spacing: .07em; text-transform: uppercase;
   color: var(--g500); }
-.actrow { border-top: 0; padding: 0 0 0 76px; gap: 6px; position: relative; }
-/* the label in its own column: buttons that wrap line up with the ones above */
-.actrow > .steplabel { position: absolute; left: 0; top: 7px; }
-.boxes .box button, .boxes .box .btnlike { font-size: 13px; padding: 4px 10px; border-radius: 7px; }
+.actrow { gap: 6px; }
+.boxes .box:first-child { flex: 3 1 440px; }
+.boxes .box:last-child { flex: 2 1 340px; }
+.boxes .box button, .boxes .box .btnlike { font-size: 13px; padding: 4px 10px; border-radius: 15px; }  /* pills, as the state labels */
+.boxes .box .menu-list button, .boxes .box .actrow:last-of-type > button, .boxes .box .bulkpl > .btnlike { border-radius: 7px; }  /* the second line: ordinary buttons */
 .boxes .box .markbtns button { padding: 4px 7px; }
 .boxes .box input:not([type=checkbox]):not([type=file]) { padding: 4px 8px; }
-.bulkgrid { gap: 6px; }
 .job, .dbbox, .plcard, .desc, table, .menu-list, dialog.dialog { border-radius: 12px; }
 .job, .dbbox, .plcard, .desc { background: var(--g900); border-color: var(--g800); }
 .thumb { border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .08); }
@@ -580,7 +575,7 @@ main > p:first-child { margin-top: 0; }
 /* Details page: the five states of the song in one line, with the menus of the library */
 .statebox .steps { display: grid; grid-template-columns: repeat(5, minmax(0, 110px)); gap: 4px; }
 .dbbox.statebox > .steps { margin: 2px 0; }
-.statebox .steps { grid-template-columns: repeat(5, minmax(0, 132px)); gap: 6px; }
+.statebox .steps { grid-template-columns: repeat(auto-fill, minmax(116px, 132px)); gap: 6px; }
 .statebox .steps .step { font-size: 13px; padding: 5px 10px; border-radius: 14px; }
 .entrypreview { color: var(--g200); font-size: 13px; }
 .entrypreview:empty { display: none; }
@@ -780,7 +775,22 @@ h3[id] { scroll-margin-top: calc(var(--nav-h) + 16px); }  /* a link to #sources 
 .srcnote { margin: 4px 0 10px; }
 .srcactions { margin: 0 0 14px; }
 table.sources td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
-table.sources td .row { flex-wrap: nowrap; justify-content: flex-end; }
+table.sources td .row { justify-content: flex-end; }  /* its buttons go below each other where the window is narrow */
+table.sources td button { white-space: nowrap; }
+table.sources td audio { width: 100%; min-width: 120px; max-width: 300px; }
+@media (max-width: 1000px) {
+  table.dups dl.dupinfo { grid-template-columns: auto 1fr; }
+  table.dups dl.dupinfo dd.wide { grid-column: auto; }
+  table.sources.dups td button { white-space: normal; }
+}
+@media (min-width: 1101px) and (max-width: 1450px) {  /* beside the open jobs panel */
+  html:not(.jobs-off) .detail { grid-template-columns: 200px minmax(0, 1fr); gap: 20px; }
+  html:not(.jobs-off) table.dups dl.dupinfo { grid-template-columns: auto 1fr; }
+  html:not(.jobs-off) table.dups dl.dupinfo dd.wide { grid-column: auto; }
+  html:not(.jobs-off) table.sources.dups td button { white-space: normal; }
+}
+@media (max-width: 900px) { .detail table { display: block; overflow-x: auto; } }  /* one that still doesn't fit scrolls by itself, not the page */
+form.addsource input { flex: 1 1 200px; min-width: 0; max-width: 460px; }
 table.sources tr.suggested td:first-child { color: var(--accent-hi); }
 
 /* the source window (Find another source, _picker.html) */

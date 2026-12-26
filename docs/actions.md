@@ -24,7 +24,7 @@ DB approved: skipped. Otherwise:
 
 The History gets one entry for the whole search: the net change, not the reset and refill separately ([history.md](history.md)).
 
-**Search DB for changed songs** runs this for every song hinted or locked since its last search (`db_edited`). No selection.
+**Search DB for edited songs** runs this for every song hinted or locked since its last search (`db_edited`). No selection.
 Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
 
 ### Use found DB Entry (Unsure DB)
@@ -60,7 +60,10 @@ Back to Search DB / Not in DB. Names and cover unchanged. Data orange unless app
 List emptied (or one entry, from the song page) → Search DB (the last search left them out). Nothing else.
 
 ## Data
-### Fill in Data automatically (`app.fill_data`)
+### Automatic Data (`app.fill_data`)
+Offered only where it would change something (`app.data_not_automatic`): a field is your hint (without an entry not
+the year: it stays), or a field of a song with an entry was edited or reset since (`db_dirty`,
+`db_reset`: also Info and year).
 - With an entry: re-read by id, names filled in as after a search that found it; nothing searched. Matched stays
   matched; Unsure DB is judged again (best guess or video's names).
 - Without: what an import of the video gives today.
@@ -77,8 +80,9 @@ and by every action that removes the entry.
 ## Cover
 Only the cover (and the one in the file) changes.
 - **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched.
+  Offered only while the cover isn't that one (`matching.cover_not_automatic`).
 - **Upload my own Cover:** My Cover (Actions box: one image for all selected).
-- **No Cover.** Asks first; Automatic Cover also asks when it would replace an uploaded cover.
+- **No Cover** (not where you chose it already). Asks first; Automatic Cover also asks when it would replace an uploaded cover.
 
 ## Video
 **Mark as local only / Remove local only mark** (`app.mark_local_only`): sets / clears `Track.local_only`. Only for songs with
@@ -88,7 +92,8 @@ playlists / add its video to those of its playlists that don't have it (at the e
 
 ## Audio File
 **Download:** Audio File changes. Not in DB → Search DB if an AcoustID key is set (the next search listens). Nothing is
-searched; songs with an entry keep their state. Formats: [files.md](files.md#audio-files).
+searched; songs with an entry keep their state.
+**Re-download** (song page, `job_download(again=True)`): replaces the file; the old one is kept for Undo. Formats: [files.md](files.md#audio-files).
 
 ## Song
 ### Reset Song (`app.reset_song`)

@@ -23,6 +23,8 @@
   {% if best %}
   <div class="preview stack tight">
     <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"></a>
+    {% if not best.alive %}<span class="muted small">This source is gone: {{ (best.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}. If you use it, the song's video is gone too.</span>
+    {% else %}
     {# the audio is usually here already (fetched after the search); else the circle turns until it can play #}
     <div class="row audio-row">
       {% if has_file %}<span class="muted small">This source</span>{% endif %}
@@ -31,6 +33,7 @@
         onerror="this.parentElement.classList.add('failed')"></audio>
       <span class="spinner" title="Fetching the audio"></span>
     </div>
+    {% endif %}
     {% if has_file %}
     <div class="row audio-row ready">
       <span class="muted small">Your audio file</span>

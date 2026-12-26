@@ -9,7 +9,8 @@ stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with an
 Only these, each after a confirmation:
 - *Delete* on an untracked video (Import page, `untracked.delete_video`): removed from the playlists it is listed for.
   YouTube has no undo. If YouTube refuses one (not your playlist, quota), the remaining videos aren't tried.
-- *Replace Video on YouTube* (source window, `untracked.replace_on_youtube`).
+- *Replace Video on YouTube* (source window, a row's Video menu, Actions box: `app.job_replace_on_youtube`, stops when the
+  quota is used up; `untracked.replace_on_youtube`).
 - Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
   `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
   every step at once; if YouTube refuses one, the rest of that playlist isn't tried.

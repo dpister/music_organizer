@@ -41,5 +41,6 @@
   {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">Audio File</button>
   {% elif r.queued %}<span class="step wait">Queued…</span>
   {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">Audio File</span>
+  {% elif not r.src %}<span class="step off" title="Can't download: the song has no video">Audio File</span>
   {% else %}<span class="step todo" title="Not downloaded yet">No Audio File</span>{% endif %}
 </div>

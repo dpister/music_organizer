@@ -4,19 +4,7 @@ Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_t
 don't write, the open code review points; after the full library import).
 
 ## Code
-- **Code names = UI words, History wiped once** (estimate: 8–10 h; without `Track` → `Song` 4–5 h). A one-off
-  script (backup first, deleted after) renames tables / columns, rewrites stored values and empties History; then:
-  - `Track` → `Song` (~2,800 lines: the `track` table, `track_id` in ~12 tables, `/tracks/` routes; clashes with
-    the existing "song" names in `untracked` and the tag keys).
-  - check → search for the database search (`check_track`, `job_check_db`, `run_check`, `db_checked_at`; ~100 lines).
-  - `variant` → `version` (column, `VARIANTS`, `detect_variant`; ~230 lines; the app / tool "version" names move).
-  - Stored values: `cover_source` (`youtube` / `thumbnail` / `manual`), `video_state`, action keys `video_*` /
-    `source_*` (~220 lines).
-  - Old-data code goes: History entries with key `legacy`, `Action.label` / `undone`, the "no mark" branches in
-    `history.py`; `app.entry_preview`'s fetch for entries from before previews were kept; `title_parser.OLD_VARIANTS`
-    and its cleanup.
-  - [vocabulary.md](../vocabulary.md)'s code column becomes the UI word; docs follow.
-  - Lost: every History entry (no Undo of earlier actions) and the files History keeps for Undo.
+- Cleaning up legacy code by allowing to wipe the histories of songs once 
 
 ## Jobs
 - **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
@@ -37,15 +25,11 @@ don't write, the open code review points; after the full library import).
 - **Volume normalisation** of the files, automatic.
 
 ## Playlists
-- A collected list of YouTube changes confirmed in one go.
 - **Spotify export** (one way): playlists made there and kept in step with songs added / removed in LibSync and on
   YouTube.
 
 ## Pages
 - **One playlist in pages while scrolling**, only if playlists get that long (5000 songs: 1.4 s today).
-- **Simpler Actions box:** shorter names, fewer options; some only in a row's state menus or on the song page.
-- **Unsure Data** only for real problems with the names (they contradict the video, the video names no artist, only in Japanese
-  script), not for what the Database label says already (best guess, not confirmed, not searched).
 
 ## App
 - A message when port 8765 is used by another program (today the crash box points to the log).

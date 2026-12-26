@@ -147,7 +147,7 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
     set_field(session, track, "artist", "LiSA", lock=False)  # a hint: an edit by you
     session.commit()
     with TestClient(app_module.app) as client:
-        assert "Search DB for changed songs (1)" in client.get("/").text
+        assert "Search DB for edited songs (1)" in client.get("/").text
         client.post("/tracks/bulk", data={"action": "recheck-changed"})
         assert submitted[-1] == ("check", ([track.id],))
         assert "Searching…" in client.post(f"/tracks/{track.id}/act/db_search").text

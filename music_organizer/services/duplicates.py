@@ -279,7 +279,7 @@ def _join_playlists(session: Session, keep: Track, other: Track) -> None:
 
 
 ENTRY_FIELDS = ("db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_checked_at", "db_dirty",
-                "db_stale")
+                "db_stale", "db_reset")
 
 
 def _take_entry(session: Session, keep: Track, other: Track) -> None:

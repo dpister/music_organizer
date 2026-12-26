@@ -35,6 +35,9 @@ _waiting: dict[str, tuple[str, float]] = {}  # state -> (code verifier, when): s
 _access: tuple[str, float] = ("", 0.0)       # (access token, valid until)
 
 
+QUOTA_USED_UP = "Today's YouTube quota of your Google project is used up."
+
+
 class AccountError(RuntimeError):
     """What went wrong, in words for you. reason: YouTube's own name for it."""
 
@@ -173,7 +176,7 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
             raise AccountError("The YouTube Data API is still switched off in your Google project (step 3). "
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
-            raise AccountError("Today's YouTube quota of your Google project is used up.") from e
+            raise AccountError(QUOTA_USED_UP) from e
         raise AccountError(f"YouTube answered: {message or e.code}", reason) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("YouTube can't be reached right now.") from e

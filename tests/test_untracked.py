@@ -569,6 +569,26 @@ def test_replace_song_locally_then_on_youtube(env, session, gone, monkeypatch):
     assert untracked.listed(session, env) == []
 
 
+def test_replace_on_youtube_from_the_actions_box(env, session, gone, monkeypatch):
+    """Offered (counted) only while the song's old video is still in the playlist; a job, noted in the History."""
+    t, found, yt = gone
+    signed_in(env, monkeypatch)
+
+    def offered():
+        session.expire_all()
+        return "video_youtube" in app_module.bulk_actions(app_module.track_view(session, env, session.get(Track, t.id)))
+    assert not offered()
+    others = [x.id for x in session.exec(select(Track)) if x.id != t.id]
+    with TestClient(app) as client:
+        client.post(f"/tracks/{t.id}/picker/{found.id}/local")
+        jobs.wait_idle()
+        assert offered()
+        client.post("/tracks/bulk", data={"action": "video_youtube", "ids": [*others, t.id]})
+        jobs.wait_idle()
+        assert yt.videos() == ["x1", B, "x2"] and not offered()
+        assert "Replaced the videos of 1/1 songs" in client.get("/jobs").text
+
+
 def test_replace_song_on_youtube(env, session, gone, monkeypatch):
     t, found, yt = gone
     signed_in(env, monkeypatch)
@@ -711,7 +731,7 @@ def test_playlist_changes_on_youtube_too(env, session, linked):
         assert "Not changed on YouTube" in client.get("/jobs").text
         assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
         yt.refuse.clear()
-        client.post("/tracks/bulk", data={"action": f"remove-playlist:{pl.id}", "ids": [t.id], "youtube": "true"})
+        client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "youtube": "true"})
         jobs.wait_idle()
     session.expire_all()
     assert playlist_names_for(session, t.id) == [] and yt.videos() == ["x1"]
