@@ -10,8 +10,7 @@ don't write, the open code review points; after the full library import).
 - **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
   conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
   allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
-- **Failed jobs and API calls:** rules for when to repeat, when to ignore and when to ask the user. Today a download
-  job goes on with the next song after "try again later" / "not a bot".
+- **Failed jobs and API calls:** when to repeat, ignore or ask the user: [service-outages.md](service-outages.md).
 
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
