@@ -20,7 +20,7 @@ DB approved: skipped. Otherwise:
    still filled in), Unsure Data.
 4. Cover: automatic cover = entry's for Database, else thumbnail.
 5. Audio file renamed and retagged, embedded cover replaced.
-6. Databases unreachable: nothing changes.
+6. Databases unreachable: nothing changes ([what counts](states.md#database)).
 
 The History gets one entry for the whole search: the net change, not the reset and refill separately ([history.md](history.md)).
 

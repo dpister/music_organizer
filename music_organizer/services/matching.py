@@ -31,7 +31,7 @@ from music_organizer.services.library import (
     names_source,
     preferred_source,
 )
-from music_organizer.sources.ytdlp import fetch_video_info
+from music_organizer.sources.ytdlp import classify_error, fetch_video_info
 
 ANIME_SONG_SOURCES = ("AnimeThemes", "MyAnimeList", "Anime News Network")
 
@@ -222,7 +222,9 @@ def _description(session: Session, src, cfg: Config) -> str:
         return src.description or ""
     try:
         info = replay.online(("video info", src.url), lambda: fetch_video_info(src.url, cfg))
-    except Exception:  # noqa: BLE001 - unavailable / limit reached: just no hints
+    except Exception as e:  # noqa: BLE001 - unavailable / limit reached: just no hints
+        if not classify_error(str(e))[0]:  # not an answer about the video
+            http.note_outage("youtube", http.ProviderDown(str(e)))
         return ""
     src.description = (info or {}).get("description") or ""
     session.add(src)
@@ -294,10 +296,12 @@ def _fingerprint_lookup(session: Session, track: Track, cfg: Config):
             session.add(f)
         # (kept whole in a replay unit: its error message reads the answer's body once)
         matches = replay.remember(fingerprint.lookup, cfg.acoustid_api_key.strip(), duration, fp)
-    except http.ProviderDown:
+    except http.ProviderDown as e:
+        http.note_outage("acoustid", e)
         return musicdb.MatchResult("error", note="Fingerprint skipped: AcoustID is paused after an error "
                                                  "or today's budget is used up")
     except Exception as e:  # noqa: BLE001 - the name searches still run, but say why
+        http.note_outage("acoustid", e)
         return musicdb.MatchResult("error", note=f"Fingerprint failed: {str(e)[:150]}")
     if not matches:
         return musicdb.MatchResult("error", note="Fingerprint: AcoustID doesn't know this recording")
@@ -400,12 +404,15 @@ def _same_recording(session: Session, a: musicdb.DbCandidate, b: musicdb.DbCandi
 
 
 def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _retry: bool = False,
-                own: musicdb.DbCandidate | None = None) -> str:
+                own: musicdb.DbCandidate | None = None, failed: set[str] | None = None) -> str:
     """Returns the new db_status. accept: the id of a doubtful entry you chose to use anyway ("Use found DB Entry").
     own: the one entry to judge ("Add own DB Entry", or the entry of "Use found DB Entry" read by its id): nothing
     else is searched. It is a match only if it passes the same checks as a found entry (names, version, length,
     fits the video) and the audio fingerprint of the file doesn't point elsewhere; else it is a doubt. It is never
-    discarded."""
+    discarded.
+    failed: for a song that has an entry, the services that didn't answer so far (http.failures, filled meanwhile). If
+    one didn't and no music database has a match, the search says nothing about the entry: "unavailable", nothing
+    is filled in and app.run_check puts the song back. None: the song has no entry to lose."""
     src = names_source(session, track)  # "the video" of the rules: the song's own, also after a replacement
     # (a song imported from a file: the file's own length)
     yt_duration = src.duration if src and src.duration else (track.file_tags or {}).get("duration")
@@ -602,6 +609,10 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             if result and result.status == "matched":
                 break
 
+    if searching and failed is not None and (failed or failures) and not (result and result.status == "matched"):
+        track.db_status = "unavailable"
+        return track.db_status
+
     track.db_checked_at = utcnow()
     track.db_dirty = track.db_stale = track.db_reset = False
     if result and result.status == "matched":
@@ -648,7 +659,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             credit_producer(session, track, src)
             if not _retry and {"title", "artist"} <= set(changed):
                 # the anime database had title and artist the other way round: search the music databases again
-                return check_track(session, track, cfg, accept, _retry=True, own=own)
+                return check_track(session, track, cfg, accept, _retry=True, own=own, failed=failed)
         track.db_dirty = dirty
         judge_data(session, track, src, how, guessed=guessed)
     session.add(track)

@@ -4,13 +4,14 @@
   calls per minute, calls per day. `acquire()` waits for the per-second/per-minute limits and refuses
   (LimitReached) once the daily budget is used up - the caller then skips that provider.
 - Usage is counted per provider and saved to %LOCALAPPDATA%/LibSync/api_usage.json (shown on the Services page).
-- Retries on 429/503 ("too many requests"), and a circuit breaker: a provider that fails is skipped for 5 minutes
-  instead of slowing down every song.
+- Retries on 429/503 ("too many requests") and, for reads, on short failures (timeout, lost connection), and a
+  circuit breaker: a provider that still fails is skipped for 5 minutes instead of slowing down every song.
 - The last known state of each provider (answered / failed, and when) is remembered from the calls the app
   makes; `check_all()` asks every provider one small question to find out now (Services page, "Check now").
 """
 from __future__ import annotations
 
+import http.client
 import json
 import ssl
 import threading
@@ -31,6 +32,7 @@ UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
 TIMEOUTS = {"archive": 45}  # the Wayback Machine takes its time to serve an old copy
 DOWN_PAUSE = 300
+REPEAT_AFTER = (1.0, 3.0)  # seconds before a short failure (_short_failure) is asked again
 
 
 @dataclass(frozen=True)
@@ -153,6 +155,32 @@ def counting() -> Iterator[Counter]:
             outer.update(calls)
 
 
+_failing = threading.local()  # .services: a set while failures() runs in this thread
+
+
+@contextmanager
+def failures() -> Iterator[set[str]]:
+    """The services that didn't answer this thread meanwhile (is_outage), also where the caller went on without them.
+    Nested: the outer set gets them too."""
+    outer = getattr(_failing, "services", None)
+    services: set[str] = set()
+    _failing.services = services
+    try:
+        yield services
+    finally:
+        _failing.services = outer
+        if outer is not None:
+            outer.update(services)
+
+
+def note_outage(provider: str, e: Exception) -> None:
+    """For failures(): `e` came from `provider`. get_bytes does it itself; to call where an error may be a kept one
+    (replay.remember around a whole lookup) or doesn't come from get_bytes (yt-dlp)."""
+    services = getattr(_failing, "services", None)
+    if services is not None and is_outage(e):
+        services.add(provider)
+
+
 def _calls_now(provider: str) -> None:
     calls = getattr(_counting, "calls", None)
     if calls is not None:
@@ -255,6 +283,24 @@ def _failure(e: Exception) -> str:
 def _answered(e: Exception) -> bool:
     """An error answer that still shows the service is there (404 'no such entry', 400 'bad request')."""
     return isinstance(e, urllib.error.HTTPError) and e.code < 500 and e.code != 429
+
+
+def _lost(e: Exception) -> bool:
+    """No answer at all: a timeout, no or a lost connection."""
+    return not isinstance(e, urllib.error.HTTPError) and isinstance(
+        e, urllib.error.URLError | TimeoutError | ConnectionError | http.client.HTTPException)
+
+
+def _short_failure(e: Exception) -> bool:
+    """Often over a second later: no answer, or a gateway that got none (502, 504)."""
+    return _lost(e) or isinstance(e, urllib.error.HTTPError) and e.code in (502, 504)
+
+
+def is_outage(e: Exception) -> bool:
+    """The service couldn't be asked (down, paused, budget used up), as opposed to an answer we don't like."""
+    if isinstance(e.__cause__, urllib.error.HTTPError):
+        e = e.__cause__  # (AcoustID's own words for it)
+    return isinstance(e, ProviderDown) or _lost(e) or isinstance(e, urllib.error.HTTPError) and not _answered(e)
 
 
 def _open(request: urllib.request.Request, timeout: float, provider: str = "") -> bytes:
@@ -360,7 +406,11 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
         if method is None:
             answers.keep(provider, key, body)
         return body
-    return replay.online(key, ask)
+    try:
+        return replay.online(key, ask)
+    except Exception as e:
+        note_outage(provider, e)
+        raise
 
 
 def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None, accept: str, breaker: bool,
@@ -396,7 +446,11 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
     headers = {"User-Agent": UA, "Accept": accept, **(more or {})}
     if data is not None:
         headers["Content-Type"] = content_type
-    for attempt in range(4):
+    # only what surely changes nothing is sent again when its answer got lost: the databases (their POSTs are searches)
+    # and images, not your YouTube account
+    repeats = REPEAT_AFTER if method is None and (provider in answers.AGES or provider == "images") else ()
+    lost = 0
+    for attempt in range(4 + len(REPEAT_AFTER)):
         acquire(provider, min_interval)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
@@ -406,10 +460,17 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
         except urllib.error.HTTPError as e:
             # 429 = too many requests; MusicBrainz answers 503 when you go too fast. Wait as long as the service
             # asks (AniList: Retry-After ~60 s) instead of giving up on it for minutes.
-            if e.code in (429, 503) and attempt < 3:
-                jobs.sleep(_retry_after(e, 1.5 * (attempt + 1)))
+            busy = attempt - lost
+            if e.code in (429, 503) and busy < 3:
+                jobs.sleep(_retry_after(e, 1.5 * (busy + 1)))
                 continue
-            raise
+            if not _short_failure(e) or lost >= len(repeats):
+                raise
+        except Exception as e:  # noqa: BLE001
+            if not _short_failure(e) or lost >= len(repeats):
+                raise
+        jobs.sleep(repeats[lost])
+        lost += 1
     raise RuntimeError("unreachable")
 
 

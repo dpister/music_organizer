@@ -38,7 +38,9 @@ The menu still names every playlist mismatch.
 | DB approved | `user_approved` | You said no entry is needed. No entry; searches skip the song. |
 
 - **Has an entry:** Database, Unsure DB, or Search DB with an old `db_id`.
-- **Databases unreachable** (`unavailable`): `app.run_check` puts back every Track column as it was before the check;
+- **Databases unreachable** (`unavailable`): no music database answered; or the song has an entry, no music database has
+  a match and any service of the search didn't answer (`check_track(failed=)`: also AcoustID, the anime databases,
+  the description). A match counts whatever else failed. `app.run_check` puts back every Track column as it was before the check;
   a song without an entry keeps only `app.OFFLINE_COLUMNS` (its Database state says the check couldn't be done). A new
   column is covered without being listed. (Not a rollback: that would also undo what the caller did before.)
 - **Wrong DB entries** (`db_rejected`): left out of every search of this song; listed on the song page.

@@ -63,13 +63,16 @@ AniList and iTunes set the pace of a full search (a few seconds per song).
 ## Failures
 - Daily budget used: `LimitReached`, the service is skipped until tomorrow; the check goes on with the others.
 - 429 / 503: up to 3 retries, waiting `Retry-After` (≤ 65 s) or 1.5 / 3 / 4.5 s.
-- Still failing (5xx, 429, timeout, no connection): paused 5 min (`ProviderDown`, `DOWN_PAUSE`); cover images never pause.
+- Timeout, no or a lost connection, 502 / 504: asked again after 1 s and 3 s (`REPEAT_AFTER`); only the databases with
+  [kept answers](#kept-answers) and cover images, never YouTube or your account (a change could be made twice).
+- Still failing, or another 5xx: paused 5 min (`ProviderDown`, `DOWN_PAUSE`); cover images never pause.
 - 404 / 400 are answers, not failures.
 - Timeout 8 s (Wayback Machine 45 s).
 - `http.LEGACY_TLS` (`archive`): Python's strict X.509 flag is dropped for archive.org's GoDaddy chain; chain and host
   are still verified.
 - `http.download` (programs): 1 MB pieces, one counted call, gives up after 30 s without a byte, stops on job stop, never pauses the service.
-- No music database reachable: the song is "unavailable" and keeps its names; only AnisongDB down: the earlier anime stays.
+- `http.failures()`: the services that didn't answer this thread, also where the caller swallowed the error
+  (`is_outage`: down, paused, budget used up). What a search does with it: [states.md](states.md#database).
 
 ## Kept answers
 `metadata/answers.py`, in `local_dir()\cache\answers.sqlite` (per computer, not the library database).

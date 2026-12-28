@@ -20,7 +20,8 @@ wrong green songs, more to approve.
 `app.run_check` → `job_check_db` → `check_track`. DB-approved songs are not searched.
 1. **Start from the video** (`naming.start_from_video`): automatic fields back to parser + anime theme lookup. Names an
    earlier match wrote are never their own evidence; a video naming no artist gives an empty artist. Databases
-   unreachable: nothing changes; only AnisongDB unreachable: the earlier anime stays.
+   unreachable: nothing changes ([what counts](states.md#database)); a match with AnisongDB unreachable: the earlier
+   anime stays.
 2. **Fingerprint** (downloaded songs): AcoustID → MusicBrainz recordings.
 3. **Name search:** title + first artist and their alternative names, Deezer → iTunes → MusicBrainz; Japanese-script
    names also iTunes Japan and MusicBrainz (`musicdb.PROVIDERS` / `NATIVE_PROVIDERS`).

@@ -868,13 +868,15 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     had_entry = has_entry(track)
     columns = {f: copy.deepcopy(getattr(track, f)) for f in Track.model_fields if f != "id"}
     # Start from what the video says (hints and locked fields stay), never from the last answer.
-    before = start_from_video(s, track, c)
-    status = check_track(s, track, c, accept=chosen, own=entry)
+    with http.failures() as failed:
+        before = start_from_video(s, track, c)
+        status = check_track(s, track, c, accept=chosen, own=entry, failed=failed if had_entry else None)
     if yours and chosen and status == "matched" and track.db_id == chosen:
         track.data_approved = True  # you chose this entry: its names are yours too
     if status == "unavailable":
-        # databases unreachable: the song stays as it was (names, cover, the entry they came from); a song without
-        # an entry says that its check couldn't be done
+        # databases unreachable, or one of them and the others have no match for a song with an entry: the song stays
+        # as it was (names, cover, the entry they came from); a song without an entry says that its check couldn't
+        # be done
         offline = {f: getattr(track, f) for f in OFFLINE_COLUMNS}
         for f, v in columns.items():
             setattr(track, f, v)
@@ -937,7 +939,9 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
         return unread_note
     return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
-            f"{counts.get('not_found', 0)} not found, {counts.get('unavailable', 0)} databases unreachable"
+            f"{counts.get('not_found', 0)} not found"
+            + (f", {counts['unavailable']} not finished: a service didn't answer, search again later"
+               if counts.get("unavailable") else "")
             + (f", {counts['approved']} skipped (approved without DB entry)" if counts.get("approved") else "")
             + (f". {unread_note}" if unread else "."))
 
