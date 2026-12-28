@@ -397,6 +397,7 @@ def test_the_label_its_menu_the_section_and_the_filter(two, session):
         assert f"/tracks/{t.id}#search-logs" in row and f'id="track-{fine.id}"' not in row
         page = client.get(f"/tracks/{t.id}").text
         assert 'id="search-logs"' in page and "Did not respond: no connection" in page
+        assert page.index('id="sources"') < page.index('id="search-logs"') < page.index("<h3>History</h3>")
         assert "Unverified fields" in page and "No database entry found: Deezer did not respond" in page
         assert 'id="search-logs"' not in client.get(f"/tracks/{fine.id}").text
 
