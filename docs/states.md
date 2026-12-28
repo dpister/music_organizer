@@ -59,7 +59,7 @@ and the services asked; `{}`: complete.
 
 | Step (`http.step`) | Services | Open when |
 |---|---|---|
-| `names` from the video | AnisongDB, AnimeThemes, ANN, Jikan, AniList | never itself: a silent one counts for the entry |
+| `names` (*Which song is it?*: the anime in the video title) | AnisongDB, AnimeThemes, ANN, Jikan, AniList | never itself: a silent one counts for the entry |
 | `entry` | AcoustID, Deezer, iTunes, MusicBrainz, the description (YouTube) | no match, and one didn't respond |
 | `anime` (category Anime; not if series and Info are locked) | AnisongDB, AniList | one didn't respond, or `entry` is open (searched with a guess). Not when the opening / ending found from the video is the entry's song and AniList responded |
 | `producer` (credited only to voices) | VocaDB | it didn't respond |
@@ -74,7 +74,8 @@ and the services asked; `{}`: complete.
   *Automatic Data* doesn't end an open `entry` (it searches nothing). An open `cover` also ends with a cover loaded by
   *Automatic Cover*, your own or No Cover (`search_log.close`).
 - Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
-  section, there only while the song is incomplete.
+  section, there only while the song is incomplete. It lists the unverified fields with the reason
+  (`search_log.unverified_fields`; not the ones you locked) and the services asked, step by step in the order asked.
 - "Didn't respond" (`http.is_outage`): timeout, no connection, 5xx, 429, paused, budget used up; also an answer a music
   database lookup can't read. 404 / 400 are answers.
 

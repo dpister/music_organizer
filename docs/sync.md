@@ -74,7 +74,8 @@ playlist it is in on YouTube. With nothing ticked or typed, importing files asks
   renamed and tagged in place.
 - **The file names its video** (`SOURCE_ID`, a YouTube address in a comment, or yt-dlp's `Title [id]` if YouTube
   confirms the id): the song of that video, names and cover as from a playlist. Video gone or YouTube unreachable: the
-  link is kept, names from the tags. Also goes into playlists whose YouTube playlist has the video.
+  link is kept, names from the tags. Only an id in the file's name and YouTube doesn't respond: not imported
+  (`VideoNotChecked`, listed as failed), as it may be no id ("[Remastered2]"). Also goes into playlists whose YouTube playlist has the video.
 - **No Video:** names from title, artist, album, genre tags, else the file name ("Artist - Title"); year and embedded
   picture kept; Video "No Video" (*Find another source* can find one). The tags stay in `Track.file_tags`
   ([naming.md](naming.md#a-song-without-a-video)).

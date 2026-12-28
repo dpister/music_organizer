@@ -121,17 +121,29 @@
       {% endif %}
     </div>
 
-    {% set logs = search_log(t.incomplete) %}
+    {% set logs = search_log(t) %}
     {% if logs %}
     <h3 id="search-logs" title="The services the last search asked. Shown until a search is complete">Search logs</h3>
     <div class="dbbox">
-      <p>{{ icon('triangle-alert', 'warn') }} <strong>{{ logs.message }}.</strong> Without a sure answer: {{ logs.open }}. Search again later; what the song had stays.</p>
+      <p>{{ icon('triangle-alert', 'warn') }} <strong>{{ logs.message }}</strong></p>
+      {% if logs.fields %}
+      <h4>Unverified fields</h4>
+      <table class="searchlog">
+        <thead><tr><th>Field</th><th>Now</th><th>Why it is unverified</th></tr></thead>
+        {% for f in logs.fields %}<tr>
+          <td>{{ f.name }}</td>
+          <td>{{ f.value or '—' }}</td>
+          <td>{% for reason in f.why %}<div>{{ reason }}</div>{% endfor %}</td>
+        </tr>{% endfor %}
+      </table>
+      {% endif %}
+      <h4>Services asked</h4>
       <table class="searchlog">
         <thead><tr><th>Service</th><th>Result</th><th>Asked</th></tr></thead>
         {% for step in logs.steps %}
         <tbody>
           <tr><th colspan="3">{{ step.name }}{% if step.open %} <span class="pill warnp">incomplete</span>{% endif %}
-            {% if step.guess %}<span class="muted small">searched with names no database entry confirmed</span>{% endif %}</th></tr>
+            {% if step.guess %}<span class="muted small">searched with an unverified title and artist</span>{% endif %}</th></tr>
           {% for a in step.rows %}<tr>
             <td>{{ a.service }}</td>
             <td>{% if a.ok %}{{ icon('check', 'ok') }} Responded{% else %}{{ icon('x', 'bad') }} Did not respond: {{ a.error or 'unknown reason' }}{% endif %}</td>

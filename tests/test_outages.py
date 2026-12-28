@@ -332,6 +332,58 @@ def test_no_latin_title_because_the_store_is_down(two, session, japanese):
     assert after["artist"] == "Inabakumori" and after["incomplete"]["open"] == ["latin"]
 
 
+# ---------------- the unverified fields ----------------
+
+def _why(session, song_id):
+    session.expire_all()
+    return {f["name"]: f["why"] for f in search_log.unverified_fields(session.get(Track, song_id))}
+
+
+def test_the_reason_behind_each_unverified_field(two, session, anime_song):
+    two["deezer"], two["itunes"] = DOWN, NOTHING
+    _search(session, anime_song.id)
+    no_entry = ["No database entry found: Deezer did not respond"]
+    guess = ["Looked up with an unverified title and artist"]
+    assert _why(session, anime_song.id) == {"Title": no_entry, "Artist": no_entry, "Series": guess, "Info": guess,
+                                            "Year": no_entry}
+
+
+def test_the_logs_are_in_the_order_asked(two, session, anime_song):
+    two["deezer"], two["itunes"], two["images"] = _found(cover=COVER), NOTHING, _jpeg("red")
+    two["anisongdb"] = DOWN
+    _search(session, anime_song.id)
+    session.expire_all()
+    song = session.get(Track, anime_song.id)
+    times = [r["at"] for step in search_log.view(song)["steps"] for r in step["rows"]]
+    assert len(times) > 3 and times == sorted(times)
+    names = [step["name"] for step in search_log.view(song)["steps"]]
+    assert names.index("Database entry") < names.index("Cover") < names.index("Anime, opening / ending")
+
+
+def test_only_the_anime_fields_are_unverified_with_an_entry(two, session, anime_song):
+    two["anisongdb"] = DOWN
+    _search(session, anime_song.id)
+    silent = ["AnisongDB did not respond"]
+    assert _why(session, anime_song.id) == {"Series": silent, "Info": silent}
+
+
+def test_kept_names_and_locked_fields(two, session):
+    t = _matched(session, locked_fields=["title"])
+    two["deezer"] = two["itunes"] = DOWN
+    _search(session, t.id)
+    kept = ["Still from the Deezer entry of an earlier search: Deezer and iTunes did not respond"]
+    assert _why(session, t.id) == {"Artist": kept, "Year": kept}
+
+
+def test_a_missing_latin_name_and_cover_as_reasons(two, session, japanese):
+    two["musicbrainz"] = DOWN
+    two["deezer"], two["images"] = _found("\u591c\u660e\u3051\u306e\u6b4c", "\u7a32\u8449\u66c7", COVER), DOWN
+    _search(session, japanese.id)
+    assert _why(session, japanese.id) == {
+        "Artist": ["No name in Latin letters: MusicBrainz did not respond"],
+        "Cover": ["Couldn't be loaded: Cover images did not respond"]}
+
+
 # ---------------- what the pages show ----------------
 
 def test_the_label_its_menu_the_section_and_the_filter(two, session):
@@ -345,6 +397,7 @@ def test_the_label_its_menu_the_section_and_the_filter(two, session):
         assert f"/tracks/{t.id}#search-logs" in row and f'id="track-{fine.id}"' not in row
         page = client.get(f"/tracks/{t.id}").text
         assert 'id="search-logs"' in page and "Did not respond: no connection" in page
+        assert "Unverified fields" in page and "No database entry found: Deezer did not respond" in page
         assert 'id="search-logs"' not in client.get(f"/tracks/{fine.id}").text
 
 
@@ -353,7 +406,7 @@ def test_the_label_its_menu_the_section_and_the_filter(two, session):
 def test_a_damaged_tag_cant_break_the_page(value):
     kept = search_log.clean(value)
     assert kept in ({}, {"open": ["entry"], "log": []}) and search_log.message(kept) in ("", "Incomplete search")
-    search_log.view(kept)
+    search_log.view(Track(title="A", incomplete=kept))
 
 
 # ---------------- asked again before the pause ----------------

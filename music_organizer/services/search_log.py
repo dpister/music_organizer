@@ -10,15 +10,15 @@ from typing import Any
 from music_organizer.db.models import Track
 from music_organizer.metadata import http
 
-# The steps of a search (http.step), in their order, as the song page names them
-STEPS = {"names": "Names from the video", "entry": "Database entry", "anime": "Anime, opening / ending",
+# The steps of a search (http.step), as the song page names them; it lists them in the order they were asked
+STEPS = {"names": "Which song is it? (the anime in the video title)", "entry": "Database entry", "anime": "Anime, opening / ending",
          "producer": "Producer", "latin": "Names in Latin letters", "cover": "Cover",
          "details": "Other details (is the channel an artist)"}
 # Which steps' failures leave a step open
 CAUSES = {"entry": ("names", "entry"), "anime": ("anime",), "producer": ("producer",),
           "latin": ("latin",), "cover": ("cover",)}
-OPEN_WORDS = {"entry": "the database entry", "anime": "the anime", "producer": "the producer",
-              "latin": "the names in Latin letters", "cover": "the cover"}
+# The fields of the table "Unverified fields", in its order
+FIELDS = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "year": "Year", "cover": "Cover"}
 # The steps after the entry are searched with its names if they are verified (matching.names_verified)
 AFTER_ENTRY = ("anime", "producer")
 
@@ -70,25 +70,70 @@ def message(incomplete: dict | None) -> str:
     """The first line of the Incomplete label's menu ("" for a complete search)."""
     if not incomplete:
         return ""
-    steps = {cause for s in incomplete["open"] for cause in CAUSES[s]}
-    silent = list(dict.fromkeys(r["service"] for r in incomplete["log"] if not r["ok"] and r["step"] in steps))
+    silent = _silent(incomplete, *(cause for s in incomplete["open"] for cause in CAUSES[s]))
     if not silent:
         return "Incomplete search"
     who = service_name(silent[0]) if len(silent) == 1 else f"{len(silent)} services"
     return f"Incomplete search: {who} did not respond"
 
 
-def view(incomplete: dict | None) -> dict[str, Any] | None:
+def _silent(incomplete: dict, *steps: str) -> list[str]:
+    return list(dict.fromkeys(r["service"] for r in incomplete["log"] if not r["ok"] and r["step"] in steps))
+
+
+def _did_not_respond(services: list[str]) -> str:
+    names = [service_name(s) for s in services] or ["a service"]
+    return " and ".join(", ".join(names).rsplit(", ", 1)) + " did not respond"
+
+
+def unverified_fields(track: Track) -> list[dict[str, Any]]:
+    """The fields the open steps left unverified: [{"name", "value", "why": [reasons]}]. Fields you locked are yours."""
+    from music_organizer.services.matching import unreadable  # noqa: PLC0415 - (it writes the log)
+    now = track.incomplete or {}
+    open_steps, why = now.get("open", []), {}
+
+    def add(field: str, reason: str) -> None:
+        if not track.is_locked(field):
+            why.setdefault(field, []).append(reason[0].upper() + reason[1:])
+
+    if "entry" in open_steps:
+        source = track.db_source or "a database"
+        origin = (f"Best guess from an unsure {source} entry" if track.db_status == "doubt"
+                  else f"Still from the {source} entry of an earlier search" if track.db_status == "matched" and track.db_id
+                  else f"Only found in {source}, not in a music database" if track.db_status == "matched"
+                  else "No database entry found")
+        for field in ("title", "artist", "year"):
+            add(field, f"{origin}: {_did_not_respond(_silent(now, *CAUSES['entry']))}")
+    if "anime" in open_steps:
+        silent = _silent(now, *CAUSES["anime"])
+        for field in ("series", "theme"):
+            if "entry" in open_steps:
+                add(field, "looked up with an unverified title and artist")
+            if silent:
+                add(field, _did_not_respond(silent))
+    if "producer" in open_steps:
+        add("artist", f"the producer may be missing: {_did_not_respond(_silent(now, *CAUSES['producer']))}")
+    if "latin" in open_steps:
+        silent = _silent(now, *CAUSES["latin"])
+        for field, asked in (("artist", [s for s in silent if s == "musicbrainz"]),
+                             ("title", [s for s in silent if s != "musicbrainz"])):
+            if asked and unreadable(track, field):
+                add(field, f"no name in Latin letters: {_did_not_respond(asked)}")
+    if "cover" in open_steps:
+        add("cover", f"couldn't be loaded: {_did_not_respond(_silent(now, *CAUSES['cover']))}")
+    return [{"name": name, "value": "" if field == "cover" else getattr(track, field), "why": why[field]}
+            for field, name in FIELDS.items() if field in why]
+
+
+def view(track: Track) -> dict[str, Any] | None:
     """The section "Search logs" of the song page. None for a complete search."""
+    incomplete = track.incomplete
     if not incomplete:
         return None
-    words = [OPEN_WORDS[s] for s in incomplete["open"]]
     steps = []
-    for step, name in STEPS.items():
+    for step in dict.fromkeys(r["step"] for r in incomplete["log"]):  # (the log is in the order asked)
         rows = [r for r in incomplete["log"] if r["step"] == step]
-        if rows:
-            steps.append({"name": name, "open": step in incomplete["open"],
-                          "guess": step in AFTER_ENTRY and not rows[0]["verified"],
-                          "rows": [{**r, "service": service_name(r["service"]), "at": _time(r)} for r in rows]})
-    return {"message": message(incomplete), "steps": steps,
-            "open": " and ".join(", ".join(words).rsplit(", ", 1))}
+        steps.append({"name": STEPS[step], "open": step in incomplete["open"],
+                      "guess": step in AFTER_ENTRY and not rows[0]["verified"],
+                      "rows": [{**r, "service": service_name(r["service"]), "at": _time(r)} for r in rows]})
+    return {"message": message(incomplete), "fields": unverified_fields(track), "steps": steps}

@@ -16,6 +16,8 @@ don't write, the open code review points; after the full library import).
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
   AcoustID.
+- **"This video is unavailable"** (YouTube's words for an id without a video, seen 2026-12-28) doesn't mark a known video
+  as gone (`ytdlp.classify_error` knows only "Video unavailable"): decide whether it should.
 - **Better audio:** offer "Download again" when a replacement has clearly better audio (`Source.best_abr` is stored).
 - **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.
 

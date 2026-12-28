@@ -155,6 +155,27 @@ def test_import_file_with_a_link_is_the_song_of_the_video(env, session, tmp_path
     assert t.preferred_source_id is None and len(asked) == 3
 
 
+def test_an_id_in_the_file_name_waits_for_youtube(env, session, tmp_path, monkeypatch):
+    """YouTube doesn't respond: the song isn't imported without its video. A link in the tags is sure: it is kept."""
+    batch, folder = "0123456789abcdef", local_dir() / "staging" / "import" / "0123456789abcdef"
+    make_mp3(folder / "0" / f"Aimer - Brave Shine [{C}].mp3")
+    monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "", ""))
+    message = app_module.job_import_files(type("Ctx", (), {"progress": lambda *a: None, "job_id": 0})(), batch, [])
+    assert "Imported 0 of 1" in message and "YouTube did not respond" in message
+    assert not session.exec(select(Track)).all()
+    # "[Remastered2]": YouTube responds that there is no such video, without saying why
+    monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "", "This video is unavailable"))
+    t = files.import_file(session, env, make_mp3(tmp_path / "LiSA - Gurenge [Remastered2].mp3"), ImportReport())
+    assert (t.title, t.preferred_source_id) == ("Gurenge", None)
+    monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "", ""))
+    in_library = make_mp3(env.library_path / f"Aimer - Brave Shine [{C}].mp3")
+    with pytest.raises(files.VideoNotChecked):
+        files.import_file(session, env, in_library, ImportReport(), rel=in_library.name)
+    assert in_library.exists()  # (it stays where it is)
+    t = files.import_file(session, env, tagged(tmp_path / "2.mp3", "Lemon", "Kenshi Yonezu", link=f"youtube:{B}"), ImportReport())
+    assert session.get(Source, t.preferred_source_id).external_id == B
+
+
 def test_import_files_page(env, session):
     song(session, env)
     batch = "0123456789abcdef"

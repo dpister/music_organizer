@@ -212,7 +212,7 @@ class _CollectingLogger(_QuietLogger):
 def read_video(url: str, cfg: Config) -> tuple[dict[str, Any] | None, str, str]:
     """Ask YouTube about one video without downloading it: (info or None, video state, reason).
     info is None when the video can't be played (state says why) or YouTube gave no answer about the video (state
-    ""). An 18+ video is asked again with the cookies from Settings, if there are any: then it is fine ("")
+    ""; with a reason: YouTube only called it unavailable, not why). An 18+ video is asked again with the cookies from Settings, if there are any: then it is fine ("")
     when the account may see it."""
     info, state, reason = _read_video(url, cfg, cookies=False)
     if state == "age" and has_cookies(cfg):
@@ -236,15 +236,23 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
             info = ydl.extract_info(url, download=False) or {}
     except yt_dlp.utils.DownloadError as e:
         state, reason = classify_error(str(e))
-        return None, state, reason
+        return None, state, reason or _called_unavailable([str(e)])
     if not info.get("formats"):  # a stub ("youtube video #<id>"): the reason is in the warnings
         for message in log.messages:
             state, reason = classify_error(message)
             if state:
                 return (info if state == "age" else None), state, reason
         if not info.get("duration"):
-            return None, "", ""  # nothing known about the video: no answer
+            return None, "", _called_unavailable(log.messages)  # nothing known about the video
     return info, info_state(info), ""
+
+
+def _called_unavailable(messages: list[str]) -> str:
+    """YouTube's "This video is unavailable": what it says of an id that is no video. Not enough to mark a known
+    video as gone, but an answer. "" if it says nothing like it, or to try again later."""
+    text = " ".join(messages).lower()
+    unsure = any(k in text for k in _ERROR_STATES[0][1] if k != "requested format is not available")
+    return "This video is unavailable" if "video is unavailable" in text and not unsure else ""
 
 
 def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:

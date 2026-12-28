@@ -704,3 +704,13 @@ def test_reset_song_goes_back_to_the_imported_video(env, session, monkeypatch):
     assert session.get(AudioFile, f.id).source_id == first.id  # the file stays, and where it came from
     last = session.exec(select(ChangeLog).where(ChangeLog.field == "video").order_by(ChangeLog.id.desc())).first()
     assert session.get(history.Action, last.action_id).key == "reset_song" and last.new_value.endswith("(youtube:dead1)")
+
+
+@pytest.mark.parametrize("messages, reason", [
+    (["[youtube] This video is unavailable", "No video formats found!", "Requested format is not available"],
+     "This video is unavailable"),  # (YouTube about the id "Remastered2", 2026-12-28)
+    (["[youtube] This video is unavailable", "try again later"], ""), (["No video formats found!"], ""), ([], "")])
+def test_an_id_youtube_calls_unavailable(messages, reason):
+    from music_organizer.sources.ytdlp import _called_unavailable
+    assert _called_unavailable(messages) == reason
+    assert all(classify_error(m)[0] == "" for m in messages)  # never enough to mark a known video as gone

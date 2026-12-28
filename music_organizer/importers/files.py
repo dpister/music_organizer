@@ -37,6 +37,14 @@ class AlreadyThere(Exception):
         self.track = track
 
 
+class VideoNotChecked(Exception):
+    """The file's name may name its video, but YouTube didn't respond: not imported, rather than without its video."""
+
+    def __init__(self, video_id: str):
+        super().__init__(f"YouTube did not respond, so [{video_id}] in the file name couldn't be checked. Import it again "
+                         f"later (or take it out of the name if it is no video ID)")
+
+
 def link_in(tags: FileTags) -> str:
     """The YouTube video the tags name: 'youtube:<id>' (LibSync's own tag, else an address in a comment)."""
     if re.fullmatch(r"youtube:[\w-]{11}", tags.source_id):
@@ -57,7 +65,8 @@ def _source(session: Session, video_id: str) -> Source | None:
 def import_file(session: Session, cfg: Config, path: Path, report: ImportReport, default_category: str = "",
                 rel: str = "") -> Track:
     """Make the file the file of a song. rel: its path in the library folder when it is already there; else it is
-    moved into the library. Raises AlreadyThere, or another exception when it is no audio file. Commits nothing."""
+    moved into the library. Raises AlreadyThere, VideoNotChecked, or another exception when it is no audio file.
+    Commits nothing."""
     tags = read_tags(path)
     info, songs_before = file_info.unpack(tags.info), len(report.new_track_ids)
     link = link_in(tags).removeprefix("youtube:")
@@ -70,7 +79,7 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
         if track is not None:
             report.existing_tracks += 1
         else:
-            track, state, reason = _song_of_video(session, cfg, link, report, default_category)
+            track, state, reason = _song_of_video(session, cfg, link, report, default_category, sure)
         if track is not None and file_exists(cfg, audio_file_for(session, track.id)):
             raise AlreadyThere(track)
     if track is None:
@@ -130,9 +139,10 @@ def _cover_from(track: Track, path: Path) -> bool:
         return False
 
 
-def _song_of_video(session: Session, cfg: Config, video_id: str, report: ImportReport, default_category: str
-                   ) -> tuple[Track | None, str, str]:
-    """(the song of that video, or None if YouTube can't say what it is; the video's state; why)."""
+def _song_of_video(session: Session, cfg: Config, video_id: str, report: ImportReport, default_category: str,
+                   sure: bool) -> tuple[Track | None, str, str]:
+    """(the song of that video, or None if YouTube can't say what it is; the video's state; why). Not sure that it is a
+    video (an id in the file's name) and no answer: VideoNotChecked."""
     src = _source(session, video_id)
     if src is not None and not found_only(src):
         report.existing_tracks += 1
@@ -146,6 +156,8 @@ def _song_of_video(session: Session, cfg: Config, video_id: str, report: ImportR
             entry, state, reason = read_video(watch_url(video_id), cfg)
         except http.ProviderDown:  # today's budget is used up
             entry, state, reason = None, "", ""
+        if entry is None and not state and not reason and not sure:
+            raise VideoNotChecked(video_id)
     if not entry or not entry.get("title") or entry.get("id") != video_id:
         return None, state, reason
     track = import_entry(session, cfg, entry, report, default_category)

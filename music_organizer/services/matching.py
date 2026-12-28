@@ -704,8 +704,8 @@ def _open_steps(session: Session, track: Track, cfg: Config, log: http.AskLog, e
     if log.silent("producer"):
         out.append("producer")
     silent = log.silent("latin")  # the artist's Latin name is asked of MusicBrainz, the title's of the Western stores
-    if "musicbrainz" in silent and _unreadable(track, "artist") \
-            or set(silent) - {"musicbrainz"} and _unreadable(track, "title"):
+    if "musicbrainz" in silent and unreadable(track, "artist") \
+            or set(silent) - {"musicbrainz"} and unreadable(track, "title"):
         out.append("latin")
     if log.silent("cover"):  # (one address: it wasn't loaded)
         out.append("cover")
@@ -920,11 +920,12 @@ def unreadable_names(track: Track) -> list[str]:
     Mixed names ('deadman 死人') are fine; so are names you locked or gave as a hint."""
     out = []
     for f, label in (("title", "title"), ("artist", "artist"), ("series", "series")):
-        out += [f"the {label} “{n}” is only in Japanese script" for n in _unreadable(track, f)]
+        out += [f"the {label} “{n}” is only in Japanese script" for n in unreadable(track, f)]
     return out
 
 
-def _unreadable(track: Track, field: str) -> list[str]:
+def unreadable(track: Track, field: str) -> list[str]:
+    """The names in this field that are only in Japanese script (unreadable_names)."""
     if track.is_locked(field) or track.is_hinted(field):
         return []
     names = split_artists(track.artist) if field == "artist" else [getattr(track, field)]

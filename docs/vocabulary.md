@@ -27,7 +27,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | A database's record of a song | **entry**, *DB Entry* | `db_id`, entry | match (for the entry) |
 | A search in which a service didn't respond and no other gave a sure answer | **Incomplete** (label), *Incomplete search* | `Track.incomplete`, open steps | unfinished, unavailable (UI) |
 | The services a search asked, on the song page | **search logs** | `http.AskLog`, `search_log` | |
-| A title and artist from a matched entry, or locked | **confirmed** | verified (`names_verified`) | |
+| A title and artist from a matched entry, or locked | **verified**, unverified | `names_verified`, `search_log.unverified_fields` | |
 | One label of the State column (Video, Search DB, Unsure Data, My Cover…) | **state label** | `.step` | flag |
 | Series, game or album of a song | **series**; headers *Series / Game / Album*, short *Origin* | `series` | (`Source.origin` is where a source came from) |
 | YouTube | **YouTube** | `youtube` | Youtube |
