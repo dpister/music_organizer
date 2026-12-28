@@ -71,8 +71,9 @@ AniList and iTunes set the pace of a full search (a few seconds per song).
 - `http.LEGACY_TLS` (`archive`): Python's strict X.509 flag is dropped for archive.org's GoDaddy chain; chain and host
   are still verified.
 - `http.download` (programs): 1 MB pieces, one counted call, gives up after 30 s without a byte, stops on job stop, never pauses the service.
-- `http.failures()`: the services that didn't answer this thread, also where the caller swallowed the error
-  (`is_outage`: down, paused, budget used up). What a search does with it: [states.md](states.md#database).
+- `http.asking(log)`: every service this thread asks, per `http.step`, with its error, also where the caller swallowed it.
+  What a search does with it: [states.md](states.md#incomplete).
+- A function that remembers a service's answers uses `http.cached(provider, size)`, not `lru_cache`: the log knows it then.
 
 ## Kept answers
 `metadata/answers.py`, in `local_dir()\cache\answers.sqlite` (per computer, not the library database).

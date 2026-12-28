@@ -121,6 +121,28 @@
       {% endif %}
     </div>
 
+    {% set logs = search_log(t.incomplete) %}
+    {% if logs %}
+    <h3 id="search-logs" title="The services the last search asked. Shown until a search is complete">Search logs</h3>
+    <div class="dbbox">
+      <p>{{ icon('triangle-alert', 'warn') }} <strong>{{ logs.message }}.</strong> Without a sure answer: {{ logs.open }}. Search again later; what the song had stays.</p>
+      <table class="searchlog">
+        <thead><tr><th>Service</th><th>Result</th><th>Asked</th></tr></thead>
+        {% for step in logs.steps %}
+        <tbody>
+          <tr><th colspan="3">{{ step.name }}{% if step.open %} <span class="pill warnp">incomplete</span>{% endif %}
+            {% if step.guess %}<span class="muted small">searched with names no database entry confirmed</span>{% endif %}</th></tr>
+          {% for a in step.rows %}<tr>
+            <td>{{ a.service }}</td>
+            <td>{% if a.ok %}{{ icon('check', 'ok') }} Responded{% else %}{{ icon('x', 'bad') }} Did not respond: {{ a.error or 'unknown reason' }}{% endif %}</td>
+            <td class="muted small">{{ a.at.strftime('%d %b %Y, %H:%M') }}</td>
+          </tr>{% endfor %}
+        </tbody>
+        {% endfor %}
+      </table>
+    </div>
+    {% endif %}
+
     <h3 title="How far the title, artist, series and Info can be trusted: a database entry must fit what the video says. Fields you locked or gave as a hint count as what the video says.">Data</h3>
     <div class="dbbox">
       {% if t.data_status == 'conflict' %}<p>{% if t.data_approved or t.user_approved %}{{ icon('check', 'ok') }} Approved by you, despite{% else %}{{ icon('triangle-alert', 'warn') }}{% endif %}

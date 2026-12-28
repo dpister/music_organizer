@@ -8,13 +8,15 @@ import urllib.error
 from dataclasses import replace
 
 import pytest
+from conftest import step
+from fastapi.testclient import TestClient
 from sqlmodel import select
 from test_replay import Ctx, _deezer, _found, _song, online  # noqa: F401 - online: a fixture
 
 from music_organizer.config import save_config
 from music_organizer.db.models import Action, AudioFile, Track
-from music_organizer.metadata import fingerprint, http as net, musicdb
-from music_organizer.services import matching
+from music_organizer.metadata import anime, fingerprint, http as net, musicdb
+from music_organizer.services import matching, search_log
 
 NOTHING = b'{"data": []}'
 DOWN = urllib.error.URLError("no connection")
@@ -32,6 +34,7 @@ def two(env, session, online, monkeypatch):  # noqa: F811
     _calls, answers, _hooks = online
     save_config(replace(env, music_db_lookup=True))
     monkeypatch.setattr(musicdb, "PROVIDERS", [_deezer, _itunes])
+    monkeypatch.setattr(musicdb, "SERVICE_OF", {_deezer: "deezer", _itunes: "itunes"})
     monkeypatch.setattr(musicdb, "NATIVE_PROVIDERS", [])
     answers["deezer"] = answers["itunes"] = NOTHING
     return answers
@@ -64,14 +67,20 @@ def _search(session, song_id):
     return before, _columns(session, song_id), message
 
 
+def _open(before, after):
+    """The open steps, after making sure that nothing else changed."""
+    assert {**after, "incomplete": None} == {**before, "incomplete": None}
+    return after["incomplete"]["open"]
+
+
 # ---------------- the entry stays ----------------
 
 def test_the_entrys_service_is_down_and_the_others_find_nothing(two, session):
     t = _matched(session)
     two["deezer"] = DOWN
     before, after, message = _search(session, t.id)
-    assert after == before
-    assert "0 not found" in message and "1 not finished" in message
+    assert _open(before, after) == ["entry"]
+    assert "0 not found" in message and "Incomplete: 1 " in message
     assert not session.exec(select(Action).where(Action.track_id == t.id)).all()  # nothing changed: no History entry
 
 
@@ -81,7 +90,7 @@ def test_offline_with_a_kept_answer(two, session):
     _itunes("Gurenge", "LiSA")
     two["deezer"] = two["itunes"] = DOWN
     before, after, _message = _search(session, t.id)
-    assert after == before
+    assert _open(before, after) == ["entry"]
 
 
 def test_a_new_doubt_does_not_replace_the_entry(two, session):
@@ -89,7 +98,7 @@ def test_a_new_doubt_does_not_replace_the_entry(two, session):
     two["deezer"] = DOWN
     two["itunes"] = json.dumps({"data": [{"id": 9, "title": "Gurenge", "artist": "LiSA", "length": 89}]}).encode()
     before, after, _message = _search(session, t.id)
-    assert after == before
+    assert _open(before, after) == ["entry"]
 
 
 def test_an_edited_song_still_waits_for_its_search(two, session):
@@ -127,20 +136,138 @@ def test_all_answered_and_nothing_found_takes_the_entry(two, session):
     t = _matched(session)
     _before, after, message = _search(session, t.id)
     assert (after["db_status"], after["db_id"]) == ("not_found", "") and "1 not found" in message
+    assert after["incomplete"] == {} and "Incomplete" not in message
 
 
 def test_a_match_of_another_service_counts(two, session):
     t = _matched(session)
     two["deezer"], two["itunes"] = DOWN, _found()
     _before, after, _message = _search(session, t.id)
-    assert (after["db_status"], after["db_id"]) == ("matched", "itunes:1")
+    assert (after["db_status"], after["db_id"], after["incomplete"]) == ("matched", "itunes:1", {})
 
 
-def test_a_song_without_an_entry_takes_what_the_others_say(two, session):
+def test_a_song_without_an_entry_is_incomplete_until_all_answered(two, session):
     t = _song(session)
     two["deezer"] = DOWN
     _before, after, _message = _search(session, t.id)
-    assert after["db_status"] == "not_found"
+    assert after["db_status"] == "not_found" and after["incomplete"]["open"] == ["entry"]
+    log = {(r["step"], r["service"]): (r["ok"], r["error"]) for r in after["incomplete"]["log"]}
+    assert log[("entry", "itunes")] == (True, "")
+    assert log[("entry", "deezer")][0] is False and "no connection" in log[("entry", "deezer")][1]
+    assert search_log.message(after["incomplete"]) == "Incomplete search: Deezer did not respond"
+    net.reset()
+    two["deezer"] = NOTHING
+    _before, after, _message = _search(session, t.id)
+    assert after["db_status"] == "not_found" and after["incomplete"] == {}
+
+
+def test_everything_down_counts_the_services(two, session):
+    t = _song(session)
+    two["deezer"] = two["itunes"] = DOWN
+    _before, after, message = _search(session, t.id)
+    assert after["db_status"] == "unavailable" and "Incomplete: 1 " in message
+    assert search_log.message(after["incomplete"]) == "Incomplete search: 2 services did not respond"
+
+
+def test_an_error_that_is_an_answer_is_not_an_outage(two, session):
+    t = _song(session)
+    two["deezer"] = _http_error(404)
+    assert _search(session, t.id)[1]["incomplete"] == {}
+
+
+@pytest.mark.parametrize("change", ["approve", "remove_entry", "mark_not_found"])
+def test_your_decision_about_the_entry_ends_it(two, session, change, monkeypatch):
+    monkeypatch.setattr(matching, "redetect_cover", lambda *a, **k: "youtube")
+    t = _matched(session, incomplete={"open": ["entry"], "log": []})
+    getattr(matching, change)(*([t] if change == "approve" else [session, t]))
+    assert t.incomplete == {}
+
+
+# ---------------- the anime ----------------
+
+@pytest.fixture
+def anime_song(two, env, session, monkeypatch):
+    """A song iTunes knows, from the video "Demon Slayer Opening 1"; the anime databases go through http.py."""
+    save_config(replace(env, music_db_lookup=True, anime_lookup=True))
+    monkeypatch.setattr(anime, "THEME_PROVIDERS", ())
+    for fn in (anime._anisong_cached, anime._anilist_search, anime._anilist_media, anime._anilist_knows):
+        fn.cache_clear()
+    two["itunes"] = _found()
+    two["anisongdb"], two["anilist"] = b"[]", b"{}"
+    yield _song(session, video="Kimetsu no Yaiba Opening 1 - Gurenge by LiSA")
+    for fn in (anime._anisong_cached, anime._anilist_search, anime._anilist_media, anime._anilist_knows):
+        fn.cache_clear()
+
+
+def test_the_anime_stays_open_while_its_database_is_down(two, session, anime_song):
+    two["anisongdb"] = DOWN
+    _before, after, _message = _search(session, anime_song.id)
+    assert (after["db_status"], after["db_id"], after["category"]) == ("matched", "itunes:1", "Anime")
+    assert after["incomplete"]["open"] == ["anime"]
+    assert search_log.message(after["incomplete"]) == "Incomplete search: AnisongDB did not respond"
+    assert all(r["verified"] for r in after["incomplete"]["log"] if r["step"] == "anime")  # the entry's names
+
+
+def test_the_anime_databases_answered(two, session, anime_song):
+    _before, after, _message = _search(session, anime_song.id)
+    assert after["db_status"] == "matched" and after["incomplete"] == {}
+
+
+def test_the_theme_the_video_led_to_is_the_song_of_the_entry(two, session, anime_song, monkeypatch):
+    """AnisongDB is down, but AnimeThemes named this very song: the anime is right."""
+    two["anisongdb"] = DOWN
+    themes = [anime.ThemeInfo(series="Kimetsu no Yaiba", song_title="Gurenge", artist="LiSA", kind="OP", number=1,
+                              provider="AnimeThemes")]
+    monkeypatch.setattr(anime, "THEME_PROVIDERS", (lambda query: ("Kimetsu no Yaiba", tuple(themes)),))
+    _before, after, _message = _search(session, anime_song.id)
+    assert after["db_id"] == "itunes:1" and after["incomplete"] == {}
+
+
+def test_without_a_sure_entry_the_anime_was_a_guess(two, session, anime_song):
+    two["deezer"], two["itunes"] = DOWN, NOTHING
+    _before, after, _message = _search(session, anime_song.id)
+    assert after["incomplete"]["open"] == ["entry", "anime"]
+    assert not any(r["verified"] for r in after["incomplete"]["log"])
+
+
+def test_anilist_is_asked_again_after_an_outage(two, anime_song):
+    two["anilist"] = DOWN
+    assert anime.anilist_knows("Mikazuki no Koukai") is None
+    net.reset()
+    two["anilist"] = b"{}"
+    assert anime.anilist_knows("Mikazuki no Koukai") is False
+
+
+def test_an_answer_remembered_since_an_earlier_search_is_in_the_log(two, anime_song):
+    anime._anilist_search("x")
+    log = net.AskLog()
+    with net.asking(log), net.step("anime"):
+        anime._anilist_search("x")
+    assert list(log.asked) == [("anime", "anilist")] and not log.silent("anime")
+
+
+# ---------------- what the pages show ----------------
+
+def test_the_label_its_menu_the_section_and_the_filter(two, session):
+    from music_organizer.app import app
+    t, fine = _song(session), _matched(session, title="Homura")
+    two["deezer"] = DOWN
+    _search(session, t.id)
+    with TestClient(app) as client:
+        row = client.get("/?status=incomplete").text
+        assert step("Incomplete") in row and "Incomplete search: Deezer did not respond" in row
+        assert f"/tracks/{t.id}#search-logs" in row and f'id="track-{fine.id}"' not in row
+        page = client.get(f"/tracks/{t.id}").text
+        assert 'id="search-logs"' in page and "Did not respond: no connection" in page
+        assert 'id="search-logs"' not in client.get(f"/tracks/{fine.id}").text
+
+
+@pytest.mark.parametrize("value", [None, [], "x", {"open": "entry"}, {"open": ["entry"], "log": [
+    1, {"step": "entry", "service": "deezer", "at": "soon"}, {"step": "?", "service": "x", "at": "2026-12-28T10:00:00"}]}])
+def test_a_damaged_tag_cant_break_the_page(value):
+    kept = search_log.clean(value)
+    assert kept in ({}, {"open": ["entry"], "log": []}) and search_log.message(kept) in ("", "Incomplete search")
+    search_log.view(kept)
 
 
 # ---------------- asked again before the pause ----------------

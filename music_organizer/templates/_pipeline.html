@@ -54,12 +54,15 @@
   {% else %}
   <details class="menu">
     {% if t.user_approved and not has_entry %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.incomplete %}<summary class="step todo" title="{{ incomplete_message(t.incomplete) }}: search again later{{ '. ' ~ db_tip if has_entry and db_tip }}">Incomplete {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<summary class="step todo" title="{{ db_tip }}">Search DB {{ icon('chevron-down', 'caret') }}</summary>
     {% elif matched %}<summary class="step ok" title="{{ db_tip }}">Database {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.user_approved %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.db_status == 'doubt' %}<summary class="step todo" title="{{ db_tip }}">Unsure DB {{ icon('chevron-down', 'caret') }}</summary>
     {% else %}<summary class="step todo" title="{{ db_tip }}">Not in DB {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
+      {% if t.incomplete %}<div class="menu-note">{{ incomplete_message(t.incomplete) }}</div>
+      <a class="menu-link" href="{{ '' if detail else '/tracks/' ~ t.id }}#search-logs">{{ icon('arrow-right') }} Show search logs</a>{% endif %}
       {% if t.db_status == 'doubt' and not t.db_dirty %}<div class="menu-note">{{ t.db_note }}</div>{% endif %}
       {% if t.db_url %}<a class="menu-link" href="{{ t.db_url }}" target="_blank" rel="noopener">{{ icon('external-link') }} Open {{ t.db_source }} entry</a>{% endif %}
       {# same order as the Database menu of the Actions box; only what applies to this song is shown #}

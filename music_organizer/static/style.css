@@ -792,6 +792,9 @@ table.sources td audio { width: 100%; min-width: 120px; max-width: 300px; }
 @media (max-width: 900px) { .detail table { display: block; overflow-x: auto; } }  /* one that still doesn't fit scrolls by itself, not the page */
 form.addsource input { flex: 1 1 200px; min-width: 0; max-width: 460px; }
 table.sources tr.suggested td:first-child { color: var(--accent-hi); }
+table.searchlog svg.ok { color: var(--good); }
+table.searchlog svg.bad { color: var(--bad); }
+table.searchlog th .small { text-transform: none; letter-spacing: 0; margin-left: 6px; }
 
 /* the source window (Find another source, _picker.html) */
 #picker-dialog { width: min(680px, 94vw); max-width: none; }

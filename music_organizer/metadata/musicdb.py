@@ -11,12 +11,11 @@ import re
 import unicodedata
 import urllib.parse
 from dataclasses import dataclass, field
-from functools import lru_cache
 
 from rapidfuzz import fuzz
 
 from music_organizer.metadata.artists import character_mask, split_artists
-from music_organizer.metadata.http import get_json
+from music_organizer.metadata.http import cached, get_json
 from music_organizer.metadata.title_parser import VARIANT_LABELS, detect_variant
 
 
@@ -71,7 +70,7 @@ def deezer_search(title: str, artist: str) -> list[DbCandidate]:
     return [_deezer_candidate(t) for t in data.get("data") or []]
 
 
-@lru_cache(maxsize=512)
+@cached("deezer", 512)
 def deezer_artist_known(name: str, min_fans: int = 1000) -> bool:
     """Is `name` an artist Deezer knows (exact name, at least `min_fans` fans)? Confirms a channel is an artist."""
     data = get_json("https://api.deezer.com/search/artist?" + urllib.parse.urlencode({"q": name, "limit": 5}),
@@ -118,7 +117,7 @@ def _latin_from_mb_artist(a: dict) -> str:
     return _mb_latin_name({"name": a.get("name", ""), "artist": a})
 
 
-@lru_cache(maxsize=1024)
+@cached("musicbrainz", 1024)
 def _musicbrainz_artist(artist_id: str) -> dict:
     return get_json(f"https://musicbrainz.org/ws/2/artist/{urllib.parse.quote(artist_id)}?inc=aliases&fmt=json",
                     "musicbrainz", 1.1)
@@ -133,7 +132,7 @@ def musicbrainz_artist_names(artist_id: str) -> list[str]:
     return [n for n in dict.fromkeys(n.strip() for n in names) if n]
 
 
-@lru_cache(maxsize=1024)
+@cached("musicbrainz", 1024)
 def musicbrainz_artist_latin(name: str, artist_id: str = "") -> str:
     """Latin spelling of a Japanese-script artist name from MusicBrainz ('稲葉曇' -> 'Inabakumori'), or ''.
     By id when known (exact), else an artist search that must find this very name."""
@@ -279,6 +278,8 @@ def entry_url(entry_id: str) -> str:
 # (provider, used for queries with Japanese-script names only?)
 PROVIDERS = [deezer_search, itunes_search, musicbrainz_search]
 NATIVE_PROVIDERS = [itunes_japan_search, musicbrainz_search]
+SERVICE_OF = {deezer_search: "deezer", itunes_search: "itunes", itunes_japan_search: "itunes",
+              musicbrainz_search: "musicbrainz"}  # their keys in http.SERVICES
 
 
 # ---------------- matching rules ----------------

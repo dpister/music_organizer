@@ -14,7 +14,8 @@ Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill
 ### Search DB (`app.run_check`, the only search of one song)
 DB approved: skipped. Otherwise:
 1. Names back to the video (`naming.start_from_video`).
-2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure DB or Not in DB.
+2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure DB, Not in DB
+   or [Incomplete](states.md#incomplete).
 3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure DB + names fit the video → entry's
    names as best guess (`_apply_entry`), Unsure Data. Unsure DB + video contradicts, or Not in DB → video's names (anime info
    still filled in), Unsure Data.

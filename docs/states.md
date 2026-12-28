@@ -31,7 +31,8 @@ The menu still names every playlist mismatch.
 ## Database
 | Label | Stored as | Meaning |
 |---|---|---|
-| Search DB | `db_status` empty / `unavailable`, or `db_dirty` | Never searched, databases unreachable, or something the search relied on changed. |
+| Incomplete | `incomplete` not empty | A service didn't respond and the others gave no sure answer: [below](#incomplete). Goes before the labels below. |
+| Search DB | `db_status` empty, or `db_dirty` | Never searched, or something the search relied on changed. |
 | Database | `matched` | An entry fits. |
 | Unsure DB | `doubt` | An entry was found but something doesn't fit (length, version, the video names something else); the note says what. |
 | Not in DB | `not_found` | Nothing found, or the found entry was marked wrong. |
@@ -39,7 +40,7 @@ The menu still names every playlist mismatch.
 
 - **Has an entry:** Database, Unsure DB, or Search DB with an old `db_id`.
 - **Databases unreachable** (`unavailable`): no music database answered; or the song has an entry, no music database has
-  a match and any service of the search didn't answer (`check_track(failed=)`: also AcoustID, the anime databases,
+  a match and any service of the search didn't answer (also AcoustID, the anime databases,
   the description). A match counts whatever else failed. `app.run_check` puts back every Track column as it was before the check;
   a song without an entry keeps only `app.OFFLINE_COLUMNS` (its Database state says the check couldn't be done). A new
   column is covered without being listed. (Not a rollback: that would also undo what the caller did before.)
@@ -51,6 +52,28 @@ The menu still names every playlist mismatch.
 - The song page describes the found and each wrong entry ("Title · Artist · Album (2019) · 4:12", `Track.db_previews`,
   kept at each search). An older entry is read once when the page opens (`/tracks/{id}/entry-preview`, one counted call);
   nothing if offline. Anime song database entries have no preview.
+
+## Incomplete
+`matching._open_steps`, at the end of every search. `Track.incomplete` (`services/search_log.py`) keeps the open steps
+and the services asked; `{}`: complete.
+
+| Step (`http.step`) | Services | Open when |
+|---|---|---|
+| `names` from the video | AnisongDB, AnimeThemes, ANN, Jikan, AniList | never itself: a silent one counts for the entry |
+| `entry` | AcoustID, Deezer, iTunes, MusicBrainz, the description (YouTube) | no match, and one didn't respond |
+| `anime` (category Anime; not if series and Info are locked) | AnisongDB, AniList | one didn't respond, or `entry` is open (searched with a guess). Not when the opening / ending found from the video is the entry's song and AniList responded |
+| `producer` (credited only to voices) | VocaDB | it didn't respond |
+| `details` (cover, artist names) | | never: only listed |
+
+- All responded and nothing found: Not in DB. A service is silent, another gives a match: Database. No entry and every
+  service responded: the anime was looked up with unconfirmed names; that is not Incomplete, the Data note says it.
+- The entry, names and cover the song had stay (*Databases unreachable*, above).
+- Ends with a complete search, or when you approve without entry, remove the entry, mark it wrong or reset the song.
+  *Automatic Data* doesn't end an open `entry` (it searches nothing).
+- Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
+  section, there only while the song is incomplete.
+- "Didn't respond" (`http.is_outage`): timeout, no connection, 5xx, 429, paused, budget used up; also an answer a music
+  database lookup can't read. 404 / 400 are answers.
 
 ## Data
 How far title, artist, series and Info can be trusted; judged at the end of every search (`matching.judge_data`,

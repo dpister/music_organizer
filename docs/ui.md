@@ -63,7 +63,7 @@ change itself is saved at once where it needs nothing online. Song jobs show "Ch
 
 ## Library filters
 One at a time (`status=`), narrowed by the playlist and the search. The labels of a song: `_light_view` (`labels`).
-- **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video,
+- **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video, Incomplete,
   no confirmed DB entry, Unsure Data, No Cover you didn't choose, Not in playlist, Still in playlist, possible duplicate) ·
   Not downloaded (video not gone).
 - **The number at "Library"** in the navigation bar: songs of the whole library under Unresolved state or Not

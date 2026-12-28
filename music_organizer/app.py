@@ -48,7 +48,7 @@ from music_organizer.metadata import answers, http, musicdb
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import duplicates, history, jobs, library_dir, replay, search, tools, untracked, videos
+from music_organizer.services import duplicates, history, jobs, library_dir, replay, search, search_log, tools, untracked, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
@@ -56,7 +56,7 @@ from music_organizer.services.library import (
     rename_playlist, sync_track_file,
 )
 from music_organizer.services.matching import (
-    approve, check_track, forget_wrong_entries, has_entry, mark_not_found, might_be_found_now,
+    approve, check_track, forget_wrong_entries, has_entry, mark_not_found, might_be_found_now, names_verified,
     cover_not_automatic,
     redetect_cover,
     OWN_COVERS, remove_cover, remove_entry, unapprove,
@@ -561,6 +561,7 @@ def library_count() -> int:
 
 templates.env.globals.update(untracked_count=untracked_count, library_count=library_count, country_label=countries.label)
 templates.env.filters["ago"] = ago
+templates.env.globals.update(incomplete_message=search_log.message, search_log=search_log.view)
 
 
 def render(request: Request, name: str, **ctx) -> HTMLResponse:
@@ -868,9 +869,12 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     had_entry = has_entry(track)
     columns = {f: copy.deepcopy(getattr(track, f)) for f in Track.model_fields if f != "id"}
     # Start from what the video says (hints and locked fields stay), never from the last answer.
-    with http.failures() as failed:
-        before = start_from_video(s, track, c)
-        status = check_track(s, track, c, accept=chosen, own=entry, failed=failed if had_entry else None)
+    log = http.AskLog()
+    with http.asking(log):
+        with http.step("names"):
+            before = start_from_video(s, track, c)
+        with http.step("entry"):
+            status = check_track(s, track, c, accept=chosen, own=entry, log=log, had_entry=had_entry)
     if yours and chosen and status == "matched" and track.db_id == chosen:
         track.data_approved = True  # you chose this entry: its names are yours too
     if status == "unavailable":
@@ -883,9 +887,11 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
         if not had_entry:
             for f, v in offline.items():
                 setattr(track, f, v)
-    elif before["series"] and not track.series and http.is_down("anisongdb"):
+    elif before["series"] and not track.series and "anisongdb" in log.silent("names", "entry", "anime"):
         # the song search ('which anime is this song from?') was unreachable: keep the anime found before
         track.series, track.theme = before["series"], before["theme"]
+    if yours or "entry" not in (columns["incomplete"] or {}).get("open", []):  # (Automatic Data searches no entry)
+        track.incomplete = search_log.pack(log, log.open, names_verified(track))
     if status != "unavailable":
         track.db_edited = False  # your hints and locks have been searched with
     if status not in ("matched", "unavailable") and track.cover_source == "database":
@@ -910,17 +916,18 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
         return "Database search is turned off in Settings."
     counts: dict[str, int] = {}
     unread: list[str] = []
+    incomplete = 0
 
-    def check(s: Session, track: Track) -> tuple[str, list[str]]:
+    def check(s: Session, track: Track) -> tuple[str, list[str], bool]:
         if track.user_approved and not own:
             # "Approve without DB Entry": no entry is wanted, a search does nothing (your own entry would)
             track.db_edited = False
-            return "approved", []
+            return "approved", [], False
         not_read: list[str] = []
         with history.action(s, track, key, batch=batch, origin=by):
             status = _check_one(s, track, c, accept, own, not_read)
         sync_track_file(s, track, c)
-        return status, not_read
+        return status, not_read, bool(status and track.incomplete)
 
     for i, tid in enumerate(track_ids, start=1):
         with jobs.track_scope("check", tid, ctx):
@@ -928,8 +935,9 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
                               lambda t: f"{t.artist} - {t.title}".strip(" -"))
         if result is None:
             continue
-        status, not_read = result
+        status, not_read, open_ = result
         unread += not_read
+        incomplete += open_
         if status:
             counts[status] = counts.get(status, 0) + 1
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -940,9 +948,8 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found"
-            + (f", {counts['unavailable']} not finished: a service didn't answer, search again later"
-               if counts.get("unavailable") else "")
             + (f", {counts['approved']} skipped (approved without DB entry)" if counts.get("approved") else "")
+            + (f". Incomplete: {incomplete} (a service did not respond, search again later)" if incomplete else "")
             + (f". {unread_note}" if unread else "."))
 
 
@@ -1329,6 +1336,8 @@ def _db_label(track: Track) -> str:
     """The Database part's state label as a key of FILTERS ("" for Database)."""
     if track.user_approved and not has_entry(track):
         return "dbapproved"
+    if track.incomplete:
+        return "incomplete"
     if track.db_dirty or track.db_status in ("", "unavailable"):
         return "search"
     if track.db_status == "matched":
@@ -1405,7 +1414,7 @@ FILTERS = {
     "Video": {"gone": "Video gone", "blocked": "Blocked here", "members": "Members only",
               "age": "18+ (can't download)", "novideo": "No Video", "localonly": "Local only",
               "notinpl": "Not in playlist", "stillinpl": "Still in playlist"},
-    "Database": {"search": "Search DB", "unsure": "Unsure DB", "notindb": "Not in DB", "dbapproved": "DB approved"},
+    "Database": {"search": "Search DB", "incomplete": "Incomplete", "unsure": "Unsure DB", "notindb": "Not in DB", "dbapproved": "DB approved"},
     "Data": {"data": "Unsure Data"},
     "Cover": {"nocover": "No Cover", "thumbnail": "Thumbnail", "mycover": "My Cover"},
     "Other": {"dup": "Possible duplicate"},
@@ -1416,7 +1425,7 @@ FILTER_GROUPS = {
     "inaccessible": ("Video inaccessible", ("gone", "blocked", "members", "age")),
     "nodb": ("No confirmed DB entry", ("search", "unsure", "notindb")),
 }
-UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "unsure", "notindb", "data", "nocover",
+UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "incomplete", "unsure", "notindb", "data", "nocover",
                  "notinpl", "stillinpl", "dup"}
 _OLD_STATUS = {"check": "fix", "review": "fix", "dead": "inaccessible,novideo", "rec": "notinpl,stillinpl,dup"}  # links from before
 

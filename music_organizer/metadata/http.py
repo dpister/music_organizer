@@ -19,11 +19,12 @@ import time
 import urllib.error
 import urllib.request
 from collections import Counter, deque
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-from dataclasses import dataclass
-from datetime import date, datetime
+from dataclasses import dataclass, field
+from datetime import UTC, date, datetime
+from functools import lru_cache, wraps
 
 from music_organizer.metadata import answers
 from music_organizer.services import jobs, replay
@@ -155,30 +156,85 @@ def counting() -> Iterator[Counter]:
             outer.update(calls)
 
 
-_failing = threading.local()  # .services: a set while failures() runs in this thread
+@dataclass
+class Asked:
+    """One service in one step of a search: how it went the last time it was asked there."""
+    error: str = ""              # why it didn't respond ("": it answered every time)
+    at: datetime = field(default_factory=lambda: datetime.now(UTC))
+
+
+@dataclass
+class AskLog:
+    """The services asked while `asking(log)` runs, per step (`step`), also where the caller swallowed the error."""
+    asked: dict[tuple[str, str], Asked] = field(default_factory=dict)  # (step, service), in the order asked
+    open: list[str] = field(default_factory=list)  # steps without a conclusive result (matching.check_track says which)
+
+    def note(self, service: str, error: str = "", step: str | None = None) -> None:
+        entry = self.asked.setdefault((_step() if step is None else step, service), Asked())
+        entry.error = entry.error or error  # (the first one says why; the next ones only that it is paused)
+        entry.at = datetime.now(UTC)
+
+    def silent(self, *steps: str) -> list[str]:
+        """The services that didn't respond in one of these steps."""
+        return list(dict.fromkeys(service for (step, service), a in self.asked.items() if step in steps and a.error))
+
+
+_asking = threading.local()  # .log: an AskLog while asking() runs in this thread; .step: the name of the step
 
 
 @contextmanager
-def failures() -> Iterator[set[str]]:
-    """The services that didn't answer this thread meanwhile (is_outage), also where the caller went on without them.
-    Nested: the outer set gets them too."""
-    outer = getattr(_failing, "services", None)
-    services: set[str] = set()
-    _failing.services = services
+def asking(log: AskLog) -> Iterator[None]:
+    outer = getattr(_asking, "log", None)
+    _asking.log = log
     try:
-        yield services
+        yield
     finally:
-        _failing.services = outer
-        if outer is not None:
-            outer.update(services)
+        _asking.log = outer
+
+
+@contextmanager
+def step(name: str) -> Iterator[None]:
+    """What is asked meanwhile belongs to this step of the search (also a decorator). The innermost one counts."""
+    outer = _step()
+    _asking.step = name
+    try:
+        yield
+    finally:
+        _asking.step = outer
+
+
+def _step() -> str:
+    return getattr(_asking, "step", "")
+
+
+def note_answer(provider: str) -> None:
+    """For asking(): `provider` answered. get_bytes does it itself; to call where an answer is kept elsewhere
+    (cached, replay.remember) or doesn't come from get_bytes (yt-dlp)."""
+    log = getattr(_asking, "log", None)
+    if log is not None:
+        log.note(provider)
 
 
 def note_outage(provider: str, e: Exception) -> None:
-    """For failures(): `e` came from `provider`. get_bytes does it itself; to call where an error may be a kept one
-    (replay.remember around a whole lookup) or doesn't come from get_bytes (yt-dlp)."""
-    services = getattr(_failing, "services", None)
-    if services is not None and is_outage(e):
-        services.add(provider)
+    """For asking(): `e` came from `provider`; an error that is an answer counts as one."""
+    log = getattr(_asking, "log", None)
+    if log is not None:
+        log.note(provider, error_words(provider, e) if is_outage(e) else "")
+
+
+def cached(provider: str, maxsize: int) -> Callable:
+    """lru_cache for a function that asks `provider`: an answer it still has counts as one for asking()."""
+    def decorate(fn: Callable) -> Callable:
+        kept = lru_cache(maxsize)(fn)
+
+        @wraps(fn)
+        def ask(*args, **kwargs):
+            value = kept(*args, **kwargs)
+            note_answer(provider)
+            return value
+        ask.cache_clear = kept.cache_clear
+        return ask
+    return decorate
 
 
 def _calls_now(provider: str) -> None:
@@ -303,6 +359,17 @@ def is_outage(e: Exception) -> bool:
     return isinstance(e, ProviderDown) or _lost(e) or isinstance(e, urllib.error.HTTPError) and not _answered(e)
 
 
+def error_words(provider: str, e: Exception) -> str:
+    """Why a service gave no usable answer, in a few words (the search logs of the song page)."""
+    if isinstance(e, LimitReached):
+        return "today's budget is used up"
+    if isinstance(e, ProviderDown):
+        with _lock:
+            note = ((_usage.get("status") or {}).get(provider) or {}).get("note", "")
+        return "paused for a few minutes after an error" + (f": {note}" if note else "")
+    return _failure(e) if _lost(e) or isinstance(e, urllib.error.HTTPError) else "an answer LibSync can't read"
+
+
 def _open(request: urllib.request.Request, timeout: float, provider: str = "") -> bytes:
     with urllib.request.urlopen(request, timeout=timeout, context=_tls_context(provider)) as resp:
         return resp.read()
@@ -407,10 +474,12 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
             answers.keep(provider, key, body)
         return body
     try:
-        return replay.online(key, ask)
+        body = replay.online(key, ask)
     except Exception as e:
         note_outage(provider, e)
         raise
+    note_answer(provider)
+    return body
 
 
 def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None, accept: str, breaker: bool,

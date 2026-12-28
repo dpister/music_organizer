@@ -62,6 +62,9 @@ class Track(SQLModel, table=True):
     # Something other than your hints and locks changed, so a song that was "Not in DB" might be found now: a download (the
     # audio can be listened to), another source, forgotten wrong entries, a new AcoustID key.
     db_stale: bool = False
+    # {} = the last search was complete. Else the steps left open because a service didn't respond, and the services
+    # asked (services/search_log.py): the state label "Incomplete" and the song page's "Search logs".
+    incomplete: dict = Field(default_factory=dict, sa_column=Column(JSON))
     # Entries the user said are wrong ("Mark as not found"): never matched again.
     db_rejected: list[str] = Field(default_factory=list, sa_column=Column(JSON))
     # What the entries above and the found entry are, in words ('Title · Artist · Album (2019) · 4:12'), by entry

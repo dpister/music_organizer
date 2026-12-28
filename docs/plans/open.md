@@ -10,7 +10,7 @@ don't write, the open code review points; after the full library import).
 - **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
   conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
   allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
-- **Failed jobs and API calls:** the Incomplete label, asking before a job goes on without a service:
+- **Failed jobs and API calls:** asking before a job goes on without a service, searching only what is missing:
   [incomplete-searches.md](incomplete-searches.md).
 
 ## Videos

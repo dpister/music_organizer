@@ -18,12 +18,12 @@ import unicodedata
 import urllib.parse
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
-from functools import lru_cache
 
 from rapidfuzz import fuzz
 from rapidfuzz.utils import default_process
 
 from music_organizer.metadata import romaji
+from music_organizer.metadata.http import cached
 from music_organizer.metadata.http import get_bytes as _get_bytes
 from music_organizer.metadata.http import get_json as _get_json
 
@@ -285,7 +285,7 @@ def _anisong_rows_ok(row: dict) -> bool:
     return not row.get("isDub") and not row.get("isRebroadcast")
 
 
-@lru_cache(maxsize=512)
+@cached("anisongdb", 512)
 def _anisongdb(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     rows = [r for r in _anisong_request({"anime_search_filter": {"search": query, "partial_match": True}})
             if _anisong_rows_ok(r)]
@@ -305,7 +305,7 @@ def _anisongdb(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     return themes[0].series, themes
 
 
-@lru_cache(maxsize=512)
+@cached("animethemes", 512)
 def _animethemes(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     params = urllib.parse.urlencode({
         "q": query, "fields[search]": "anime",
@@ -369,7 +369,7 @@ def parse_jikan_theme(line: str, kind: str, series: str) -> ThemeInfo | None:
                      artist_aliases=native(m.group("artist")))
 
 
-@lru_cache(maxsize=512)
+@cached("jikan", 512)
 def _jikan(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     params = urllib.parse.urlencode({"q": query, "limit": 8})
     data = _get_json(f"https://api.jikan.moe/v4/anime?{params}", "jikan", 0.5)
@@ -397,7 +397,7 @@ def _jikan(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     return series, tuple(themes)
 
 
-@lru_cache(maxsize=512)
+@cached("ann", 512)
 def _ann(query: str) -> tuple[str, tuple[ThemeInfo, ...]] | None:
     """Anime News Network encyclopedia: 'Opening Theme: "Let Me Be With You" by ROUND TABLE feat. Nino'."""
     url = "https://www.animenewsnetwork.com/encyclopedia/api.xml?" + urllib.parse.urlencode({"title": f"~{query}"})
@@ -444,7 +444,7 @@ def _anilist_call(query: str, variables: dict) -> dict:
                      data=json.dumps({"query": query, "variables": variables}).encode())
 
 
-@lru_cache(maxsize=512)
+@cached("anilist", 512)
 def _anilist_search(query: str) -> dict | None:
     """Best-matching anime for a name (with 3 levels of relations), or None."""
     gql = f"query($s:String){{Page(perPage:6){{media(search:$s,type:ANIME){{{_nested(3)}}}}}}}"
@@ -467,22 +467,26 @@ def _anilist_search(query: str) -> dict | None:
     return best
 
 
-@lru_cache(maxsize=512)
 def anilist_knows(name: str) -> bool | None:
-    """Is there any anime called (about) this? True / False, None if AniList can't be asked. An album name in the
-    video title ('Sayuri - Odd Eye「Mikazuki no Koukai」') is not an anime."""
+    """Is there any anime called (about) this? True / False, None if AniList can't be asked (asked again the next
+    time). An album name in the video title ('Sayuri - Odd Eye「Mikazuki no Koukai」') is not an anime."""
     try:
-        gql = "query($s:String){Page(perPage:6){media(search:$s,type:ANIME){title{romaji english native} synonyms}}}"
-        media = (((_anilist_call(gql, {"s": name}).get("data") or {}).get("Page") or {}).get("media")) or []
+        return _anilist_knows(name)
     except Exception:  # noqa: BLE001 - unreachable / limit
         return None
+
+
+@cached("anilist", 512)
+def _anilist_knows(name: str) -> bool:
+    gql = "query($s:String){Page(perPage:6){media(search:$s,type:ANIME){title{romaji english native} synonyms}}}"
+    media = (((_anilist_call(gql, {"s": name}).get("data") or {}).get("Page") or {}).get("media")) or []
     cleaned = clean_series_name(name) or name
     return any(_name_score(cleaned, [m["title"].get("romaji") or "", m["title"].get("english") or "",
                                      m["title"].get("native") or "", *(m.get("synonyms") or [])]) >= 70
                for m in media)
 
 
-@lru_cache(maxsize=512)
+@cached("anilist", 512)
 def _anilist_media(media_id: int) -> dict | None:
     gql = f"query($id:Int){{Media(id:$id,type:ANIME){{{_nested(3)}}}}}"
     m = (_anilist_call(gql, {"id": media_id}).get("data") or {}).get("Media")
@@ -818,6 +822,6 @@ def find_song(titles: list[str], artists: list[str], series_hint: str = "", kind
     return t
 
 
-@lru_cache(maxsize=1024)
+@cached("anisongdb", 1024)
 def _anisong_cached(body_json: str) -> tuple[dict, ...]:
     return tuple(_anisong_request(json.loads(body_json)))

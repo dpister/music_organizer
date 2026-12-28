@@ -17,6 +17,7 @@
 
   {% if r.db_queued %}<span class="step wait">Searching…</span>
   {% elif t.user_approved and not entry %}<span class="step ok alt" title="No database entry; approved by you">DB approved</span>
+  {% elif t.incomplete %}<a class="step todo" href="/tracks/{{ t.id }}#search-logs" title="{{ incomplete_message(t.incomplete) }}. Click for the search logs">Incomplete</a>
   {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<span class="step todo" title="{{ 'Name changed since the last search' if t.db_dirty and t.db_status else 'Not searched yet' }}">Search DB</span>
   {% elif matched and t.db_url %}<a class="step ok" href="{{ t.db_url }}" target="_blank" rel="noopener" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}. Click to open the entry">Database</a>
   {% elif matched %}<span class="step ok" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}">Database</span>

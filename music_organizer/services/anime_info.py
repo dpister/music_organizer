@@ -15,7 +15,7 @@ from sqlmodel import Session
 
 from music_organizer.config import Config
 from music_organizer.db.models import Track
-from music_organizer.metadata import anime, musicdb, romaji
+from music_organizer.metadata import anime, http, musicdb, romaji
 from music_organizer.metadata.artists import join_artists, split_artists
 from music_organizer.services import aliases
 from music_organizer.services.edits import set_field
@@ -43,6 +43,7 @@ def _artist_names(session: Session, track: Track) -> list[str]:
     return [n for a in split_artists(track.artist) for n in aliases.names(session, "artist", a)]
 
 
+@http.step("anime")
 def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
                  candidate: musicdb.DbCandidate | None = None) -> list[str]:
     """Fill in / clean series and Info for an anime song. Returns the changed fields."""

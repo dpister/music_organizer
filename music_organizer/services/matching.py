@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import re
+import urllib.error
 
 from rapidfuzz import fuzz
 from sqlalchemy import event, inspect
@@ -224,8 +225,9 @@ def _description(session: Session, src, cfg: Config) -> str:
         info = replay.online(("video info", src.url), lambda: fetch_video_info(src.url, cfg))
     except Exception as e:  # noqa: BLE001 - unavailable / limit reached: just no hints
         if not classify_error(str(e))[0]:  # not an answer about the video
-            http.note_outage("youtube", http.ProviderDown(str(e)))
+            http.note_outage("youtube", e if http.is_outage(e) else ConnectionError(str(e)))
         return ""
+    http.note_answer("youtube")
     src.description = (info or {}).get("description") or ""
     session.add(src)
     return src.description
@@ -303,6 +305,7 @@ def _fingerprint_lookup(session: Session, track: Track, cfg: Config):
     except Exception as e:  # noqa: BLE001 - the name searches still run, but say why
         http.note_outage("acoustid", e)
         return musicdb.MatchResult("error", note=f"Fingerprint failed: {str(e)[:150]}")
+    http.note_answer("acoustid")
     if not matches:
         return musicdb.MatchResult("error", note="Fingerprint: AcoustID doesn't know this recording")
     return matches
@@ -404,15 +407,18 @@ def _same_recording(session: Session, a: musicdb.DbCandidate, b: musicdb.DbCandi
 
 
 def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _retry: bool = False,
-                own: musicdb.DbCandidate | None = None, failed: set[str] | None = None) -> str:
+                own: musicdb.DbCandidate | None = None, log: http.AskLog | None = None,
+                had_entry: bool = False) -> str:
     """Returns the new db_status. accept: the id of a doubtful entry you chose to use anyway ("Use found DB Entry").
     own: the one entry to judge ("Add own DB Entry", or the entry of "Use found DB Entry" read by its id): nothing
     else is searched. It is a match only if it passes the same checks as a found entry (names, version, length,
     fits the video) and the audio fingerprint of the file doesn't point elsewhere; else it is a doubt. It is never
     discarded.
-    failed: for a song that has an entry, the services that didn't answer so far (http.failures, filled meanwhile). If
-    one didn't and no music database has a match, the search says nothing about the entry: "unavailable", nothing
-    is filled in and app.run_check puts the song back. None: the song has no entry to lose."""
+    log: the services asked so far (http.asking), filled meanwhile; log.open: the steps left open (search_log).
+    had_entry: the song has an entry. If a service didn't respond and no music database has a match, the search says
+    nothing about it: "unavailable", nothing is filled in and app.run_check puts the song back."""
+    log = log if log is not None else http.AskLog()
+    theme_song = None if _retry else _theme_song(track)
     src = names_source(session, track)  # "the video" of the rules: the song's own, also after a replacement
     # (a song imported from a file: the file's own length)
     yt_duration = src.duration if src and src.duration else (track.file_tags or {}).get("duration")
@@ -423,6 +429,14 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     failures = attempts = 0
     via_text = False
     how = ""  # fingerprint | name | swapped | text | description | anime
+
+    def silent(provider, e: Exception) -> int:
+        """1 if the database gave no usable answer ("no such entry" and "bad request" are answers), noted in the log."""
+        if isinstance(e, urllib.error.HTTPError) and e.code in (400, 404):
+            return 0
+        service = musicdb.SERVICE_OF.get(provider, "music database")
+        log.note(service, http.error_words(service, e), "entry")
+        return 1
 
     def chosen(r: musicdb.MatchResult) -> musicdb.MatchResult:
         """The doubtful entry you chose is a match."""
@@ -500,8 +514,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         attempts += 1
         try:
             candidates = provider(q_title, q_artist)
-        except Exception:  # noqa: BLE001 - outage: try the next database
-            failures += 1
+        except Exception as e:  # noqa: BLE001 - outage: try the next database
+            failures += silent(provider, e)
             continue
         pool = [c for c in candidates if allowed(c)]
         for _ in range(len(pool) + 1):
@@ -527,8 +541,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         attempts += 1
         try:
             candidates = [c for c in provider(split_artists(track.artist)[0], track.title) if allowed(c)]
-        except Exception:  # noqa: BLE001
-            failures += 1
+        except Exception as e:  # noqa: BLE001
+            failures += silent(provider, e)
             candidates = []
         r = chosen(entry_fits(session, track, src, musicdb.best_match(swapped_titles, swapped_artists, track.variant,
                                                                       yt_duration, candidates), "swapped"))
@@ -545,8 +559,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         attempts += 1
         try:
             recordings = [c for c in musicdb.musicbrainz_artist_recordings(split_artists(track.artist)[0]) if allowed(c)]
-        except Exception:  # noqa: BLE001
-            failures += 1
+        except Exception as e:  # noqa: BLE001
+            failures += silent(musicdb.musicbrainz_search, e)
             recordings = []
         alike = [c for c in recordings if romaji.has_japanese(c.title)
                  and any(romaji.same_name(_base_title(c.title), t, 80) for t in title_names)]
@@ -577,8 +591,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
                 attempts += 1
                 try:
                     candidates = [c for c in provider(q, "") if allowed(c) and c.id not in seen]
-                except Exception:  # noqa: BLE001
-                    failures += 1
+                except Exception as e:  # noqa: BLE001
+                    failures += silent(provider, e)
                     break
                 seen.update(c.id for c in candidates)
                 r = chosen(entry_fits(session, track, src, musicdb.match_in_text(text, track.variant, yt_duration,
@@ -596,8 +610,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
                 try:
                     candidates = [c for c in provider(hint_title, hint_artists[0] if hint_artists else "")
                                   if allowed(c)]
-                except Exception:  # noqa: BLE001
-                    failures += 1
+                except Exception as e:  # noqa: BLE001
+                    failures += silent(provider, e)
                     continue
                 r = chosen(entry_fits(session, track, src, musicdb.best_match(
                     [hint_title], hint_artists, track.variant, yt_duration, candidates), "description"))
@@ -609,7 +623,9 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             if result and result.status == "matched":
                 break
 
-    if searching and failed is not None and (failed or failures) and not (result and result.status == "matched"):
+    entry_open = searching and not (result and result.status == "matched") and bool(log.silent("names", "entry"))
+    if entry_open and had_entry:
+        log.open = ["entry"]
         track.db_status = "unavailable"
         return track.db_status
 
@@ -620,6 +636,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
         track.user_approved = False  # "approved without a DB entry" is over: it has one now
         _apply_entry(session, track, cfg, src, result, via_text)
         judge_data(session, track, src, how)
+        log.open = _open_steps(session, track, cfg, log, False, theme_song, result.candidate)
         session.add(track)
         return track.db_status
 
@@ -659,13 +676,55 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             credit_producer(session, track, src)
             if not _retry and {"title", "artist"} <= set(changed):
                 # the anime database had title and artist the other way round: search the music databases again
-                return check_track(session, track, cfg, accept, _retry=True, own=own, failed=failed)
+                return check_track(session, track, cfg, accept, _retry=True, own=own, log=log)
         track.db_dirty = dirty
         judge_data(session, track, src, how, guessed=guessed)
+    log.open = _open_steps(session, track, cfg, log, entry_open)
     session.add(track)
     return track.db_status
 
 
+THEME_SOURCES = ("AnisongDB", *ANIME_SONG_SOURCES)
+
+
+def _theme_song(track: Track) -> tuple[str, list[str]] | None:
+    """(title, artists) of the opening / ending the names from the video come from (naming.detect found it in an anime
+    database), None if they are only what the video says."""
+    return (track.title, split_artists(track.artist)) if track.name_source in THEME_SOURCES else None
+
+
+def _open_steps(session: Session, track: Track, cfg: Config, log: http.AskLog, entry_open: bool,
+                theme_song: tuple[str, list[str]] | None = None, c: musicdb.DbCandidate | None = None) -> list[str]:
+    """The steps of a search without a conclusive result because a service didn't respond (docs/states.md, "Incomplete")."""
+    out = ["entry"] if entry_open else []
+    if cfg.anime_lookup and track.category == "Anime" and not (track.is_locked("series") and track.is_locked("theme")):
+        # without a sure entry the anime was looked up with a guess, which a silent service might have corrected
+        if entry_open or log.silent("anime") and not (
+                "anilist" not in log.silent("names", "anime") and _same_song(session, theme_song, c)):
+            out.append("anime")
+    if log.silent("producer"):
+        out.append("producer")
+    return out
+
+
+def _same_song(session: Session, song: tuple[str, list[str]] | None, c: musicdb.DbCandidate | None) -> bool:
+    """Is the opening / ending found from the video the song of the entry? Then its anime is right."""
+    if song is None or c is None:
+        return False
+    title, artists = song
+    names = [n for a in artists for n in aliases.names(session, "artist", a)]
+    return romaji.same_name(_base_title(clean_db_title(c.title)), _base_title(title), 85) \
+        and any(romaji.same_name(n, a, 85) for n in names for a in [*c.artists, *c.native_artists])
+
+
+def names_verified(track: Track) -> bool:
+    """The title and artist come from a matched entry of a music database, or you locked them. Not verified: what the
+    video says, a hint, the best guess of an unsure entry."""
+    return track.db_status == "matched" and bool(track.db_id) \
+        or track.is_locked("title") and track.is_locked("artist")
+
+
+@http.step("details")
 def _apply_entry(session: Session, track: Track, cfg: Config, src, result: musicdb.MatchResult, via_text: bool,
                  cover: bool = True) -> None:
     """Fill the song from a database entry: artists, title, year, cover, voices, romaji, anime (locked fields
@@ -881,6 +940,8 @@ def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool
         return
     else:
         track.data_status, track.data_note = "unverified", "No database confirmed these names"
+        if track.category == "Anime" and track.series_id and not names_verified(track):
+            track.data_note += "; the anime was looked up with them"
     if (track.data_status, track.data_note) != old:
         track.data_approved = False
     session.add(track)
@@ -942,6 +1003,7 @@ def approve(track: Track) -> None:
     has first). A search does nothing while the approval stands."""
     track.db_note = "No database entry needed (approved by you)"
     track.user_approved = True
+    track.incomplete = {}
 
 
 def unapprove(track: Track) -> None:
@@ -956,6 +1018,7 @@ def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
     track.db_note = note
     track.db_checked_at, track.db_dirty = (utcnow() if status else None), False
     track.db_edited = track.db_stale = track.db_reset = False
+    track.incomplete = {}
     track.user_approved = False
     track.data_status, track.data_note, track.data_approved = ("unverified", "No database confirmed these names",
                                                                False) if status else ("", "", False)
@@ -1071,7 +1134,8 @@ def voice_producers(title: str, artists: list[str], src) -> list[str]:
     its own (channel_as_producer). [] if neither."""
     sung_by = [a for a in artists if voices.is_voice(a)]
     try:
-        found = vocadb.producers(title, sung_by, src.duration if src is not None else None)
+        with http.step("producer"):
+            found = vocadb.producers(title, sung_by, src.duration if src is not None else None)
     except Exception:  # noqa: BLE001 - VocaDB unreachable / limit: the channel rule alone
         found = []
     if found:
