@@ -11,15 +11,19 @@ import pytest
 from conftest import step
 from fastapi.testclient import TestClient
 from sqlmodel import select
-from test_replay import Ctx, _deezer, _found, _song, online  # noqa: F401 - online: a fixture
+from test_replay import Ctx, _deezer, _found, _jpeg, _song, online  # noqa: F401 - online: a fixture
 
 from music_organizer.config import save_config
 from music_organizer.db.models import Action, AudioFile, Track
 from music_organizer.metadata import anime, fingerprint, http as net, musicdb
-from music_organizer.services import matching, search_log
+from music_organizer.services import aliases, anime_info, matching, search_log
 
 NOTHING = b'{"data": []}'
 DOWN = urllib.error.URLError("no connection")
+
+
+def _http_error(code):
+    return urllib.error.HTTPError("u", code, "x", {}, None)
 
 
 def _itunes(title, artist):
@@ -246,6 +250,88 @@ def test_an_answer_remembered_since_an_earlier_search_is_in_the_log(two, anime_s
     assert list(log.asked) == [("anime", "anilist")] and not log.silent("anime")
 
 
+# ---------------- the cover ----------------
+
+COVER = "https://img.test/c.jpg"
+
+
+@pytest.mark.parametrize("images, open_steps", [(DOWN, ["cover"]), (_http_error(503), ["cover"]), (_http_error(404), []),
+                                                (b"tiny", []), (_jpeg("red"), [])])
+def test_a_cover_that_couldnt_be_asked_for_is_incomplete(two, session, images, open_steps):
+    t = _song(session)
+    two["deezer"], two["images"] = _found(cover=COVER), images
+    _before, after, _message = _search(session, t.id)
+    assert after["db_status"] == "matched" and after["incomplete"].get("open", []) == open_steps
+    if open_steps:
+        assert search_log.message(after["incomplete"]) == "Incomplete search: Cover images did not respond"
+
+
+def test_the_cover_it_has_already_is_not_missing(two, session):
+    t = _matched(session)
+    two["deezer"], two["images"] = _found(cover=COVER), DOWN
+    assert _search(session, t.id)[1]["incomplete"] == {}
+
+
+def test_the_thumbnail_in_place_of_a_lost_entry_counts_too(two, session):
+    t = _matched(session)
+    two["images"] = DOWN
+    _before, after, _message = _search(session, t.id)
+    assert after["db_status"] == "not_found" and after["incomplete"]["open"] == ["cover"]
+
+
+@pytest.mark.parametrize("change", ["automatic", "none"])
+def test_a_cover_loaded_or_chosen_later_ends_it(two, session, change):
+    t = _song(session)
+    two["deezer"], two["images"] = _found(cover=COVER), DOWN
+    _search(session, t.id)
+    two["images"] = _jpeg("red")
+    session.expire_all()
+    t = session.get(Track, t.id)
+    assert t.incomplete["open"] == ["cover"]
+    matching.redetect_cover(session, t, force=True) if change == "automatic" else matching.remove_cover(session, t)
+    assert t.incomplete == {}
+
+
+# ---------------- names in Latin letters ----------------
+
+@pytest.fixture
+def japanese(two, session, monkeypatch):
+    """'夜明けの歌' by '稲葉曇': the entry has only the Japanese names; the lookups for Latin ones go through http.py."""
+    musicdb.musicbrainz_artist_latin.cache_clear()
+    monkeypatch.setattr(anime_info, "STORE_SEARCHES", lambda title: [(_itunes, title)])
+    two["deezer"] = _found("夜明けの歌", "稲葉曇")
+    two["musicbrainz"] = b"{}"
+    yield _song(session, "夜明けの歌", "稲葉曇", "稲葉曇 - 夜明けの歌")
+    musicdb.musicbrainz_artist_latin.cache_clear()
+
+
+def test_no_latin_name_because_musicbrainz_is_down(two, session, japanese):
+    two["musicbrainz"] = DOWN
+    _before, after, _message = _search(session, japanese.id)
+    assert after["db_status"] == "matched" and after["incomplete"]["open"] == ["latin"]
+    assert search_log.message(after["incomplete"]) == "Incomplete search: MusicBrainz did not respond"
+
+
+def test_no_latin_name_because_nobody_has_one(two, session, japanese):
+    assert _search(session, japanese.id)[1]["incomplete"] == {}
+
+
+def test_a_locked_name_needs_no_latin_one(two, session, japanese):
+    two["musicbrainz"] = DOWN
+    japanese.locked_fields = ["artist"]
+    session.add(japanese)
+    session.commit()
+    assert _search(session, japanese.id)[1]["incomplete"] == {}
+
+
+def test_no_latin_title_because_the_store_is_down(two, session, japanese):
+    two["itunes"] = DOWN
+    aliases.add(session, "artist", "Inabakumori", ["稲葉曇"], "manual")  # (the stores are asked with a Latin artist)
+    session.commit()
+    _before, after, _message = _search(session, japanese.id)
+    assert after["artist"] == "Inabakumori" and after["incomplete"]["open"] == ["latin"]
+
+
 # ---------------- what the pages show ----------------
 
 def test_the_label_its_menu_the_section_and_the_filter(two, session):
@@ -301,10 +387,6 @@ def wire(monkeypatch, env):
     monkeypatch.setattr(net.jobs, "sleep", lambda seconds: None)
     yield todo, asked
     net.reset()
-
-
-def _http_error(code):
-    return urllib.error.HTTPError("u", code, "x", {}, None)
 
 
 @pytest.mark.parametrize("error", [TimeoutError("timed out"), DOWN, ConnectionResetError("reset"),

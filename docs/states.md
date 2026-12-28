@@ -63,13 +63,16 @@ and the services asked; `{}`: complete.
 | `entry` | AcoustID, Deezer, iTunes, MusicBrainz, the description (YouTube) | no match, and one didn't respond |
 | `anime` (category Anime; not if series and Info are locked) | AnisongDB, AniList | one didn't respond, or `entry` is open (searched with a guess). Not when the opening / ending found from the video is the entry's song and AniList responded |
 | `producer` (credited only to voices) | VocaDB | it didn't respond |
-| `details` (cover, artist names) | | never: only listed |
+| `latin` (names in Latin letters) | MusicBrainz (artist), iTunes and Deezer (title) | the artist or title is still only in Japanese script (not locked or hinted), and a service for it didn't respond |
+| `cover` | cover images | the entry's cover (or the thumbnail that takes its place) couldn't be loaded because the service didn't respond. Not when there is none (404), you chose the cover, or the song has this very cover already |
+| `details` (is the channel an artist) | | never: only listed |
 
 - All responded and nothing found: Not in DB. A service is silent, another gives a match: Database. No entry and every
   service responded: the anime was looked up with unconfirmed names; that is not Incomplete, the Data note says it.
 - The entry, names and cover the song had stay (*Databases unreachable*, above).
 - Ends with a complete search, or when you approve without entry, remove the entry, mark it wrong or reset the song.
-  *Automatic Data* doesn't end an open `entry` (it searches nothing).
+  *Automatic Data* doesn't end an open `entry` (it searches nothing). An open `cover` also ends with a cover loaded by
+  *Automatic Cover*, your own or No Cover (`search_log.close`).
 - Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
   section, there only while the song is incomplete.
 - "Didn't respond" (`http.is_outage`): timeout, no connection, 5xx, 429, paused, budget used up; also an answer a music

@@ -222,6 +222,19 @@ def note_outage(provider: str, e: Exception) -> None:
         log.note(provider, error_words(provider, e) if is_outage(e) else "")
 
 
+def unusable(e: Exception) -> bool:
+    """No usable answer to a search: "no such entry" and "bad request" are answers, everything else isn't (also iTunes'
+    403 when it is asked too often, or an answer that can't be read)."""
+    return not (isinstance(e, urllib.error.HTTPError) and e.code in (400, 404))
+
+
+def note_unusable(provider: str, e: Exception) -> None:
+    """For asking(), where a search was given up because of `e`: more than note_outage, which get_bytes did already."""
+    log = getattr(_asking, "log", None)
+    if log is not None and unusable(e):
+        log.note(provider, error_words(provider, e))
+
+
 def cached(provider: str, maxsize: int) -> Callable:
     """lru_cache for a function that asks `provider`: an answer it still has counts as one for asking()."""
     def decorate(fn: Callable) -> Callable:

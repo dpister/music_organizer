@@ -890,12 +890,18 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     elif before["series"] and not track.series and "anisongdb" in log.silent("names", "entry", "anime"):
         # the song search ('which anime is this song from?') was unreachable: keep the anime found before
         track.series, track.theme = before["series"], before["theme"]
+    if status not in ("matched", "unavailable") and track.cover_source == "database":
+        with http.asking(log), http.step("cover"):
+            got = redetect_cover(s, track)  # the database cover belonged to the old match
+        if got == "none" and log.silent("cover"):
+            log.open.append("cover")
+    if "cover" in log.open and track.cover_path and track.cover_source == "database" and \
+            (columns["cover_source"], columns["db_cover_url"]) == ("database", track.db_cover_url):
+        log.open.remove("cover")  # it has this very cover since the last search
     if yours or "entry" not in (columns["incomplete"] or {}).get("open", []):  # (Automatic Data searches no entry)
         track.incomplete = search_log.pack(log, log.open, names_verified(track))
     if status != "unavailable":
         track.db_edited = False  # your hints and locks have been searched with
-    if status not in ("matched", "unavailable") and track.cover_source == "database":
-        redetect_cover(s, track)  # the database cover belonged to the old match
     return status
 
 
@@ -2897,6 +2903,7 @@ async def upload_cover(track_id: int, session: SessionDep, image: UploadFile, ba
     with history.action(session, track, "cover_upload"):
         track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
         track.cover_source, track.updated_at = "manual", utcnow()
+        search_log.close(track, "cover")
         session.add(track)
     after_track_change(session, track)
     if back:  # uploaded from the library row menu
@@ -2917,6 +2924,7 @@ async def bulk_cover(session: SessionDep, image: UploadFile, ids: Annotated[list
         with history.action(session, t, "cover_upload", batch=batch):
             t.cover_path = save_cover(get_data_dir(), t.id, jpeg)
             t.cover_source = "manual"
+            search_log.close(t, "cover")
             t.updated_at = utcnow()
             session.add(t)
     session.commit()

@@ -224,6 +224,7 @@ def _romanize_from_theme(session: Session, track: Track, found: anime.ThemeInfo)
         _set(session, track, "artist", join_artists(new))
 
 
+@http.step("latin")
 def romanize(session: Session, track: Track, src=None, candidate: musicdb.DbCandidate | None = None) -> list[str]:
     """Romaji first: Japanese-script title / artists of a confirmed song get their Latin spelling, if one is known
     anywhere (never a machine reading). Locked fields are left alone. Returns the changed fields."""
@@ -282,7 +283,8 @@ def store_title(session: Session, track: Track, duration: float | None, video_te
     for provider, query in STORE_SEARCHES(title):
         try:
             found = provider(query, latin_artist)
-        except Exception:  # noqa: BLE001 - unreachable / limit: try the next store
+        except Exception as e:  # noqa: BLE001 - unreachable / limit: try the next store
+            http.note_unusable(musicdb.SERVICE_OF.get(provider, "music database"), e)
             continue
         best: list[tuple[float, str]] = []
         for c in found:
@@ -351,7 +353,8 @@ def _latin_artist(session: Session, name: str, text: str, mb_id: str = "") -> st
     if not latin:
         try:
             latin = romaji.nice_case(musicdb.musicbrainz_artist_latin(name, mb_id))
-        except Exception:  # noqa: BLE001 - unreachable / limit: keep the Japanese name
+        except Exception as e:  # noqa: BLE001 - unreachable / limit: keep the Japanese name
+            http.note_unusable("musicbrainz", e)
             latin = ""
         source = "MusicBrainz"
     if latin:

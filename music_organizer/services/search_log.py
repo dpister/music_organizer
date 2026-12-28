@@ -7,14 +7,18 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
+from music_organizer.db.models import Track
 from music_organizer.metadata import http
 
 # The steps of a search (http.step), in their order, as the song page names them
 STEPS = {"names": "Names from the video", "entry": "Database entry", "anime": "Anime, opening / ending",
-         "producer": "Producer", "details": "Other details (cover, artist names)"}
+         "producer": "Producer", "latin": "Names in Latin letters", "cover": "Cover",
+         "details": "Other details (is the channel an artist)"}
 # Which steps' failures leave a step open
-CAUSES = {"entry": ("names", "entry"), "anime": ("anime",), "producer": ("producer",)}
-OPEN_WORDS = {"entry": "the database entry", "anime": "the anime", "producer": "the producer"}
+CAUSES = {"entry": ("names", "entry"), "anime": ("anime",), "producer": ("producer",),
+          "latin": ("latin",), "cover": ("cover",)}
+OPEN_WORDS = {"entry": "the database entry", "anime": "the anime", "producer": "the producer",
+              "latin": "the names in Latin letters", "cover": "the cover"}
 # The steps after the entry are searched with its names if they are verified (matching.names_verified)
 AFTER_ENTRY = ("anime", "producer")
 
@@ -27,6 +31,14 @@ def pack(log: http.AskLog, open_steps: list[str], verified: bool) -> dict[str, A
              "at": a.at.isoformat(timespec="seconds"), "verified": verified and step in AFTER_ENTRY}
             for (step, service), a in log.asked.items() if step in STEPS]
     return {"open": open_steps, "log": rows}
+
+
+def close(track: Track, step: str) -> None:
+    """This step has its answer without another search (a cover was loaded or chosen)."""
+    now = track.incomplete or {}
+    if step in now.get("open", []):
+        left = [s for s in now["open"] if s != step]
+        track.incomplete = {**now, "open": left} if left else {}
 
 
 def clean(value: Any) -> dict[str, Any]:
@@ -70,6 +82,7 @@ def view(incomplete: dict | None) -> dict[str, Any] | None:
     """The section "Search logs" of the song page. None for a complete search."""
     if not incomplete:
         return None
+    words = [OPEN_WORDS[s] for s in incomplete["open"]]
     steps = []
     for step, name in STEPS.items():
         rows = [r for r in incomplete["log"] if r["step"] == step]
@@ -78,4 +91,4 @@ def view(incomplete: dict | None) -> dict[str, Any] | None:
                           "guess": step in AFTER_ENTRY and not rows[0]["verified"],
                           "rows": [{**r, "service": service_name(r["service"]), "at": _time(r)} for r in rows]})
     return {"message": message(incomplete), "steps": steps,
-            "open": " and ".join(OPEN_WORDS[s] for s in incomplete["open"])}
+            "open": " and ".join(", ".join(words).rsplit(", ", 1))}

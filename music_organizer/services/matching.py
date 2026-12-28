@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import re
-import urllib.error
 
 from rapidfuzz import fuzz
 from sqlalchemy import event, inspect
@@ -20,7 +19,7 @@ from music_organizer.db.models import Source, Track, utcnow
 from music_organizer.metadata import musicdb
 from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
-from music_organizer.services import aliases, anime_info, replay
+from music_organizer.services import aliases, anime_info, replay, search_log
 from music_organizer.services.edits import set_field
 from music_organizer.metadata import fingerprint, http, romaji, vocadb, voices
 from music_organizer.metadata.anime import clean_series_name
@@ -431,8 +430,8 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     how = ""  # fingerprint | name | swapped | text | description | anime
 
     def silent(provider, e: Exception) -> int:
-        """1 if the database gave no usable answer ("no such entry" and "bad request" are answers), noted in the log."""
-        if isinstance(e, urllib.error.HTTPError) and e.code in (400, 404):
+        """1 if the database gave no usable answer, noted in the log."""
+        if not http.unusable(e):
             return 0
         service = musicdb.SERVICE_OF.get(provider, "music database")
         log.note(service, http.error_words(service, e), "entry")
@@ -704,6 +703,12 @@ def _open_steps(session: Session, track: Track, cfg: Config, log: http.AskLog, e
             out.append("anime")
     if log.silent("producer"):
         out.append("producer")
+    silent = log.silent("latin")  # the artist's Latin name is asked of MusicBrainz, the title's of the Western stores
+    if "musicbrainz" in silent and _unreadable(track, "artist") \
+            or set(silent) - {"musicbrainz"} and _unreadable(track, "title"):
+        out.append("latin")
+    if log.silent("cover"):  # (one address: it wasn't loaded)
+        out.append("cover")
     return out
 
 
@@ -778,7 +783,8 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     if not track.year and c.year:
         set_field(session, track, "year", c.year, origin="database")
     if cover and track.cover_source not in OWN_COVERS and c.cover_url:
-        apply_cover(track, [c.cover_url], "database")
+        with http.step("cover"):
+            apply_cover(track, [c.cover_url], "database")
     _credit_people_and_voices(session, track, src, video_voices, c)
     anime_info.romanize(session, track, src, c)
     anime_info.enrich_anime(session, track, cfg, src, c)
@@ -914,13 +920,15 @@ def unreadable_names(track: Track) -> list[str]:
     Mixed names ('deadman 死人') are fine; so are names you locked or gave as a hint."""
     out = []
     for f, label in (("title", "title"), ("artist", "artist"), ("series", "series")):
-        if track.is_locked(f) or track.is_hinted(f):
-            continue
-        names = split_artists(track.artist) if f == "artist" else [getattr(track, f)]
-        for n in names:
-            if n and romaji.has_japanese(n) and not re.search(r"[A-Za-z]", n):
-                out.append(f"the {label} “{n}” is only in Japanese script")
+        out += [f"the {label} “{n}” is only in Japanese script" for n in _unreadable(track, f)]
     return out
+
+
+def _unreadable(track: Track, field: str) -> list[str]:
+    if track.is_locked(field) or track.is_hinted(field):
+        return []
+    names = split_artists(track.artist) if field == "artist" else [getattr(track, field)]
+    return [n for n in names if n and romaji.has_japanese(n) and not re.search(r"[A-Za-z]", n)]
 
 
 def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool = False) -> None:
@@ -985,6 +993,8 @@ def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
         src = preferred_source(session, track)
         if src is not None and apply_cover(track, _thumbnails(src), "youtube"):
             result = "youtube"
+    if result == ("database" if track.db_status == "matched" and track.db_cover_url else "youtube"):
+        search_log.close(track, "cover")
     session.add(track)
     return result
 
@@ -1078,6 +1088,7 @@ def might_be_found_now(session: Session, track: Track) -> bool:
 def remove_cover(session: Session, track: Track) -> None:
     track.cover_path = None
     track.cover_source = "none"
+    search_log.close(track, "cover")
     track.updated_at = utcnow()
     session.add(track)
 
