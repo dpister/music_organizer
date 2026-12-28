@@ -88,6 +88,11 @@ Moved here 2026-12-22: it changes which entries are found, so it belongs with th
 - What decides it: the log lines "Calls for song N …" and the job's calls per song (built in the performance plan),
   from a check of the imported library; and the same songs checked before and after, the differences written down
   in `docs/failures/`. A song found before must still be found, with the same entry.
+- **The anime databases are asked twice** for an anime song: before the entry (`naming.detect` → `lookup_theme`: which song
+  is "X Opening 1"?) and after it (`enrich_anime` → `find_song`: which anime is this song from?). When the video title
+  names the anime and the song, the first look-up is partly redundant: skip it there, or use its answer for the second.
+  To check: it also gives the official series name, the song's spelling and its alternative names, and settles the
+  anime when AnisongDB is down (`matching._same_song`).
 - The kept answers (`metadata/answers.py`) already take away the calls asked again; this is about the first check.
 
 ### 7. Several songs at once (performance plan, part 3 item 5)
