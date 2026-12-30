@@ -123,7 +123,7 @@ Audio File (downloaded) · Download (not yet) · No Audio File (playlist page) �
 
 ## App start
 No song is searched and no name, entry or cover of a checked song changes (`app.lifespan`). Only:
-- interrupted jobs are marked failed (`jobs.mark_interrupted_jobs`);
+- interrupted jobs are marked failed (`jobs.mark_interrupted_jobs`); an interrupted renaming of every file starts again;
 - alternative names are tidied (`aliases.tidy`): titles of gone songs forgotten, two groups of one name or one anime
   joined, every group with a row for its library name ([aliases.md](aliases.md));
 - a format cleanup job for artist/title not in the clean format yet (comma list, "feat." to artists; spelling only,

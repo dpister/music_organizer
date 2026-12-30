@@ -51,6 +51,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
   doesn't commit before its last online call. Tests raise `OnlineWhileWriting` otherwise
   ([docs/replay.md](docs/replay.md)).
 - **Nothing changes at app start** or while a database is unreachable ([docs/states.md](docs/states.md#app-start)).
+- **Songs, covers and settings are written only through `safe_files.py`** (copy, fsync, swap:
+  [docs/files.md](docs/files.md#power-cuts)); never into the file itself.
 - **Never delete user files** LibSync didn't create (m3u: `playlists.M3U_MARKER`); files the user asks to delete go
   to the Recycle Bin (`recycle.py`).
 - **UI** ([docs/ui.md](docs/ui.md)): action names and icons only from `app.ACTIONS` (`L.` / `N.` / `I.`); icons only
@@ -80,7 +82,7 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 
 ## Layout
 `music_organizer/`: `launcher.py` + `desktop.py` (window, tray) · `server.py` · `install.py` (shortcuts, uninstall) ·
-`procs.py` · `logs.py` · `recycle.py` · `config.py` · `countries.py` (ISO 3166 names) · `app.py` (routes, `ACTIONS`, `CONFIRMS`, jobs) · `db/` (models,
+`procs.py` · `logs.py` · `recycle.py` · `safe_files.py` · `config.py` · `countries.py` (ISO 3166 names) · `app.py` (routes, `ACTIONS`, `CONFIRMS`, jobs) · `db/` (models,
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,

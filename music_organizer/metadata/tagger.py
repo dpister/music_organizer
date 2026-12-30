@@ -5,12 +5,14 @@ import re
 import shutil
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
+from typing import Any, Callable
 
 from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT1, TIT2, TPE1, TXXX, ID3NoHeaderError
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
 from mutagen.oggopus import OggOpus
 
+from music_organizer import safe_files
 from music_organizer.config import Config
 from music_organizer.metadata.artists import join_artists, remixers_from_title, split_artists
 from music_organizer.metadata.title_parser import VARIANT_LABELS, variant_suffix
@@ -211,23 +213,37 @@ class TagData:
     info: str = ""  # services/file_info.py
 
 
+Save = Callable[[Path], Any]  # writes the prepared tags into a file
+
+
 def write_tags(path: Path, t: TagData) -> None:
+    """Into a copy that then takes the file's place (safe_files). Tags that are right already: nothing is written."""
     ext = path.suffix.lower()
     if ext == ".mp3":
-        _write_id3(path, t)
+        save = _id3(path, t)
     elif ext in (".m4a", ".mp4", ".aac"):
-        _write_mp4(path, t)
+        save = _mp4(path, t)
     elif ext in (".opus", ".ogg"):
-        _write_opus(path, t)
+        save = _opus(path, t)
     else:
         raise ValueError(f"Unsupported audio type for tagging: {ext}")
+    if save is not None:
+        safe_files.change(path, save)
 
 
-def _write_id3(path: Path, t: TagData) -> None:
+def _id3_content(tags: ID3) -> dict[str, Any]:
+    """What the frames say, whatever their text encoding. Without empty ones (no version): a file doesn't keep them."""
+    out = {key: (f.mime, f.type, f.data) if isinstance(f, APIC) else [str(x) for x in f.text if str(x)]
+           if hasattr(f, "text") else repr(f) for key, f in tags.items()}
+    return {key: content for key, content in out.items() if content}
+
+
+def _id3(path: Path, t: TagData) -> Save | None:
     try:
         tags = ID3(path)
     except ID3NoHeaderError:
         tags = ID3()
+    before = _id3_content(tags) if tags.version == (2, 3, 0) else None
     for key in ("TIT2", "TPE1", "TALB", "TCON", "TDRC", "TIT1", "APIC", "COMM", "TXXX"):
         tags.delall(key)
     tags.add(TIT2(encoding=3, text=t.title))
@@ -250,14 +266,21 @@ def _write_id3(path: Path, t: TagData) -> None:
         tags.add(COMM(encoding=3, lang="eng", desc="", text=t.source_url))
     if t.cover_jpeg:
         tags.add(APIC(encoding=3, mime="image/jpeg", type=3, desc="Cover", data=t.cover_jpeg))
-    tags.save(path, v2_version=3)  # ID3v2.3: best compatibility (Windows, Android, car stereos)
+    if _id3_content(tags) == before:
+        return None
+    return lambda file: tags.save(file, v2_version=3)  # ID3v2.3: best compatibility (Windows, Android, car stereos)
 
 
-def _write_mp4(path: Path, t: TagData) -> None:
+def _mp4_content(tags: Any) -> dict[str, list]:
+    return {key: list(v) if isinstance(v, list) else [v] for key, v in tags.items()}
+
+
+def _mp4(path: Path, t: TagData) -> Save | None:
     audio = MP4(path)
     if audio.tags is None:
         audio.add_tags()
     tags = audio.tags
+    before = _mp4_content(tags)
     for key in list(tags.keys()):
         if key.startswith("----:com.musicorganizer") or key in ("\xa9nam", "\xa9ART", "\xa9alb", "\xa9gen",
                                                                 "\xa9day", "\xa9grp", "\xa9cmt", "covr"):
@@ -282,16 +305,17 @@ def _write_mp4(path: Path, t: TagData) -> None:
         tags["\xa9cmt"] = t.source_url
     if t.cover_jpeg:
         tags["covr"] = [MP4Cover(t.cover_jpeg, imageformat=MP4Cover.FORMAT_JPEG)]
-    audio.save()
+    return None if _mp4_content(tags) == before else audio.save
 
 
-def _write_opus(path: Path, t: TagData) -> None:
+def _opus(path: Path, t: TagData) -> Save | None:
     import base64
 
     from mutagen.flac import Picture
 
     audio = OggOpus(path)
-    audio.delete()
+    before = audio.tags.as_dict()
+    audio.tags.clear()
     audio["title"] = t.title
     audio["artist"] = t.artist
     if t.album:
@@ -313,4 +337,4 @@ def _write_opus(path: Path, t: TagData) -> None:
         pic = Picture()
         pic.type, pic.mime, pic.desc, pic.data = 3, "image/jpeg", "Cover", t.cover_jpeg
         audio["metadata_block_picture"] = base64.b64encode(pic.write()).decode()
-    audio.save()
+    return None if audio.tags.as_dict() == before else audio.save

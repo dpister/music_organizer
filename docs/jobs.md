@@ -31,6 +31,7 @@ Long work always runs here.
   same way (`jobs.request_stop`).
 - A finished job leaves the panel after 2 min, a failed or stopped one after 10 (`SHOWN_AFTER_DONE` / `_PROBLEM`);
   Dismiss / *Clear finished jobs* remove them at once.
-- Jobs interrupted by the last shutdown are marked failed at the next start.
+- Jobs interrupted by the last shutdown are marked failed at the next start and don't go on. Exception: renaming every
+  file starts again (`app.rename_all`); not after ✕ Stop or *Stop it and quit*.
 - Panel shown or hidden by the navbar button (remembered in `localStorage`, `html.jobs-off`; never chosen: hidden below
   1440 px); hidden, a red dot shows a running job.

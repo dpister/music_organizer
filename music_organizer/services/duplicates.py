@@ -10,7 +10,6 @@ Names and entries are compared whenever songs are shown (find); the sound in the
 from __future__ import annotations
 
 import logging
-import shutil
 from array import array
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from typing import Callable, NamedTuple
 
 from sqlmodel import Session, func, or_, select
 
+from music_organizer import safe_files
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import AudioFile, DuplicatePair, PlaylistEntry, Source, Track
 from music_organizer.metadata import fingerprint
@@ -302,7 +302,7 @@ def _take_cover(keep: Track, other: Track) -> None:
         return
     rel = f"covers/{keep.id}.jpg"
     (data / rel).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(data / other.cover_path, data / rel)
+    safe_files.write(data / rel, (data / other.cover_path).read_bytes())
     keep.cover_path, keep.cover_source = rel, other.cover_source
 
 

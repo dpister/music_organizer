@@ -400,13 +400,16 @@ def dismiss(session: Session, job_id: int | None = None) -> None:
     session.commit()
 
 
-def mark_interrupted_jobs() -> None:
-    """Jobs left 'running' from a previous app run are dead."""
+def mark_interrupted_jobs() -> set[str]:
+    """Jobs left 'running' from a previous app run are dead. Returns their kinds."""
+    kinds = set()
     with Session(get_engine()) as s:
         for job in s.exec(select(Job).where(Job.status.in_(["queued", "running"]))):
             job.status, job.message, job.finished_at = "failed", "Interrupted (app restarted)", utcnow()
+            kinds.add(job.kind)
             s.add(job)
         s.commit()
+    return kinds
 
 
 def finish_job(job_id: int, message: str) -> bool:

@@ -421,3 +421,58 @@ def test_a_damaged_other_version_is_not_used(env):
     library_dir.finish_swap()
     assert (config.get_data_dir() / "library.db").read_bytes() == before and other.exists()
     assert library_dir.take_notices()[0]["label"] == "Database not changed"
+
+
+# ---- a power cut ----
+
+@pytest.mark.parametrize("damage", [b"", bytes(200), b'{"library_ro'])
+def test_damaged_settings_are_read_from_their_spare_copy(tmp_path, damage):
+    lib = tmp_path / "Lib"
+    save_config(Config(library_root=str(lib), audio_format="opus"))
+    for path in (local_settings_path(), lib / ".libsync" / "settings.json"):
+        path.write_bytes(damage)
+    assert config.is_set_up() and (load_config().library_root, load_config().audio_format) == (str(lib), "opus")
+    local_settings_path().with_name("settings.json.bak").write_bytes(damage)
+    assert not config.is_set_up()  # the welcome page asks
+    library_dir.set_library_root(lib)
+    assert config.is_set_up() and load_config().library_root == str(lib)
+
+
+def test_a_power_cut_while_a_move_switches_never_costs_the_library(library, tmp_path, monkeypatch):
+    new, write = tmp_path / "New", library_dir.write_json
+
+    def cut(path, data):
+        if path == library_dir._pending_path():
+            raise KeyboardInterrupt
+        write(path, data)
+    monkeypatch.setattr(library_dir, "write_json", cut)
+    with pytest.raises(KeyboardInterrupt):
+        library_dir.copy_library(library, new, config.get_data_dir() / "library.db", lambda *a: None)
+    db_session.reset_engine()
+    library_dir.finish_move()
+    assert load_config().library_root == str(new) and library_dir.is_library(new) and (library / "b.mp3").exists()
+
+
+def test_a_move_never_removes_the_library_in_use(library, tmp_path):
+    library_dir.copy_library(library, tmp_path / "New", config.get_data_dir() / "library.db", lambda *a: None)
+    library_dir.set_library_root(library)
+    db_session.reset_engine()
+    library_dir.finish_move()
+    assert library_dir.is_library(library) and (library / "b.mp3").exists()
+
+
+@pytest.mark.parametrize("status, again", [("running", True), ("queued", True), ("cancelled", False)])
+def test_an_interrupted_renaming_starts_again(env, status, again):
+    from sqlmodel import Session, select
+
+    from music_organizer.app import app
+    from music_organizer.db.models import Job
+    with Session(db_session.get_engine()) as s:
+        s.add(Job(kind="rename", label="Rename", status=status))
+        s.add(Job(kind="check", label="Search", status="running"))
+        s.commit()
+    with TestClient(app):
+        jobs.wait_idle()
+    with Session(db_session.get_engine()) as s:
+        kinds = [j.kind for j in s.exec(select(Job))]
+        assert kinds.count("rename") == 1 + again and kinds.count("check") == 1

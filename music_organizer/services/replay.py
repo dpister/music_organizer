@@ -30,6 +30,8 @@ from typing import Any, TypeVar
 from sqlalchemy import event
 from sqlalchemy.orm import Session as OrmSession
 
+from music_organizer import safe_files
+
 log = logging.getLogger("libsync")
 T = TypeVar("T")
 
@@ -146,7 +148,7 @@ def _put_back(kept: dict[Path, bytes | None]) -> None:
             if data is None:
                 path.unlink(missing_ok=True)
             else:
-                path.write_bytes(data)
+                safe_files.write(path, data)
         except OSError:
             log.warning("Couldn't put %s back", path, exc_info=True)
     kept.clear()

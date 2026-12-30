@@ -10,6 +10,13 @@ a tag. Code: `metadata/tagger.py`, `services/library.py` (`sync_track_file`), `s
 - Downloads go through `local_dir()\staging` and are then moved into the library; a running download stops at once on ✕ Stop.
 - ffmpeg is required for downloads ([data-locations.md](data-locations.md#programs)).
 
+## Power cuts
+Songs, covers and `settings.json` are changed through `safe_files.py`: a copy beside the file (`.libsync-tmp-…`) is written,
+forced to the disk (`fsync`) and swapped in, so a power cut leaves the old or the new file.
+- A song or cover that can't be swapped (another program has it open) is written directly.
+- Tags that are right already are not written again (`tagger.write_tags`).
+- A copy left behind is deleted by the next library folder check, once it is an hour old.
+
 ## File names and folders
 Templates in the library's `settings.json` (`Config`), rendered by `tagger.render_relative_path`:
 - `folder_template` (default `{category}/{group}`; "" = all in the library root; not on the Settings page).

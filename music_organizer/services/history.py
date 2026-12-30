@@ -28,6 +28,7 @@ from typing import Any
 
 from sqlmodel import Session, select
 
+from music_organizer import safe_files
 from music_organizer.config import get_data_dir, local_dir
 from music_organizer.db.models import (EDITABLE_FIELDS, Action, AudioFile, ChangeLog, Playlist, PlaylistEntry, Source,
                                        Track, utcnow)
@@ -668,7 +669,7 @@ def _put_back_cover(track: Track, old: dict) -> None:
     if old.get("hash"):
         rel = old.get("path") or f"covers/{track.id}.jpg"
         (data / rel).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(kept_dir("covers") / f"{old['hash']}.jpg", data / rel)
+        safe_files.write(data / rel, (kept_dir("covers") / f"{old['hash']}.jpg").read_bytes())
         track.cover_path = rel
     else:
         if track.cover_path:  # kept by its hash (Recording.finish): a redo brings it back

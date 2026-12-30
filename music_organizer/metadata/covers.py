@@ -7,6 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps, ImageStat
 
+from music_organizer import safe_files
 from music_organizer.metadata.http import LimitReached, get_bytes
 from music_organizer.services import replay
 
@@ -114,9 +115,9 @@ def save_cover(data_dir: Path, track_id: int, jpeg: bytes, origin: str = "") -> 
         kept = _kept_path(data_dir, track_id, old)
         kept.parent.mkdir(exist_ok=True)
         replay.keep_for_run(kept)
-        kept.write_bytes(before)
+        safe_files.write(kept, before)
     if origin and _origin_of(jpeg) != origin:
         jpeg = _marked(jpeg, origin)
     replay.keep_for_run(path)  # a replayed run that is thrown away puts the cover back
-    path.write_bytes(jpeg)
+    safe_files.write(path, jpeg)
     return rel

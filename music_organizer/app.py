@@ -94,7 +94,7 @@ async def lifespan(_app: FastAPI):
         http.save_usage()
         return
     get_engine()
-    jobs.mark_interrupted_jobs()
+    interrupted = jobs.mark_interrupted_jobs()
     answers.forget_old()  # (kept answers too old to be used again)
     for note in library_dir.take_notices():  # "Your data moved into the library", "The library moved"
         if not (note.get("job") and jobs.finish_job(note["job"], note["message"])):
@@ -105,6 +105,8 @@ async def lifespan(_app: FastAPI):
         todo = artist_cleanup_needed(s)
     if todo:
         jobs.submit_tracks("cleanup", f"Clean up artist names of {len(todo)} songs", job_artist_cleanup, todo)
+    if "rename" in interrupted:  # else the files would have two kinds of names
+        rename_all()
     auto_check()
     yield
     http.save_usage()  # API call counts survive restarts
@@ -1090,6 +1092,11 @@ def fill_data(s: Session, track: Track) -> None:
     changed = [reset_field(s, track, f, cfg()) for f in _not_automatic(track)]
     if any(changed):
         track.data_approved = False  # the approval was for other names
+
+
+def rename_all() -> None:
+    """The naming changed, or a power cut interrupted the renaming (files that have their new name are left alone)."""
+    jobs.submit("rename", "Rename audio files to the new naming", job_rename_all)
 
 
 def job_rename_all(ctx: jobs.JobContext) -> str:
@@ -3827,7 +3834,7 @@ async def save_settings(request: Request):
     renaming = (old.folder_template, old.filename_template, old.filename_templates) != \
         (new.folder_template, new.filename_template, new.filename_templates)
     if renaming:
-        jobs.submit("rename", "Rename audio files to the new naming", job_rename_all)
+        rename_all()
     return JSONResponse({"ok": True, "renaming": renaming, "country": countries.label(new.country)})
 
 

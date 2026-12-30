@@ -25,7 +25,7 @@ from typing import Callable
 from sqlalchemy.orm import defer
 from sqlmodel import Session, func, select
 
-from music_organizer import recycle
+from music_organizer import recycle, safe_files
 from music_organizer.config import Config
 from music_organizer.db.models import AudioFile, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.importers.files import link_in, names_in
@@ -69,6 +69,7 @@ def audio_files(root: Path) -> dict[str, os.stat_result]:
 
 def check_files(session: Session, cfg: Config, progress: Progress = lambda *_: None) -> tuple[int, int]:
     """(audio files no song has, files whose tags were corrected)."""
+    safe_files.remove_left_over(cfg.library_path)
     on_disk = audio_files(cfg.library_path)
     ours = {f.path.lower(): f for f in session.exec(select(AudioFile))}
     rows = {r.key: r for r in session.exec(select(Untracked).where(Untracked.kind == "file"))}

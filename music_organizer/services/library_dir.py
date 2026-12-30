@@ -25,8 +25,8 @@ from pathlib import Path
 from typing import Callable
 
 from music_organizer.config import (
-    COMPUTER_FIELDS, LIBRARY_DATA, data_dir_of, get_data_dir, local_dir, local_settings_path, prepare_data_dir,
-    write_json,
+    COMPUTER_FIELDS, LIBRARY_DATA, _read, data_dir_of, get_data_dir, library_root, local_dir, local_settings_path,
+    prepare_data_dir, write_json, write_settings,
 )
 
 log = logging.getLogger("libsync")
@@ -287,13 +287,9 @@ def release() -> None:
 
 def set_library_root(root: Path) -> None:
     """This computer's pointer to its library (the other computer settings stay). Takes effect at the next start."""
-    try:
-        computer = json.loads(local_settings_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        computer = {}
-    computer = {k: v for k, v in computer.items() if k in COMPUTER_FIELDS}
+    computer = {k: v for k, v in _read(local_settings_path()).items() if k in COMPUTER_FIELDS}
     computer["library_root"] = str(root)
-    write_json(local_settings_path(), computer)
+    write_settings(local_settings_path(), computer)
 
 
 def is_library(folder: Path) -> bool:
@@ -359,9 +355,9 @@ def copy_library(old: Path, new: Path, live_db: Path, progress: Callable[[int, i
             path.unlink(missing_ok=True)
         _remove_empty_dirs(new, keep_root=not created)
         raise
+    set_library_root(new)  # first: a power cut before the next line only leaves the old copy where it is
     write_json(_pending_path(), {"old": str(old), "new": str(new), "job": job,
                                  "files": [p.relative_to(old).as_posix() for p in files]})  # type: ignore[arg-type]
-    set_library_root(new)
     return len(files)
 
 
@@ -375,7 +371,7 @@ def finish_move() -> None:
     except (OSError, ValueError):
         return
     old, new = Path(pending["old"]), Path(pending["new"])
-    if not is_library(new):
+    if not is_library(new) or library_root().resolve() != new.resolve():  # (never the library in use)
         log.error("The library move to %s is incomplete; the old copy in %s stays", new, old)
         _pending_path().unlink(missing_ok=True)
         return

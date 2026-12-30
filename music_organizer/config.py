@@ -10,10 +10,15 @@ r"""Settings and where things live.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sys
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
+
+from music_organizer import safe_files
+
+log = logging.getLogger("libsync")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -75,14 +80,32 @@ def local_settings_path() -> Path:
 
 def is_set_up() -> bool:
     """Has this computer been told where its library is? (No: the welcome page asks.)"""
-    return local_settings_path().exists() or bool(os.environ.get("MUSIC_ORGANIZER_DATA"))
+    return _load(local_settings_path()) is not None or bool(os.environ.get("MUSIC_ORGANIZER_DATA"))
+
+
+def _spare(path: Path) -> Path:
+    return path.with_name(path.name + ".bak")
+
+
+def _load(path: Path) -> dict | None:
+    """A settings file; damaged: its spare copy (write_settings). None: there is none, or neither can be read."""
+    if not path.exists():
+        return None
+    for p in (path, _spare(path)):
+        try:
+            data = json.loads(p.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except FileNotFoundError:
+            continue
+        except ValueError:
+            pass
+        log.warning("%s is damaged", p)
+    return None
 
 
 def _read(path: Path) -> dict:
-    try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return {}
+    return _load(path) or {}
 
 
 def library_root() -> Path:
@@ -204,13 +227,17 @@ def split(cfg: Config) -> tuple[dict, dict]:
 
 def write_json(path: Path, data: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
-    os.replace(tmp, path)  # never a half-written file
+    safe_files.write(path, json.dumps(data, indent=2, ensure_ascii=False).encode("utf-8"), in_place=False)
+
+
+def write_settings(path: Path, data: dict) -> None:
+    """A settings.json and its spare copy, read when the file is damaged."""
+    write_json(path, data)
+    write_json(_spare(path), data)
 
 
 def save_config(cfg: Config) -> None:
     computer, library = split(cfg)
-    write_json(local_settings_path(), computer)  # first: it says where the library is
+    write_settings(local_settings_path(), computer)  # first: it says where the library is
     prepare_data_dir(get_data_dir())
-    write_json(library_settings_path(), library)
+    write_settings(library_settings_path(), library)
