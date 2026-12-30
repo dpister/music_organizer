@@ -1,4 +1,4 @@
-# YouTube sign-in and playlists of other channels (planned 2026-12-30; step 1 is built)
+# YouTube sign-in and playlists of other channels (planned 2026-12-30; steps 1 and 2 are built)
 
 Goals: LibSync knows when the sign-in has ended and says so; it never tries to change a playlist of another channel; an
 action with YouTube ticked happens in LibSync and on YouTube, or in neither; a job that finds the sign-in ended asks
@@ -7,12 +7,6 @@ you to sign in again and goes on. How it works today: [youtube-account.md](../yo
 Four steps in this order, each with its tests, docs and commit. When all are built: delete this file.
 
 ## Today's gaps
-- Only `yt.why`, not the owner, is checked by: *Replace Video on YouTube*, *Delete Song*, *Delete* on an untracked
-  video, Undo with *Also undo on YouTube*.
-- `job_delete_untracked` stops at the first refusal: if a video's first playlist is another channel's, yours isn't
-  changed and the other videos aren't tried.
-- *Mark as local only* / *Remove local only mark* leave out other channels' playlists without saying so.
-- `job_replace_on_youtube` counts a song as not done if only another channel's playlist refused.
 - Adding, removing, deleting, merging and local only change LibSync first and YouTube later in a job: a failure leaves
   a mismatch.
 
@@ -20,24 +14,8 @@ Four steps in this order, each with its tests, docs and commit. When all are bui
 How it works: [youtube-account.md](../youtube-account.md#signing-in). Left for step 3: `refresh_account` at the start of every
 YouTube job.
 
-## 2. Only your own playlists
-One function splits the playlists of an action into yours and other channels'; every action uses it, for the
-confirmation and in the job. *Merge* (`merge_youtube`) works like this already.
-
-| Playlists of the action | Confirmation | Job |
-|---|---|---|
-| all yours | as now | changes all |
-| some yours | "Not changed: “X” (another channel)" | changes yours, never tries the others |
-| none yours | YouTube option greyed out with the reason | nothing on YouTube |
-
-- Actions: add to / remove from a playlist, *Replace Video on YouTube*, *Delete Song*, *Delete* on an untracked video,
-  *Mark as local only* / *Remove local only mark*, *Merge*, Undo.
-- Selected songs: where the confirmation can't know the names, it says that playlists of other channels are left out; the
-  job's result names them. A skipped playlist is not a failure ("Not done").
-- *Delete* on an untracked video: possible if one of its playlists is yours; it stays listed for the others. One refusal no
-  longer stops the other playlists or videos, unless it holds for all (sign-in, quota, no connection).
-- **What stays different:** a skipped playlist keeps the old or deleted video. The song shows *Not in playlist* there,
-  or the video is listed on the Import page. That is accurate and expected; the confirmation said so.
+## 2. Only your own playlists (built)
+How it works: [youtube-account.md](../youtube-account.md#what-changes-youtube).
 
 ## 3. YouTube first, then LibSync
 Only with YouTube ticked; without it everything stays as it is now (at once, in LibSync only).
@@ -78,8 +56,6 @@ are greyed out, no job starts.) Quota, no connection and refusals don't open it.
 
 ## Tests
 No network; Google's answers monkeypatched as in `tests/test_youtube_account.py`.
-2. Every action with all / some / none of the playlists yours: no call for another channel's; the Import page with the other
-   channel's playlist first.
 3. Every action with YouTube failing: song, playlists, file and History unchanged. Without YouTube ticked: as now.
 4. Sign in again → goes on; Cancel and timer → nothing changed; another channel; ended partway through.
 

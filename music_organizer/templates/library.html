@@ -173,6 +173,7 @@
          an empty menu: the buttons of the box itself keep their places); data-one: only for a single song.
          data-href: a link to a section of the song page. #}
       {% set add_help = "Paste the link of a source of this song (YouTube, SoundCloud, Bandcamp). It becomes the song's video" %}
+      {% set others_stay = " Playlists that don't belong to your channel stay as they are." if yt.foreign else "" %}
       <input type="hidden" name="text" id="typed_link">
       <div class="row actrow">
         <details class="menu statemenu">
@@ -180,8 +181,8 @@
           <div class="menu-list">
             <button data-act="video_find" name="action" value="video_find" data-job title="Search YouTube for other sources of the selected songs with the same length and version. Nothing is replaced: the sources wait in the song's Video menu (Show alternative sources), where you choose.">{{ L.video_find }} <span class="n"></span></button>
             <button data-act="video_youtube" name="action" value="video_youtube" data-job {% if yt.why %}disabled title="Not possible now: {{ yt.why }}"{% else %}title="On YouTube, the song's video takes the place of its old one in your playlists (songs whose old video is still in one). About 100 songs a day fit YouTube's quota."{% endif %}
-              {{ confirm("Replace the videos on YouTube?", "In your YouTube playlists, the songs' videos take the place of their old ones, and the old ones are removed.", "Undo in the History can take it back on YouTube too, but a video that is gone can't be added again.", "Replace Videos",
-              one=("Replace the video on YouTube?", "In your YouTube playlists, the song's video takes the place of its old one, and the old one is removed.", "Undo in the History can take it back on YouTube too, but a video that is gone can't be added again.", "Replace Video")) }}>{{ L.video_youtube }} <span class="n"></span></button>
+              {{ confirm("Replace the videos on YouTube?", "In your YouTube playlists, the songs' videos take the place of their old ones, and the old ones are removed." ~ others_stay, "Undo in the History can take it back on YouTube too, but a video that is gone can't be added again.", "Replace Videos",
+              one=("Replace the video on YouTube?", "In your YouTube playlists, the song's video takes the place of its old one, and the old one is removed." ~ others_stay, "Undo in the History can take it back on YouTube too, but a video that is gone can't be added again.", "Replace Video")) }}>{{ L.video_youtube }} <span class="n"></span></button>
             <button name="action" value="video_add" data-job data-one data-link="https://www.youtube.com/watch?v=…" data-help="{{ add_help }}" title="{{ add_help }}">{{ L.video_add }}</button>
             <button data-act="video_check" name="action" value="video_check" data-job title="Ask YouTube whether the videos of the selected songs are still there (deleted, private, blocked here, members only or 18+). One YouTube call per song.">{{ L.video_check }} <span class="n"></span></button>
             <button data-act="local_only_off" name="action" value="local_only_off" data-job {{ ask_local_only(yt, false) }} title="The selected songs need a video again: without one they show under Unresolved state">{{ L.local_only_off }} <span class="n"></span></button>

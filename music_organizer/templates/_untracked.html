@@ -8,9 +8,10 @@
     <th>{{ 'Playlist' if kind == 'video' else 'Audio file' }}</th><th></th></tr></thead>
   <tbody>
   {% for item in items %}{% set r = item.row %}
+  {% set off = yt.why_none(item.playlists) if kind == 'video' else '' %}{% set mine, theirs = yt.split(item.playlists) %}
   {# data-…: what the confirmation windows say (import.html). data-newfile: a new song from a file #}
   <tr data-kind="{{ kind }}" data-name="{{ r.title or r.key }}"{% if kind == 'file' and item.what not in ('fileless', 'double') and not item.other %} data-newfile{% endif %}
-      {%- if kind == 'video' %} data-playlists="{{ item.playlists|map(attribute='name')|join(', ') }}"{% if r.dead %} data-dead{% endif %}{% endif %}
+      {%- if kind == 'video' %} data-playlists="{{ mine|map(attribute='name')|join('”, “') }}"{% if theirs %} data-theirs="{{ theirs|join('”, “') }}"{% endif %}{% if off %} data-off="{{ off }}"{% endif %}{% if r.dead %} data-dead{% endif %}{% endif %}
       {%- if item.can_import %} data-import{% endif %}{% if item.what in ('removed', 'double', 'fileless', 'replaced', 'merged', 'local') %} data-insong{% endif %}>
     <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select"></td>
     <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what in ('removed', 'replaced', 'merged', 'local')) or 'Unknown video ' ~ r.key }}</a>
@@ -29,9 +30,8 @@
     <td class="muted">{% if r.duration %}{{ '%d:%02d'|format(r.duration // 60, r.duration % 60) }}{% endif %}</td>
     <td class="small muted">{{ item.playlists|map(attribute='name')|join(', ') if kind == 'video' else r.key }}</td>
     <td class="rowbtns">{% if item.can_import %}<button name="only" value="{{ r.id }}" {% if busy %}disabled{% endif %}>{{ L.import_back if item.what == 'removed' else L.import_one }}</button>{% endif %}
-      {% set off = yt.why if kind == 'video' else '' %}
       <button name="only" value="{{ r.id }}" formaction="/import/untracked/delete" class="danger iconly" {% if busy or off %}disabled{% endif %} aria-label="{{ N.untracked_delete }}"
-        title="{{ 'Not possible now: ' ~ off if off else 'Remove this video from the YouTube playlist' if kind == 'video' else 'Delete this audio file' }}">{{ I.untracked_delete }}</button></td>
+        title="{{ 'Not possible now: ' ~ off if off else 'Remove this video from the YouTube playlist' ~ yt.left_out(item.playlists) if kind == 'video' else 'Delete this audio file' }}">{{ I.untracked_delete }}</button></td>
   </tr>
   {% endfor %}
   </tbody>

@@ -155,8 +155,7 @@
       <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% if r.suggested %}<form method="post" action="/tracks/{{ t.id }}/find-more"><button title="Search YouTube for sources that aren't listed here yet. The ones you have stay; new ones are added to the Suggestions">{{ L.video_more }}</button></form>{% endif %}
       {{ do('video_check', L.video_check, 'Ask YouTube whether the video is still there (deleted, private, blocked here, members only or 18+)', off='' if r.src else 'the song has no video') }}
-      {{ do('video_youtube', L.video_youtube, "On YouTube, the song's video takes the place of its old one in “" ~ r.swap_in|join('”, “') ~ "”, and the old one is removed from it. Undo in the History can take it back on YouTube too",
-            off="none of its YouTube playlists has an old video of the song" if not r.swap_in else yt.why) }}
+      {% set swap = swap_help(yt, r.swap_in) %}{{ do('video_youtube', L.video_youtube, swap.tip, off=swap.off, ask=swap.ask) }}
       {% if t.local_only %}{{ do('local_only_off', L.local_only_off, 'The song needs a video again: without one it shows under Unresolved state', ask=ask_local_only(yt, false, r)) }}
       {% else %}{{ do('local_only', L.local_only, 'The audio file is enough: the song needs no video, neither here nor in your YouTube playlists. Its sources stay known',
                       off='' if r.has_file else 'the song has no audio file', ask=ask_local_only(yt, true, r)) }}{% endif %}

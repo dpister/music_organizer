@@ -500,7 +500,8 @@ class FakeYouTube:
                 {"error": {"message": reason, "errors": [{"reason": reason}]}}).encode()))
         if method == "POST":
             items = self.playlists[snippet["playlistId"]]
-            items.insert(snippet.get("position", len(items)), ("new", snippet["resourceId"]["videoId"]))
+            items.insert(snippet.get("position", len(items)), (f"new {snippet['playlistId']} {snippet['resourceId']['videoId']}",
+                                                                 snippet["resourceId"]["videoId"]))
         elif method == "DELETE":
             for items in self.playlists.values():
                 items[:] = [i for i in items if i[0] != q["id"]]

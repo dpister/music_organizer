@@ -8,7 +8,8 @@ stores and changes is promised in [PRIVACY.md](../PRIVACY.md): update it with an
 ## What changes YouTube
 Only these, each after a confirmation:
 - *Delete* on an untracked video (Import page, `untracked.delete_video`): removed from the playlists it is listed for.
-  YouTube has no undo. If YouTube refuses one (not your playlist, quota), the remaining videos aren't tried.
+  YouTube has no undo. A playlist YouTube refuses isn't tried again, the others are; what holds for all (quota, no
+  connection, sign-in: not `AccountError.refused`) stops the job.
 - *Replace Video on YouTube* (source window, a row's Video menu, Actions box: `app.job_replace_on_youtube`, stops when the
   quota is used up; `untracked.replace_on_youtube`).
 - Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
@@ -30,6 +31,12 @@ checks don't wait; a button (*Replace Video on YouTube*) waits for a job on the 
 Each of these is offered whether you are signed in or not. Without a sign-in, with one that doesn't work (the last
 check found a problem), or for a playlist of another channel, it is greyed out and says why
 (`app.youtube_access`).
+
+**Playlists of another channel** are never tried (`youtube_account.of_another_channel`, in every job). An action with some
+of them changes yours; its window names the others (`YouTubeAccess.split` / `left_out`, `app.swap_help`; for selected
+songs only that they are left out), the job's result too (`app.left_alone`: not a failure). With none of yours it is greyed
+out (`why_none`). They keep what they had: the song shows *Not in playlist* there, or the video stays on the Import page.
+*Replace Video on YouTube* of one song asks only when a playlist is left out.
 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
 

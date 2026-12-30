@@ -236,19 +236,38 @@ def delete_file(session: Session, cfg: Config, row: Untracked) -> None:
     session.delete(row)
 
 
-def delete_video(session: Session, cfg: Config, item: Item, read: dict[int, dict[str, list[str]]]) -> None:
-    """An untracked video out of the YouTube playlists it is listed for. read: the playlists asked about so far.
-    Raises youtube_account.AccountError."""
+def delete_video(session: Session, cfg: Config, item: Item, read: dict[int, dict[str, list[str]]],
+                 refused: dict[int, str]) -> tuple[list[str], list[str]]:
+    """An untracked video out of the YouTube playlists it is listed for, not out of those of another channel: it stays
+    listed for them. read: the playlists asked about so far; refused: those YouTube refused to change, and what it said
+    (not tried again). Returns (the playlists it left, what YouTube refused). Raises youtube_account.AccountError if
+    YouTube would refuse the others too."""
+    done, problems = [], []
     for pl in item.playlists:
-        with playlist_lock(pl.id):
-            if pl.id not in read:
-                read[pl.id] = youtube_account.playlist_items(cfg, pl.origin_url)
-            youtube_account.remove_video(cfg, read[pl.id].pop(item.row.key, []))
+        if youtube_account.of_another_channel(cfg, pl.origin_url):
+            continue
+        if pl.id in refused:
+            problems.append(f"{pl.name}: {refused[pl.id]}")
+            continue
+        try:
+            with playlist_lock(pl.id):
+                if pl.id not in read:
+                    read[pl.id] = youtube_account.playlist_items(cfg, pl.origin_url)
+                youtube_account.remove_video(cfg, read[pl.id].get(item.row.key, []))
+                read[pl.id].pop(item.row.key, None)
+        except youtube_account.AccountError as e:
+            if not e.refused:
+                raise
+            refused[pl.id] = str(e)
+            problems.append(f"{pl.name}: {e}")
+            continue
+        done.append(pl.name)
         item.row.playlist_ids = [p for p in item.row.playlist_ids if p != pl.id]
         session.add(item.row)
         session.commit()  # done on YouTube: kept whatever happens to the next playlist
     if not item.row.playlist_ids:
         session.delete(item.row)
+    return done, problems
 
 
 # ---------- a song's video and its YouTube playlists ----------
@@ -357,12 +376,15 @@ def playlist_lock(*playlist_ids: int):
 
 def replace_on_youtube(session: Session, cfg: Config, track: Track, new: Source) -> tuple[list[str], list[str]]:
     """Swap the song's old video for `new` in its YouTube playlists: the new one goes to the old one's place, then
-    the old one is taken out (in this order: whatever fails, the song stays in the playlist).
+    the old one is taken out (in this order: whatever fails, the song stays in the playlist). Playlists of another
+    channel are left alone.
     Returns (playlists that have the new video now, what went wrong)."""
     done, problems = [], []
     if new.platform != "youtube":
         return done, ["Only a YouTube video can be in a YouTube playlist."]
     for pl, rows in replaceable(session, track, new):
+        if youtube_account.of_another_channel(cfg, pl.origin_url):
+            continue
         with playlist_lock(pl.id):
             done_here, problem = _replace_in(session, cfg, track, new, pl, rows)
         done += done_here

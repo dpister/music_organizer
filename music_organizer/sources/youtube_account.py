@@ -43,11 +43,11 @@ QUOTA_USED_UP = "Today's YouTube quota of your Google project is used up."
 
 class AccountError(RuntimeError):
     """What went wrong, in words for you. reason: YouTube's own name for it. passing: it says nothing about the sign-in
-    (no connection, YouTube busy, the quota used up)."""
+    (no connection, YouTube busy, the quota used up). refused: YouTube refused just this, another playlist may work."""
 
-    def __init__(self, message: str, reason: str = "", passing: bool = False):
+    def __init__(self, message: str, reason: str = "", passing: bool = False, refused: bool = False):
         super().__init__(message)
-        self.reason, self.passing = reason, passing
+        self.reason, self.passing, self.refused = reason, passing, refused
 
 
 def _file():
@@ -219,7 +219,8 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
             raise AccountError(QUOTA_USED_UP, passing=True) from e
-        raise AccountError(f"YouTube answered: {message or e.code}", reason, passing=_busy(e)) from e
+        raise AccountError(f"YouTube answered: {message or e.code}", reason, passing=_busy(e),
+                           refused=not _busy(e) and e.code != 401) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("YouTube can't be reached right now.", passing=True) from e
 
@@ -342,6 +343,11 @@ def refresh_account(cfg: Config, playlists: list[str]) -> dict:
     if now is None:
         raise AccountError("Signed out of YouTube, or signed in again, meanwhile.")
     return now
+
+
+def of_another_channel(cfg: Config, url: str) -> bool:
+    """Is this playlist known to belong to another channel than the one signed in? Then it is never tried to change it."""
+    return playlist_id(url) in ((account(cfg) or {}).get("foreign") or ())
 
 
 def owners_unknown(cfg: Config, playlists: list[str]) -> bool:

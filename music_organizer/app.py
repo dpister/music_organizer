@@ -281,7 +281,54 @@ class YouTubeAccess:
     def for_playlist(self, pl: Playlist) -> str:
         if self.why or youtube_account.playlist_id(pl.origin_url) not in self.foreign:
             return self.why
-        return "it isn't a playlist of the channel you signed in with"
+        return ANOTHER_CHANNEL
+
+    def split(self, playlists: list[Playlist]) -> tuple[list[Playlist], list[str]]:
+        """(the playlists an action can change, the names of those of another channel: it leaves them alone)."""
+        mine: list[Playlist] = []
+        theirs: list[str] = []
+        for pl in playlists:
+            if youtube_account.playlist_id(pl.origin_url) in self.foreign:
+                theirs.append(pl.name)
+            else:
+                mine.append(pl)
+        return mine, theirs
+
+    def why_none(self, playlists: list[Playlist]) -> str:
+        """Why an action can't change any of these playlists on YouTube ("" if it can)."""
+        if self.why or not playlists or self.split(playlists)[0]:
+            return self.why
+        return ANOTHER_CHANNEL if len(playlists) == 1 else "they aren't playlists of the channel you signed in with"
+
+    def left_out(self, playlists: list[Playlist] | None, but: str = "not") -> str:
+        """What a tick box adds when only some of the playlists can be changed. None: selected songs, any playlist."""
+        if self.why or not self.foreign:
+            return ""
+        if playlists is None:
+            return f" ({but} playlists that don't belong to your channel)"
+        mine, theirs = self.split(playlists)
+        return f" ({but} {_quoted(theirs)}: {_not_yours(theirs)})" if mine and theirs else ""
+
+
+ANOTHER_CHANNEL = "it isn't a playlist of the channel you signed in with"
+
+
+def _quoted(names: list[str], most: int = 3) -> str:
+    """“A”, “B” and 4 more"""
+    names = list(dict.fromkeys(names))
+    return ", ".join(f"“{n}”" for n in names[:most]) + (f" and {len(names) - most} more" if len(names) > most else "")
+
+
+def _not_yours(names: list[str]) -> str:
+    return "it doesn't belong to your channel" if len(names) == 1 else "they don't belong to your channel"
+
+
+def left_alone(names: list[str]) -> str:
+    """What a job says about the playlists of another channel it didn't try to change ("" if none)."""
+    if not names:
+        return ""
+    names = list(dict.fromkeys(names))
+    return f" Not changed, because {_not_yours(names)}: {_quoted(names, 8)}."
 
 
 def youtube_access(c: Config) -> YouTubeAccess:
@@ -355,8 +402,7 @@ def local_only_lists(yt: YouTubeAccess, on: bool, r: dict) -> tuple[list[Playlis
         return [], ""
     if not on and r["dead"]:
         return lists, "its video is gone"
-    allowed = [pl for pl in lists if not yt.for_playlist(pl)]
-    return (allowed, "") if allowed else (lists, yt.for_playlist(lists[0]))
+    return yt.split(lists)[0] or lists, yt.why_none(lists)
 
 
 def ask_local_only(yt: YouTubeAccess, on: bool, r: dict | None = None) -> Markup:
@@ -370,15 +416,16 @@ def ask_local_only(yt: YouTubeAccess, on: bool, r: dict | None = None) -> Markup
     def question(many: bool) -> tuple:
         what = f"“{r['t'].title}”" if r else "The selected songs" if many else "The selected song"
         it, s = ("their videos", "s") if many else ("its video", "" if r and len(lists) == 1 else "s")
-        names = " “" + "”, “".join(pl.name for pl in lists) + "”" if r else ""
+        names = " " + _quoted([pl.name for pl in lists]) if r else ""
+        left = yt.left_out((r["on_lists"] if on else r["missing_lists"]) if r else None)
         if on:
             return (f"Mark {'the selected songs' if many else 'this song'} as local only?",
                     f"{what} {'stay' if many else 'stays'} in your library and in the LibSync playlists, without needing a video.",
                     "A video that stays in a YouTube playlist is listed on the Import page.", N_LOCAL_ONLY[on],
-                    [confirm_option("youtube", f"Also remove {it} from your YouTube playlist{s}{names}", why_not=why)])
+                    [confirm_option("youtube", f"Also remove {it} from your YouTube playlist{s}{names}{left}", why_not=why)])
         return (f"Remove the local only mark{'s' if many else ''}?", f"{what} {'need' if many else 'needs'} a video again.", "",
                 N_LOCAL_ONLY[on],
-                [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end)", why_not=why)])
+                [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end){left}", why_not=why)])
     attrs = confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
     return attrs if on else attrs + Markup(" data-confirm-adds")
 
@@ -395,8 +442,10 @@ def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
             options.append(confirm_option("keep_file", f"Keep the audio file{s}", True))
         if r is None or r["on_youtube"]:
             lists = "s" if many or (r and len(r["on_youtube"]) > 1) else ""
-            options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}", True,
-                                          yt.why))
+            on = r["on_lists"] if r else None
+            left = yt.left_out(on, "always kept in")
+            options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}{left}", True,
+                                          yt.why_none(on or [])))
         note = (f"What you keep is listed under Untracked songs on the Import page. {'Deleted audio files go' if many else 'A deleted audio file goes'} "
                 "to the Recycle Bin; there is no undo on YouTube.") if options else ""
         text = (f"They leave the library and their playlists. {its} names, hints, history and covers are lost." if many else
@@ -466,7 +515,7 @@ def _merge_ask(session: Session, k: dict, o: dict, kn: str, on: str, yt: YouTube
                         "can't go in" if not plan and not foreign else
                         "it isn't a playlist of the channel you signed in with" if not plan else "")
     label = f"Also on YouTube: the video of {kn} in every YouTube playlist either song is in"
-    options.append(confirm_option("youtube", label + (f" (not “{'”, “'.join(foreign)}”: another channel)" if plan and foreign
+    options.append(confirm_option("youtube", label + (f" (not {_quoted(foreign)}: {_not_yours(foreign)})" if plan and foreign
                                                       else ""), why_not=why_yt))
     # the names stay this song's, its DB entry too; what it has none of comes from the other one
     filled = {duplicates.COMPARED[f] for f in duplicates.filled_names(keep, other)} | ({"DB entry"} if "database" in taken else set())
@@ -907,9 +956,10 @@ def _readable(path: Path) -> bool:
 
 def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
     """"Delete" on untracked songs: videos out of their YouTube playlists, files into the Recycle Bin."""
-    c, videos_, files, failed = cfg(), 0, 0, []
+    c, videos_, files, failed, theirs = cfg(), 0, 0, [], []
     read: dict[int, dict[str, list[str]]] = {}
-    youtube_says = ""  # YouTube refused: it would refuse the other videos too
+    refused: dict[int, str] = {}
+    youtube_says = ""  # YouTube can't be asked: it would refuse the other videos too
     for i, row_id in enumerate(row_ids, start=1):
         with _session() as s:
             item = next((x for x in untracked.listed(s, c, names=False) if x.row.id == row_id), None)
@@ -923,9 +973,12 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
                 elif youtube_says:
                     raise youtube_account.AccountError("not tried")
                 else:
-                    untracked.delete_video(s, c, item, read)
+                    theirs += [pl.name for pl in item.playlists if youtube_account.of_another_channel(c, pl.origin_url)]
+                    left, problems = untracked.delete_video(s, c, item, read, refused)
+                    videos_ += bool(left)
+                    failed += [f"{name}: {' | '.join(problems)}"] if problems else []
+                files += item.row.kind == "file"
                 s.commit()
-                files, videos_ = files + (item.row.kind == "file"), videos_ + (item.row.kind == "video")
             except youtube_account.AccountError as e:
                 s.rollback()
                 youtube_says = youtube_says or str(e)
@@ -939,7 +992,7 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
     parts += [f"{files} audio file{'' if files == 1 else 's'} deleted."] if files else []
     if failed:
         parts.append(f"Not deleted ({len(failed)}): " + " | ".join(failed[:8]))
-    return " ".join(parts) or "Nothing left to delete."
+    return (" ".join(parts) + left_alone(theirs)).strip() or "Nothing left to delete."
 
 
 def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) -> str:
@@ -1448,7 +1501,7 @@ def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
         "on_youtube": {pid for ids in places.values() for pid in ids},
         "video_in": places.get(src.external_id, []) if src is not None else [],
         # YouTube playlists where the song's video can take the old one's place
-        "swap_in": [p.name for p, _old in untracked.replaceable(session, track, src)]
+        "swap_in": [p for p, _old in untracked.replaceable(session, track, src)]
         if r["missing"] and src is not None and not dead and src.platform == "youtube" else [],
     }
 
@@ -1875,7 +1928,7 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
                        steps: dict[str, tuple[int, int]] | None = None) -> str:
     """Videos into YouTube playlists or out of them: {playlist id: [video ids]}. steps: {video id: (song, History
     entry)}: each change is noted in that entry, for its Undo."""
-    c, done, at, failed = cfg(), 0, 0, []
+    c, done, at, failed, theirs = cfg(), 0, 0, [], []
     total = sum(map(len, changes.values()))
     for playlist_id, video_ids in changes.items():
         with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
@@ -1883,6 +1936,10 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
             if pl is None:
                 continue
             name = pl.name
+            if youtube_account.of_another_channel(c, pl.origin_url):
+                theirs.append(name)
+                at += len(video_ids)
+                continue
             ctx.progress(at, total, name)
             try:
                 places = youtube_account.playlist_places(c, pl.origin_url)
@@ -1911,7 +1968,7 @@ def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, c
                     break  # it would refuse the others too
     ctx.progress(total, total, "")
     text = f"{done} video{'' if done == 1 else 's'} {'added to' if add else 'removed from'} your YouTube playlists."
-    return text + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
+    return text + left_alone(theirs) + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
 
 
 def submit_own_entry(track: Track, link: str) -> str:
@@ -1989,31 +2046,62 @@ def _set(field: str, value: bool) -> Callable[[Session, Track, str], str]:
 
 
 def _replace_on_youtube(s: Session, track: Track, _text: str) -> str:
-    done, problems = untracked.replace_on_youtube(s, cfg(), track, preferred_source(s, track) or _404())
-    return " | ".join(problems) or ("" if done else NOT_IN_PLAYLIST)
+    new = preferred_source(s, track) or _404()
+    old_in = [pl for pl, _old in untracked.replaceable(s, track, new)]
+    done, problems = untracked.replace_on_youtube(s, cfg(), track, new)
+    return " | ".join(problems) or ("" if done else _not_swapped(old_in))
+
+
+def _not_swapped(old_in: list[Playlist]) -> str:
+    """Why Replace Video on YouTube had nothing to do. old_in: the playlists with an old video of the song."""
+    return f"{_quoted([pl.name for pl in old_in])}: {youtube_access(cfg()).why_none(old_in)}" if old_in else NOT_IN_PLAYLIST
+
+
+def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the song's video") -> dict:
+    """What Replace Video on YouTube says. playlists: those with an old video of the song. {"tip", "off": why it isn't
+    possible, "left": the names of the playlists it leaves alone, "ask": the confirmation, only if there are some}."""
+    mine, theirs = yt.split(playlists)
+    off = yt.why_none(playlists) if playlists else "none of its YouTube playlists has an old video of the song"
+    text = f"On YouTube, {this} takes the place of the old one in {_quoted([pl.name for pl in mine])}, and the old one is removed from it."
+    left = f"{_quoted(theirs)} {'stays' if len(theirs) == 1 else 'stay'} as {'it is' if len(theirs) == 1 else 'they are'}: {_not_yours(theirs)}." \
+        if theirs and not off else ""
+    undo = "Undo in the History can take it back on YouTube too"
+    return {"off": off, "left": left, "tip": f"{text} {left} {undo}".replace("  ", " "),
+            "ask": confirm_attrs("Replace the video on YouTube?", text, f"{left} {undo}.", "Replace Video") + Markup(" data-confirm-adds")
+            if left else ""}
+
+
+templates.env.globals["swap_help"] = swap_help
 
 
 def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Replace Video on YouTube" for the selected songs (Actions box). Stops when the day's quota is used up."""
-    batch, done, problems = history.new_batch(), 0, []
+    batch, done, problems, theirs, access = history.new_batch(), 0, [], [], youtube_access(cfg())
 
-    def replace(s: Session, track: Track) -> tuple[str, str]:
+    def replace(s: Session, track: Track) -> tuple[str, str | None, list[str]]:
+        """(title, what went wrong, playlists of another channel); None: there are only such."""
+        mine, others = access.split([pl for pl, _old in untracked.replaceable(s, track, preferred_source(s, track))])
+        if others and not mine:
+            return track.title, None, others
         with history.action(s, track, "video_youtube", batch=batch):
-            return track.title, _replace_on_youtube(s, track, "")
+            return track.title, _replace_on_youtube(s, track, ""), others
 
     for i, tid in enumerate(track_ids):
         with jobs.track_scope("youtube", tid, ctx):
             result = for_song(ctx, i, len(track_ids), tid, replace)
         if result is None:
             continue
-        title, problem = result
+        title, problem, others = result
+        theirs += others
+        if problem is None:
+            continue
         done += not problem
         if problem:
             problems.append(f"{title}: {problem}")
         if youtube_account.QUOTA_USED_UP in problem:
             break
     ctx.progress(len(track_ids), len(track_ids), "")
-    return (f"Replaced the videos of {done}/{len(track_ids)} songs on YouTube."
+    return (f"Replaced the videos of {done}/{len(track_ids)} songs on YouTube." + left_alone(theirs)
             + (" Not done: " + " | ".join(problems[:8]) if problems else ""))
 
 
@@ -2045,7 +2133,7 @@ def local_only_on_youtube(on: bool, actions: dict[int, int]) -> None:
                 todo = []
             for pid, video in todo:
                 pl = s.get(Playlist, pid)
-                if pl is not None and pl.origin_url and not access.for_playlist(pl):
+                if pl is not None and pl.origin_url and not access.why:  # (the job leaves other channels' alone)
                     changes.setdefault(pid, []).append(video)
                     steps[video] = (tid, action_id)
     if changes:
@@ -2442,9 +2530,13 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     tick boxes: it costs quota, and a video may be gone)."""
     if not e["youtube"]:
         return Markup("")
-    n = len(e["youtube"])
-    option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
-                            why_not=yt.why)
+    of = [step.new_data["playlist_id"] for step in e["youtube"]]
+    with _session() as s:
+        lists = {p.id: p for p in s.exec(select(Playlist).where(Playlist.id.in_(of)))}
+    mine = yt.split(list(lists.values()))[0]
+    n = sum(pid in {p.id for p in mine} for pid in of) if mine else len(of)
+    option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)"
+                            + yt.left_out(list(lists.values())), why_not=yt.why_none(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
                          "LibSync goes back to how the song was before.",
                          "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. YouTube "
@@ -2505,13 +2597,16 @@ def job_undo_youtube(ctx: jobs.JobContext, track_ids: list[int], steps: list[dic
 
 def _undo_youtube_steps(ctx: jobs.JobContext, c: Config, track_id: int, steps: list[dict], undo_id: int,
                         places_of: dict[int, dict]) -> str:
-    done, failed = 0, []
+    done, failed, theirs = 0, [], []
     for n, step in enumerate(steps):
         ctx.progress(n, len(steps), "")
         with _session() as s:
             pl = s.get(Playlist, step["playlist_id"])
             if pl is None or not pl.origin_url:
                 failed.append("a playlist that is no longer linked to YouTube")
+                continue
+            if youtube_account.of_another_channel(c, pl.origin_url):
+                theirs.append(pl.name)
                 continue
             add = step["op"] == "remove"
             try:
@@ -2529,7 +2624,7 @@ def _undo_youtube_steps(ctx: jobs.JobContext, c: Config, track_id: int, steps: l
                                  step.get("position"), error, action_id=undo_id)
             s.commit()
     ctx.progress(len(steps), len(steps), "")
-    return f"{done} of {len(steps)} changes undone on YouTube." + (" Not undone: " + " | ".join(failed[:5]) if failed else "")
+    return f"{done} of {len(steps)} changes undone on YouTube." + left_alone(theirs) + (" Not undone: " + " | ".join(failed[:5]) if failed else "")
 
 
 @app.post("/tracks/{track_id}/download")
@@ -2549,9 +2644,10 @@ def replace_song(session: Session, track: Track, src: Source, youtube: bool, ove
     (done?, what went wrong)"""
     problems: list[str] = []
     if youtube:
+        old_in = [pl for pl, _old in untracked.replaceable(session, track, src)]
         done, problems = untracked.replace_on_youtube(session, cfg(), track, src)
         if not done:
-            return False, " | ".join(problems) or NOT_IN_PLAYLIST
+            return False, " | ".join(problems) or _not_swapped(old_in)
     _use_source(session, track, src, overwrite)
     return True, " | ".join(problems)
 
@@ -2701,10 +2797,11 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
     c = cfg()
     if others and not searching and videos.comparable(session, track, c) and any(map(videos.uncompared, others)):
         _compare_sources([track.id])  # sources it already had, a link of yours
-    swap_in = [p.name for p, _old in untracked.replaceable(session, track)]
+    swap_in = [p for p, _old in untracked.replaceable(session, track)]
+    swap = swap_help(youtube_access(c), swap_in, "this video")
     no_swap = ("this source is gone" if best is not None and not best.alive else NOT_IN_PLAYLIST if not swap_in
-               else youtube_access(c).why)
-    return render(request, "_picker.html", t=track, has_file=file_exists(c, audio_file_for(session, track.id)), swap_in=swap_in, no_swap=no_swap,
+               else swap["off"])
+    return render(request, "_picker.html", t=track, has_file=file_exists(c, audio_file_for(session, track.id)), swap=swap, no_swap=no_swap,
                   best=best, more=len(found) - at - 1, after=found[at + 1] if at + 1 < len(found) else None,
                   before=found[at - 1] if at else None, skipped=None if at else videos.last_skipped(session, track),
                   comparing=best is not None and best.alive and comparing(session, track, best),
@@ -2874,7 +2971,7 @@ def merge_songs(track_id: int, other_id: int, session: SessionDep, use_other_fil
 def job_merge_youtube(ctx: jobs.JobContext, track_ids: list[int], plan: dict[int, dict], action_id: int) -> str:
     """The YouTube part of a merge (duplicates.youtube_plan), playlist by playlist: the song's video goes to the place of
     the old ones, then they are taken out. If it can't go in, the old ones stay. Each step is a row of the merge entry."""
-    c, done, at, failed = cfg(), 0, 0, []
+    c, done, at, failed, theirs = cfg(), 0, 0, [], []
     for playlist_id, step in plan.items():
         playlist_id = int(playlist_id)
         with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
@@ -2883,6 +2980,9 @@ def job_merge_youtube(ctx: jobs.JobContext, track_ids: list[int], plan: dict[int
                 continue
             ctx.progress(at, len(plan), pl.name)
             at += 1
+            if youtube_account.of_another_channel(c, pl.origin_url):  # (known since the confirmation)
+                theirs.append(pl.name)
+                continue
             try:
                 places = youtube_account.playlist_places(c, pl.origin_url)
             except youtube_account.AccountError as e:
@@ -2908,7 +3008,7 @@ def job_merge_youtube(ctx: jobs.JobContext, track_ids: list[int], plan: dict[int
                     break  # (the song's video isn't in: the old one stays)
     ctx.progress(len(plan), len(plan), "")
     text = f"{done} change{'' if done == 1 else 's'} in your YouTube playlists."
-    return text + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
+    return text + left_alone(theirs) + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
 
 
 @app.post("/tracks/{track_id}/duplicate/{other_id}/{action}")
