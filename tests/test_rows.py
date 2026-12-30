@@ -286,6 +286,15 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
         assert "Filter: 2 labels" in page and 'summary class="tab on"' in page
 
 
+def test_a_filter_group_is_listed_right_above_its_labels():
+    """The dropdown indents them under it: another label in between would look like a part of the group."""
+    from music_organizer.app import FILTER_GROUPS, FILTERS
+    for name, group in FILTER_GROUPS.values():
+        part = next(list(labels) for labels in FILTERS.values() if group[0] in labels)
+        start = part.index(group[0])
+        assert tuple(part[start:start + len(group)]) == group, name
+
+
 def test_filters_for_hints_and_locks(env, session):
     songs = [Track(id=1, title="plain"), Track(id=2, title="locked", locked_fields=["year"]),
              Track(id=3, title="hinted", hinted_fields=["title"], db_edited=True),

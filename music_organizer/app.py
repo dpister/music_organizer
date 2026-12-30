@@ -1444,7 +1444,7 @@ FILTERS = {
     "Video": {"gone": "Video gone", "blocked": "Blocked here", "members": "Members only",
               "age": "18+ (can't download)", "novideo": "No Video", "localonly": "Local only",
               "notinpl": "Not in playlist", "stillinpl": "Still in playlist"},
-    "Database": {"search": "Search DB", "incomplete": "Incomplete", "unsure": "Unsure DB", "notindb": "Not in DB", "dbapproved": "DB approved"},
+    "Database": {"search": "Search DB", "unsure": "Unsure DB", "notindb": "Not in DB", "incomplete": "Incomplete", "dbapproved": "DB approved"},
     "Data": {"data": "Unsure Data"},
     "Cover": {"nocover": "No Cover", "thumbnail": "Thumbnail", "mycover": "My Cover"},
     "Hints and locks": {"locked": "Locked", "hinted": "Hinted", "newmarks": "Unsearched hints / locks"},
