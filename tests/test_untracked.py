@@ -478,7 +478,7 @@ def test_delete_untracked_videos(env, session, monkeypatch):
 
 class FakeYouTube:
     """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}. The daily check of every
-    video (videos.list) is refused, so it changes nothing in these tests."""
+    video (videos.list) is refused, so it changes nothing in these tests. Every playlist is the channel's own."""
 
     def __init__(self, **playlists):
         self.playlists, self.calls, self.refuse = playlists, [], {}
@@ -488,6 +488,10 @@ class FakeYouTube:
         if "/youtube/v3/videos?" in url:
             raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
                 {"error": {"message": "not in this test", "errors": [{"reason": "forbidden"}]}}).encode()))
+        if "/channels?" in url:
+            return json.dumps({"items": [{"id": "UC1", "snippet": {"title": "Me"}}]}).encode()
+        if "/playlists?" in url:
+            return json.dumps({"items": [{"id": i, "snippet": {"channelId": "UC1"}} for i in q["id"].split(",")]}).encode()
         snippet = json.loads(data)["snippet"] if data else {}
         self.calls.append(method)
         reason = self.refuse.get("SORTED" if method == "POST" and "position" in snippet and "SORTED" in self.refuse else method)
@@ -556,7 +560,8 @@ def test_youtube_options_are_greyed_out_without_a_working_sign_in(env, session, 
     assert access.why == "" and access.for_playlist(pl) == ""
     youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "Google said no", "foreign": []})
     assert "doesn't work" in app_module.youtube_access(c).why
-    youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "", "foreign": [pl.name]})
+    youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "",
+                           "foreign": [youtube_account.playlist_id(pl.origin_url)]})
     access = app_module.youtube_access(c)
     assert access.why == "" and "isn't a playlist of the channel" in access.for_playlist(pl)
     question = app_module.playlist_question(pl, "It", False, access, app_module.track_view(session, c, t))
@@ -1312,14 +1317,61 @@ def test_the_sign_in_belongs_to_one_google_app(env):
     assert youtube_account.account(env) is None
 
 
+def test_owners_are_read_for_a_new_playlist_and_kept_by_its_id(env, session, monkeypatch):
+    """An imported playlist, or one with a new link: whose it is is asked once. A new name changes nothing."""
+    pl = create_playlist(session, "Theirs", "https://www.youtube.com/playlist?list=PL2")
+    session.commit()
+    signed_in(env, monkeypatch)
+    asked = []
+
+    def call(cfg, what, params, **_kw):
+        asked.append(what)
+        if what == "channels":
+            return {"items": [{"id": "UC1", "snippet": {"title": "Me"}}]}
+        return {"items": [{"id": i, "snippet": {"channelId": "UC1" if i == "PL1" else "UC9"}} for i in params["id"].split(",")]}
+    monkeypatch.setattr(youtube_account, "call", call)
+    assert app_module.youtube_access(load_config()).for_playlist(pl) == ""  # not known yet
+    app_module.read_owners(only_unknown=True)
+    app_module.read_owners(only_unknown=True)
+    assert asked == ["channels", "playlists"]  # known now
+    pl.name = "Another name"
+    session.add(pl)
+    session.commit()
+    assert "isn't a playlist of the channel" in app_module.youtube_access(load_config()).for_playlist(pl)
+    assert app_module.account_view(youtube_account.account(load_config()))["foreign"] == ["Another name"]
+    untracked.change_link(session, pl, "https://www.youtube.com/playlist?list=PL1")
+    session.commit()
+    assert app_module.youtube_access(load_config()).for_playlist(pl) == ""
+    monkeypatch.setattr(untracked, "check_playlists", lambda *_a: untracked.PlaylistsReport())
+    monkeypatch.setattr(app_module.videos, "account_check_due", lambda: False)
+    app_module.job_check_untracked(NO_PANEL, True)  # what a new link starts
+    assert youtube_account.account(load_config())["editable"] == ["PL1"]
+
+
+def test_an_ended_sign_in_shows_on_every_page_until_closed(env, session, monkeypatch):
+    signed_in(env, monkeypatch)
+    with TestClient(app) as client:
+        assert "sign-in has ended" not in client.get("/playlists").text
+        youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "over", "ended": True})
+        assert "sign-in has ended" in client.get("/playlists").text
+        assert "sign-in has ended" in client.get("/app/youtube/notice").text
+        assert "sign in again" in app_module.youtube_access(load_config()).why
+        client.post("/app/youtube/notice/close")
+        assert "sign-in has ended" not in client.get("/playlists").text
+        assert "sign in again" in app_module.youtube_access(load_config()).why  # closed, still ended
+
+
 # ---------- every video, through the YouTube account ----------
 
 D, E, F = "dddddddddd4", "eeeeeeeeee5", "ffffffffff6"
 
 
 def video_api(monkeypatch, answers, asked=None):
-    """The YouTube Data API's videos.list: answers = {id: item fields}; an id not in it isn't returned (deleted)."""
+    """The YouTube Data API's videos.list: answers = {id: item fields}; an id not in it isn't returned (deleted).
+    Whose playlists they are isn't answered."""
     def get_bytes(url, provider, **kw):
+        if "/channels?" in url:
+            raise OSError("offline")
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         assert "/youtube/v3/videos?" in url and q["part"] == "status,contentDetails"
         if asked is not None:

@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import sys
+import threading
 import time
 from collections import Counter
 from contextlib import asynccontextmanager
@@ -82,6 +83,7 @@ from music_organizer.sources.ytdlp import (
 )
 
 HERE = Path(__file__).parent
+SIGN_IN_LOOK = 600  # seconds between two looks whether the YouTube sign-in is 7 days old (a file is read)
 SessionDep = Annotated[Session, Depends(get_session)]
 
 
@@ -108,8 +110,24 @@ async def lifespan(_app: FastAPI):
     if "rename" in interrupted:  # else the files would have two kinds of names
         rename_all()
     auto_check()
+    closing = threading.Event()
+    threading.Thread(target=watch_sign_in, args=(closing,), name="sign-in", daemon=True).start()
     yield
+    closing.set()
     http.save_usage()  # API call counts survive restarts
+
+
+def watch_sign_in(closing: threading.Event) -> None:
+    """Notices when the YouTube sign-in ends after 7 days (youtube_account.check_ended), also between two starts."""
+    while True:
+        try:
+            youtube_account.check_ended(cfg())
+        except jobs.JobCancelled:  # closing
+            return
+        except Exception:  # noqa: BLE001 - looked at again
+            logging.getLogger("libsync").warning("The YouTube sign-in couldn't be checked", exc_info=True)
+        if closing.wait(SIGN_IN_LOOK):
+            return
 
 
 app = FastAPI(title="LibSync", lifespan=lifespan)
@@ -209,6 +227,7 @@ ACTIONS = {
     "youtube_sign_in": ("external-link", "Sign in with Google"),
     "youtube_sign_out": ("x", "Sign out"),
     "youtube_test": ("refresh-cw", "Test again"),
+    "youtube_notice_close": ("x", "Close"),
     "tool_update": ("refresh-cw", "Download the latest version"),
     "history_undo": ("undo-2", "Undo"),
     "history_redo": ("redo-2", "Redo"),
@@ -256,10 +275,11 @@ class YouTubeAccess:
     """Can LibSync change your YouTube playlists? Every option to act on YouTube is shown; without a working sign-in
     it is greyed out with `why` (or, for one playlist, for_playlist)."""
     why: str = ""
-    foreign: frozenset[str] = frozenset()  # imported playlists of another channel than the one signed in
+    foreign: frozenset[str] = frozenset()  # YouTube's ids of the imported playlists of other channels
+    ended: bool = False  # Google ended the sign-in and you didn't close the notice about it
 
     def for_playlist(self, pl: Playlist) -> str:
-        if self.why or pl.name not in self.foreign:
+        if self.why or youtube_account.playlist_id(pl.origin_url) not in self.foreign:
             return self.why
         return "it isn't a playlist of the channel you signed in with"
 
@@ -268,6 +288,9 @@ def youtube_access(c: Config) -> YouTubeAccess:
     who = youtube_account.account(c)
     if who is None:
         return YouTubeAccess(SIGN_IN_FIRST)
+    if who.get("ended"):
+        return YouTubeAccess("the YouTube sign-in has ended: sign in again in Settings, This computer",
+                             ended=not who.get("notice_closed"))
     if who.get("problem"):
         return YouTubeAccess("the YouTube sign-in doesn't work: see Settings, This computer")
     return YouTubeAccess("", frozenset(who.get("foreign") or ()))
@@ -682,11 +705,24 @@ def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config):
     return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete)
 
 
+def read_owners(only_unknown: bool = False) -> None:
+    """Which imported YouTube playlists are your channel's (youtube_account.refresh_account), if you are signed in.
+    only_unknown: only if that isn't known of one of them. Online: never with something unsaved in the database."""
+    c = cfg()
+    with _session() as s:
+        links = _imported_playlists(s)
+    if youtube_account.account(c) is None or (only_unknown and not youtube_account.owners_unknown(c, links)):
+        return
+    with contextlib.suppress(youtube_account.AccountError):  # signed out meanwhile
+        youtube_account.refresh_account(c, links)
+
+
 def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
     if not outages.ready(ctx, outages.PLAYLIST, ["youtube"]):
         return "Nothing was imported."
     with _session() as s:
         r = import_playlist(s, cfg(), url, name, progress=ctx.progress)
+    read_owners(only_unknown=True)
     msg = (f"'{r.playlist_name}': {r.new_tracks} new, {r.existing_tracks} already known, "
            f"{r.added_to_playlist} added to playlist.")
     if r.unavailable:
@@ -753,7 +789,9 @@ def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
         files, fixed = untracked.check_files(s, c, ctx.progress)
         r = untracked.check_playlists(s, c, ctx.progress, only_due)
         account_note = ""
-        if youtube_account.account(c) and (not only_due or videos.account_check_due()):
+        daily = not only_due or videos.account_check_due()
+        read_owners(only_unknown=not daily)
+        if youtube_account.account(c) and daily:
             ctx.progress(0, 1, "Every video, through your YouTube account")
             try:
                 r.newly_dead += [n for n in videos.check_with_account(s, c) if n not in r.newly_dead]
@@ -3728,8 +3766,20 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 
 # ---------------- your YouTube account (Settings → This computer) ----------------
 
-def _imported_playlists(session: Session) -> list[tuple[str, str]]:
-    return [(p.name, p.origin_url) for p in session.exec(select(Playlist).where(Playlist.origin_url != ""))]
+def _imported_playlists(session: Session) -> list[str]:
+    """The links of the playlists that come from YouTube."""
+    return list(session.exec(select(Playlist.origin_url).where(Playlist.origin_url != "").order_by(Playlist.name)))
+
+
+def account_view(who: dict | None) -> dict | None:
+    """The sign-in as Settings shows it: youtube_account.account, its playlists by their names here."""
+    if who is None:
+        return None
+    with _session() as s:
+        names = {youtube_account.playlist_id(p.origin_url): p.name
+                 for p in s.exec(select(Playlist).where(Playlist.origin_url != "").order_by(Playlist.name))}
+    return who | {k: [name for pid, name in names.items() if pid in who.get(k, ())] for k in ("editable", "foreign")} | {
+        "ends": datetime.fromisoformat(who["ends"]) if who.get("ends") else None}
 
 
 @app.get("/app/youtube/connect")
@@ -3751,6 +3801,8 @@ def youtube_callback(code: str = "", state: str = "", error: str = ""):
         return _browser_note("The sign-in didn't work", str(e))
     if who["problem"]:
         return _browser_note("Signed in, but something is missing", who["problem"])
+    if who.get("unchecked"):
+        return _browser_note("Signed in", f"LibSync couldn't read yet which playlists are yours: {who['unchecked']}")
     return _browser_note("Signed in", f"LibSync can now change the playlists of {who['channel']}.")
 
 
@@ -3760,18 +3812,31 @@ def _browser_note(title: str, text: str) -> HTMLResponse:
 
 @app.get("/app/youtube/status", response_class=HTMLResponse)
 def youtube_status(request: Request):
-    return render(request, "_youtube_account.html", account=youtube_account.account(cfg()))
+    return render(request, "_youtube_account.html", account=account_view(youtube_account.account(cfg())))
+
+
+@app.get("/app/youtube/notice", response_class=HTMLResponse)
+def youtube_notice(request: Request):
+    """The banner of every page: Google ended the sign-in."""
+    return render(request, "_youtube_ended.html")
+
+
+@app.post("/app/youtube/notice/close", response_class=HTMLResponse)
+def youtube_notice_close(request: Request):
+    youtube_account.close_notice(cfg())
+    return youtube_notice(request)
 
 
 @app.post("/app/youtube/test", response_class=HTMLResponse)
 def youtube_test(request: Request):
-    """"Test again": ask YouTube who is signed in and which imported playlists are theirs."""
+    """"Test again", and when Settings opens: ask YouTube who is signed in and which imported playlists are theirs."""
+    with _session() as s:
+        links = _imported_playlists(s)
     try:
-        with _session() as s:
-            youtube_account.refresh_account(cfg(), _imported_playlists(s))
+        who = youtube_account.refresh_account(cfg(), links)
     except youtube_account.AccountError:
-        pass  # signed out meanwhile: the status says so
-    return youtube_status(request)
+        return youtube_status(request)  # signed out meanwhile: the status says so
+    return render(request, "_youtube_account.html", account=account_view(who))
 
 
 @app.post("/app/youtube/disconnect")
@@ -3786,7 +3851,7 @@ def settings_page(request: Request, problem: str = "", tab: str = "library", sho
     """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
-                  tool_job=tool_job_running(), problem=problem, account=youtube_account.account(c),
+                  tool_job=tool_job_running(), problem=problem, account=account_view(youtube_account.account(c)), check_account=True,
                   ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
                   countries=countries.labels(),
                   data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),

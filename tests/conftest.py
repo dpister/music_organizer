@@ -106,6 +106,7 @@ def _no_auto_check(monkeypatch):
     """The automatic check of files and playlists (app start, Import page) runs only in the test about it."""
     from music_organizer import app
     monkeypatch.setattr(app, "auto_check", lambda: None)
+    monkeypatch.setattr(app, "watch_sign_in", lambda _closing: None)
 
 
 @pytest.fixture(autouse=True)

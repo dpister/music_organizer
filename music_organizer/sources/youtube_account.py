@@ -16,6 +16,7 @@ import secrets
 import threading
 import time
 import urllib.error
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from music_organizer.config import HOST, PORT, Config, local_dir, write_json
@@ -29,8 +30,10 @@ API = "https://www.googleapis.com/youtube/v3/"
 SCOPE = "https://www.googleapis.com/auth/youtube"  # Google has no narrower one that may change playlists
 ENABLE_API = "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
 SIGN_IN_MINUTES = 15
+TESTING_ENDS = timedelta(days=7, minutes=1)  # Google ends the sign-ins of an app in "Testing" after 7 days
 
 _lock = threading.Lock()
+_file_lock = threading.Lock()  # reading the sign-in's file and writing it back
 _waiting: dict[str, tuple[str, float]] = {}  # state -> (code verifier, when): sign-ins started, not finished
 _access: tuple[str, float] = ("", 0.0)       # (access token, valid until)
 
@@ -39,11 +42,12 @@ QUOTA_USED_UP = "Today's YouTube quota of your Google project is used up."
 
 
 class AccountError(RuntimeError):
-    """What went wrong, in words for you. reason: YouTube's own name for it."""
+    """What went wrong, in words for you. reason: YouTube's own name for it. passing: it says nothing about the sign-in
+    (no connection, YouTube busy, the quota used up)."""
 
-    def __init__(self, message: str, reason: str = ""):
+    def __init__(self, message: str, reason: str = "", passing: bool = False):
         super().__init__(message)
-        self.reason = reason
+        self.reason, self.passing = reason, passing
 
 
 def _file():
@@ -51,8 +55,10 @@ def _file():
 
 
 def account(cfg: Config) -> dict | None:
-    """Who is signed in: {"channel", "channel_id", "problem", "editable": [...], "foreign": [...]}; None: nobody (or
-    with another Google app than the one in the settings)."""
+    """Who is signed in; None: nobody (or with another Google app than the one in the settings).
+    {"channel", "channel_id", "problem": why the sign-in doesn't work, "ended": Google ended it, "notice_closed",
+    "editable" / "foreign": the ids of the imported playlists of this channel / of other ones (in neither: not known
+    yet), "signed_in": when, "ends": when Google said it ends, "outlived": it still worked after TESTING_ENDS}"""
     try:
         data = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -83,7 +89,7 @@ def auth_url(cfg: Config) -> str:
         "access_type": "offline", "prompt": "consent"})  # consent: else a second sign-in gives no refresh token
 
 
-def finish(cfg: Config, code: str, state: str, error: str = "", playlists: list[tuple[str, str]] = ()) -> dict:
+def finish(cfg: Config, code: str, state: str, error: str = "", playlists: list[str] = ()) -> dict:
     """Google sent the browser back. Returns the account, with which of `playlists` it may change (refresh_account);
     raises AccountError."""
     with _lock:
@@ -99,15 +105,20 @@ def finish(cfg: Config, code: str, state: str, error: str = "", playlists: list[
         raise AccountError("Google gave no lasting permission. Try the sign-in again.")
     if SCOPE not in (tokens.get("scope") or SCOPE).split():
         raise AccountError("The permission to manage your YouTube account wasn't ticked on Google's page.")
-    _save({"client_id": cfg.google_client_id.strip(), "refresh_token": tokens["refresh_token"]})
+    ends = float(tokens.get("refresh_token_expires_in") or 0)  # (Google promises it only for time-limited access)
+    now = datetime.now()
+    with _file_lock:
+        _save({"client_id": cfg.google_client_id.strip(), "refresh_token": tokens["refresh_token"],
+               "signed_in": _stamp(now)} | ({"ends": _stamp(now + timedelta(seconds=ends))} if ends else {}))
     return refresh_account(cfg, list(playlists))
 
 
 def disconnect(cfg: Config) -> None:
     """Forget the sign-in here and tell Google that it is no longer valid."""
     global _access
-    who = account(cfg)
-    _file().unlink(missing_ok=True)
+    with _file_lock:
+        who = account(cfg)
+        _file().unlink(missing_ok=True)
     _access = ("", 0.0)
     if who:
         try:
@@ -118,6 +129,21 @@ def disconnect(cfg: Config) -> None:
 
 def _save(data: dict) -> None:
     write_json(_file(), data)
+
+
+def _update(cfg: Config, refresh_token: str, **changes) -> dict | None:
+    """Note something about this sign-in. Signed out or in again meanwhile: nothing is written (None)."""
+    with _file_lock:
+        who = account(cfg)
+        if who is None or who["refresh_token"] != refresh_token:
+            return None
+        who |= changes
+        _save(who)
+        return who
+
+
+def _stamp(when: datetime) -> str:
+    return when.isoformat(timespec="seconds")
 
 
 def _post(url: str, form: dict[str, str]) -> bytes:
@@ -133,15 +159,26 @@ def _token(cfg: Config, form: dict[str, str]) -> dict:
                                           "client_secret": cfg.google_client_secret.strip(), **form}))
     except urllib.error.HTTPError as e:
         code = _error(e)[0]
-        raise AccountError({
+        if _busy(e):
+            raise AccountError("Google can't be reached right now.", passing=True) from e
+        ended = code == "invalid_grant" and form["grant_type"] == "refresh_token"
+        error = AccountError({
             "invalid_client": "Google doesn't know this client ID and secret: check them in the settings.",
             "invalid_grant": "The sign-in is no longer valid: sign in again. (Google ends it after 7 days while your "
                              "Google app is in \"Testing\".)",
-        }.get(code, f"Google refused the sign-in ({code or e.code})")) from e
+        }.get(code, f"Google refused the sign-in ({code or e.code})"), code)
+        # whoever asked: the pages know it from now on, and an access token still kept isn't used any more
+        if ended and _update(cfg, form["refresh_token"], problem=str(error), ended=True):
+            _access = ("", 0.0)
+        raise error from e
     except (OSError, http.ProviderDown) as e:
-        raise AccountError("Google can't be reached right now.") from e
+        raise AccountError("Google can't be reached right now.", passing=True) from e
     _access = (answer["access_token"], time.time() + float(answer.get("expires_in") or 0) - 60)
     return answer
+
+
+def _busy(e: urllib.error.HTTPError) -> bool:
+    return e.code == 429 or e.code >= 500
 
 
 def _error(e: urllib.error.HTTPError) -> tuple[str, str]:
@@ -160,10 +197,12 @@ def _error(e: urllib.error.HTTPError) -> tuple[str, str]:
 
 def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", body: dict | None = None) -> dict:
     """Ask the API: `what` = "channels", "playlists", "playlistItems"... Raises AccountError."""
+    global _access
     who = account(cfg)
     if who is None:
         raise AccountError("Not signed in to YouTube.")
-    token = _access[0] if _access[1] > time.time() else \
+    kept = _access[1] > time.time()
+    token = _access[0] if kept else \
         _token(cfg, {"grant_type": "refresh_token", "refresh_token": who["refresh_token"]})["access_token"]
     try:
         answer = http.get_bytes(f"{API}{what}?{urlencode(params)}", "youtube_api", breaker=False, method=method,
@@ -171,15 +210,18 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
                                 accept="application/json", headers={"Authorization": f"Bearer {token}"})
         return json.loads(answer) if answer else {}  # (nothing after a DELETE)
     except urllib.error.HTTPError as e:
+        if e.code == 401 and kept:  # the kept access token no longer counts: nothing was done, a new one tells why
+            _access = ("", 0.0)
+            return call(cfg, what, params, method, body)
         reason, message = _error(e)
         if reason == "accessNotConfigured" or "it is disabled" in message:
             raise AccountError("The YouTube Data API is still switched off in your Google project (step 3). "
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
-            raise AccountError(QUOTA_USED_UP) from e
-        raise AccountError(f"YouTube answered: {message or e.code}", reason) from e
+            raise AccountError(QUOTA_USED_UP, passing=True) from e
+        raise AccountError(f"YouTube answered: {message or e.code}", reason, passing=_busy(e)) from e
     except (OSError, http.ProviderDown) as e:
-        raise AccountError("YouTube can't be reached right now.") from e
+        raise AccountError("YouTube can't be reached right now.", passing=True) from e
 
 
 def playlist_id(url: str) -> str:
@@ -272,27 +314,66 @@ def remove_video(cfg: Config, places: list[str]) -> None:
                 raise
 
 
-def refresh_account(cfg: Config, playlists: list[tuple[str, str]]) -> dict:
-    """Ask YouTube which channel this is and which of `playlists` [(name, url)] belong to it: only those can be
-    changed. The answer (or what is wrong) is kept for the Settings page."""
+def refresh_account(cfg: Config, playlists: list[str]) -> dict:
+    """Ask YouTube which channel this is and which of `playlists` (their links) belong to it: only those can be
+    changed. The answer, or what is wrong with the sign-in, is kept. A passing problem changes nothing that is kept: it
+    is only in the answer ("unchecked"). Raises AccountError if nobody is signed in."""
     who = account(cfg)
     if who is None:
         raise AccountError("Not signed in to YouTube.")
-    who = {k: who[k] for k in ("client_id", "refresh_token")} | {"channel": who.get("channel", ""), "problem": "",
-                                                               "editable": [], "foreign": []}
     try:
         mine = (call(cfg, "channels", {"part": "snippet", "mine": "true"}).get("items") or [None])[0]
         if mine is None:
             raise AccountError("This Google account has no YouTube channel: sign in with the one that owns the playlists.")
-        who["channel_id"], who["channel"] = mine["id"], mine["snippet"]["title"]
-        ids = {playlist_id(url): name for name, url in playlists if playlist_id(url)}
+        ids = list(dict.fromkeys(pid for url in playlists if (pid := playlist_id(url))))
         owners: dict[str, str] = {}
         for i in range(0, len(ids), 50):
-            found = call(cfg, "playlists", {"part": "snippet", "id": ",".join(list(ids)[i:i + 50]), "maxResults": "50"})
+            found = call(cfg, "playlists", {"part": "snippet", "id": ",".join(ids[i:i + 50]), "maxResults": "50"})
             owners |= {p["id"]: p["snippet"]["channelId"] for p in found.get("items") or []}
-        for pid, name in ids.items():  # someone else's private playlist isn't listed at all: not yours either
-            who["editable" if owners.get(pid) == who["channel_id"] else "foreign"].append(name)
+        # someone else's private playlist isn't listed at all: not yours either
+        news = {"channel_id": mine["id"], "channel": mine["snippet"]["title"], "problem": "", "ended": False,
+                "editable": [pid for pid in ids if owners.get(pid) == mine["id"]],
+                "foreign": [pid for pid in ids if owners.get(pid) != mine["id"]]}
     except AccountError as e:
-        who["problem"] = str(e)
-    _save(who)
-    return who
+        if e.passing:
+            return (account(cfg) or who) | {"unchecked": str(e)}
+        news = {"problem": str(e)}
+    now = _update(cfg, who["refresh_token"], **news)
+    if now is None:
+        raise AccountError("Signed out of YouTube, or signed in again, meanwhile.")
+    return now
+
+
+def owners_unknown(cfg: Config, playlists: list[str]) -> bool:
+    """Is there one of `playlists` (links) whose owner wasn't asked for yet, with a sign-in that can tell?"""
+    who = account(cfg)
+    if who is None or who.get("ended"):
+        return False
+    known = {*who.get("editable", ()), *who.get("foreign", ())}
+    return any(pid not in known for url in playlists if (pid := playlist_id(url)))
+
+
+def check_ended(cfg: Config) -> None:
+    """Once the 7 days of an app in "Testing" are over (or the end Google named): does the sign-in still work? A new
+    access token tells (no quota). LibSync can't know which kind of app it is, and needn't: a sign-in that still works is
+    of the other kind. Google not reached: asked again at the next call."""
+    who = account(cfg)
+    if who is None or who.get("ended") or who.get("outlived"):
+        return
+    since = who.get("signed_in")  # none: signed in before this was noted, so it is asked now and in 7 days
+    if since:
+        due = datetime.fromisoformat(who["ends"]) if who.get("ends") else datetime.fromisoformat(since) + TESTING_ENDS
+        if datetime.now() < due:
+            return
+    token = who["refresh_token"]
+    try:
+        _token(cfg, {"grant_type": "refresh_token", "refresh_token": token})
+    except AccountError:
+        return  # (ended: noted by _token)
+    _update(cfg, token, **({"outlived": True} if since else {"signed_in": _stamp(datetime.now())}))
+
+
+def close_notice(cfg: Config) -> None:
+    """You closed the notice that this sign-in has ended."""
+    if (who := account(cfg)) is not None:
+        _update(cfg, who["refresh_token"], notice_closed=True)

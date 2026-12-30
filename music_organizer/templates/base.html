@@ -314,6 +314,7 @@
       </table>
     </div>
     {% endif %}
+    {% include "_youtube_ended.html" %}
     {% block content %}{% endblock %}
   </main>
   <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s, refresh" hx-swap="innerHTML"></aside>

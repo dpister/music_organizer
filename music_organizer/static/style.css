@@ -570,7 +570,7 @@ button.htmx-request .busy { display: inline; }
 
 /* every page starts at the same height: its heading in a .pagehead as tall as one with a button (Playlists) */
 .pagehead { min-height: 33px; }
-main > p:first-child { margin-top: 0; }
+main > p:first-child, #yt-ended + p { margin-top: 0; }
 
 /* song page: the Database / Data boxes */
 .dbbox > .row, .dbbox > form { margin: 14px 0; }

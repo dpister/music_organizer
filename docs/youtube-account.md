@@ -28,7 +28,7 @@ changes are done): two at once could add a video twice or reinsert at a moved po
 checks don't wait; a button (*Replace Video on YouTube*) waits for a job on the same playlist.
 
 Each of these is offered whether you are signed in or not. Without a sign-in, with one that doesn't work (the last
-check in Settings found a problem), or for a playlist of another channel, it is greyed out and says why
+check found a problem), or for a playlist of another channel, it is greyed out and says why
 (`app.youtube_access`).
 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
@@ -52,7 +52,18 @@ your own Google app (steps in Settings); quota (10 000 units/day) and limits are
   page and privacy policy (PRIVACY.md) and some people can't publish at all (December 2026).
 - OAuth for desktop apps in the browser (Google refuses app windows), PKCE and a one-time `state`; redirect
   `http://127.0.0.1:8765/app/youtube/callback`. Scope `https://www.googleapis.com/auth/youtube` (no narrower one can edit playlists).
+- **Does it still work?** (`refresh_account`: which channel, which imported playlists are its own, by YouTube's playlist id)
+  is asked at sign-in, when Settings opens, by *Test again*, in the daily account check and on *Check now*, and when the
+  owner of a playlist isn't known yet (after an import or a new link: `app.read_owners`). An unknown owner greys out
+  nothing.
+- **Ended** (`invalid_grant`): noted by whatever call finds it (`_token`); every page shows a banner (`_youtube_ended.html`)
+  until you sign in again or close it. No connection, a busy Google or a used-up quota (`AccountError.passing`) change
+  nothing that is known.
+- **7 days:** LibSync can't tell a "Testing" sign-in from a lasting one, so it asks once when 7 days are over
+  (`check_ended`, `app.watch_sign_in` looks every 10 minutes and at app start; a new access token, no quota). Still valid:
+  not asked again. If Google names an end (`refresh_token_expires_in`), that counts, and Settings shows it.
 - Client ID and secret: this computer's `settings.json`; refresh token: `local_dir()\youtube-account.json`; never in the
   library. *Sign out* deletes and revokes it.
 - Cost: reading 1 unit per 50 entries or videos, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).
+  The channel and the owners: 1 unit + 1 per 50 playlists.
   The daily video check of a library of 1000 songs costs about 20 units.

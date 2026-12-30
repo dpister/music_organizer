@@ -6,14 +6,16 @@ LibSync runs on your own computer. There is no LibSync server: its developer doe
 Signing in is optional. You do it with a Google app that you registered yourself.
 - **What LibSync asks Google for:** permission to manage your YouTube account (`https://www.googleapis.com/auth/youtube`).
   Google has no smaller permission that can change playlists.
-- **What it does with it:** it reads the name of your channel and which playlists belong to it, reads the entries of your
+- **What it does with it:** it reads the name of your channel and which of your imported playlists belong to it (when you sign in
+  or open the settings, once a day, and after a playlist is imported or linked), checks after 7 days whether the sign-in still works, reads the entries of your
   imported playlists, reads whether the videos of your songs are still available (deleted, private, age-restricted or
   blocked in your country; once a day), removes a video from a playlist when you click Delete and confirm it, puts another video in the
   place of a song's old one when you click "Replace Video on YouTube", and adds or removes a song's video when you add, remove
   or delete the song, mark it as local only or remove that mark, and choose in the confirmation window that YouTube changes too, or when you undo such a change and
   tick "Also undo on YouTube". When you merge two songs and tick "Also on YouTube", it puts the kept song's video in
   the place of the other song's in your playlists, and removes the other song's video. Nothing else is changed.
-- **What is stored:** the sign-in (a refresh token), the name and id of your channel and the names of those playlists, in
+- **What is stored:** the sign-in (a refresh token), when you signed in and when it ends (if Google says so), the name and id of
+  your channel, and the ids of your imported playlists with whether they belong to it, in
   LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). In a song's History, in your library: which video LibSync
   added to or removed from which of your playlists, and at which position, so that you can undo it. LibSync never sees
   your password.

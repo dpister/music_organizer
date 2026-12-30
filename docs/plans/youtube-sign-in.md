@@ -1,4 +1,4 @@
-# YouTube sign-in and playlists of other channels (planned 2026-12-30, nothing built)
+# YouTube sign-in and playlists of other channels (planned 2026-12-30; step 1 is built)
 
 Goals: LibSync knows when the sign-in has ended and says so; it never tries to change a playlist of another channel; an
 action with YouTube ticked happens in LibSync and on YouTube, or in neither; a job that finds the sign-in ended asks
@@ -7,11 +7,6 @@ you to sign in again and goes on. How it works today: [youtube-account.md](../yo
 Four steps in this order, each with its tests, docs and commit. When all are built: delete this file.
 
 ## Today's gaps
-- `refresh_account` (who is signed in, `editable` / `foreign`) runs only at sign-in and with the test button in Settings.
-- `invalid_grant` in any other call isn't saved: Settings still says "Signed in as ...", the options stay enabled. The
-  automatic check (`auto_check`) is quiet, so its error is never seen.
-- "Google can't be reached" during `refresh_account` is saved as `problem` and greys out everything until the next test.
-- `foreign` holds playlist names: a rename loses the mark; a playlist imported or linked later counts as yours.
 - Only `yt.why`, not the owner, is checked by: *Replace Video on YouTube*, *Delete Song*, *Delete* on an untracked
   video, Undo with *Also undo on YouTube*.
 - `job_delete_untracked` stops at the first refusal: if a video's first playlist is another channel's, yours isn't
@@ -21,20 +16,9 @@ Four steps in this order, each with its tests, docs and commit. When all are bui
 - Adding, removing, deleting, merging and local only change LibSync first and YouTube later in a job: a failure leaves
   a mismatch.
 
-## 1. Sign-in status and owners
-- `invalid_grant` is saved as `problem` wherever `_token` meets it (one place), with a visible notice, once per sign-in.
-- A connection failure is never saved as `problem`; the last known answer stays.
-- `editable` / `foreign` by playlist ID. An old `youtube-account.json` with names: owners unknown until the next check.
-- **Unknown owner:** the options stay enabled; the check at the start of the job decides.
-- `refresh_account` runs also: after importing a playlist or changing its link, when Settings opens (in the background,
-  the page doesn't wait), in the daily account check, and at the start of every YouTube job (step 3). Cost: 1 unit + 1 per
-  50 playlists.
-- **7 days:** Google ends sign-ins of apps in "Testing" after 7 days; those in personal mode or production don't end
-  that way. LibSync needn't know which one it is: save when you signed in, and once 7 days have passed ask Google for
-  a new access token (no quota), at that moment or at the next app start. Refused: `problem` + notice. Accepted: no further
-  special check. Only the sign-in's status changes, no song (the rule "nothing changes at app start" holds).
-- `refresh_token_expires_in`: documented only for time-limited access. Look whether a "Testing" sign-in gets it too; if
-  so, Settings says "Sign-in ends on ...". Nothing depends on it.
+## 1. Sign-in status and owners (built)
+How it works: [youtube-account.md](../youtube-account.md#signing-in). Left for step 3: `refresh_account` at the start of every
+YouTube job.
 
 ## 2. Only your own playlists
 One function splits the playlists of an action into yours and other channels'; every action uses it, for the
@@ -94,8 +78,6 @@ are greyed out, no job starts.) Quota, no connection and refusals don't open it.
 
 ## Tests
 No network; Google's answers monkeypatched as in `tests/test_youtube_account.py`.
-1. `invalid_grant` saved and shown; no connection keeps the status; rename keeps the owner; import and new link read the
-   owners; the 7-day check once, refused and accepted.
 2. Every action with all / some / none of the playlists yours: no call for another channel's; the Import page with the other
    channel's playlist first.
 3. Every action with YouTube failing: song, playlists, file and History unchanged. Without YouTube ticked: as now.
@@ -104,7 +86,7 @@ No network; Google's answers monkeypatched as in `tests/test_youtube_account.py`
 ## Docs and promises to update
 [youtube-account.md](../youtube-account.md), [history.md](../history.md), [sync.md](../sync.md),
 [duplicates.md](../duplicates.md), [actions.md](../actions.md), [jobs.md](../jobs.md), [ui.md](../ui.md),
-[apis.md](../apis.md) (units), `PRIVACY.md` (the time of the sign-in and the owners by ID are stored; read more often).
+[apis.md](../apis.md) (units), `PRIVACY.md`.
 
 ## Not planned
 Retrying failed YouTube changes automatically; the outage window for YouTube account jobs.

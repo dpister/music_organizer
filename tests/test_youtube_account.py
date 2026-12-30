@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import urllib.error
+from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -54,8 +55,11 @@ def google(monkeypatch):
     return answers, asked
 
 
-def _signed_in():
-    yt._save({"client_id": CFG.google_client_id, "refresh_token": "refresh-1"})
+def _signed_in(**more):
+    yt._save({"client_id": CFG.google_client_id, "refresh_token": "refresh-1"} | more)
+
+
+ENDED = {"error": "invalid_grant", "error_description": "Token has been expired"}
 
 
 # ---------- signing in ----------
@@ -71,15 +75,15 @@ def test_sign_in_with_pkce_keeps_the_refresh_token_and_finds_your_playlists(goog
     answers["GET playlists"] = {"items": [{"id": "PLmine", "snippet": {"channelId": "UCme"}},
                                           {"id": "PLother", "snippet": {"channelId": "UCsomeone"}}]}
     who = yt.finish(CFG, "the-code", q["state"], playlists=[
-        ("Mine", PLAYLIST), ("Theirs", "https://www.youtube.com/playlist?list=PLother"),
-        ("Private of someone", "https://www.youtube.com/playlist?list=PLhidden")])
+        PLAYLIST, "https://www.youtube.com/playlist?list=PLother",
+        "https://www.youtube.com/playlist?list=PLhidden"])  # (someone's private one: YouTube doesn't list it)
     token_form = asked[0][2]
     challenge = base64.urlsafe_b64encode(hashlib.sha256(token_form["code_verifier"].encode()).digest()).rstrip(b"=")
     assert challenge.decode() == q["code_challenge"]  # the verifier that belongs to this sign-in
     assert (token_form["code"], token_form["grant_type"], token_form["client_secret"]) == (
         "the-code", "authorization_code", "secret")
     assert (who["channel"], who["editable"], who["foreign"], who["problem"]) == (
-        "My Channel", ["Mine"], ["Theirs", "Private of someone"], "")
+        "My Channel", ["PLmine"], ["PLother", "PLhidden"], "")
     assert yt.account(CFG)["refresh_token"] == "refresh-1"
     assert yt.account(Config(google_client_id="another app")) is None  # signed in with another Google app
     with pytest.raises(yt.AccountError, match="wasn't started here"):
@@ -150,9 +154,11 @@ def test_what_youtube_refuses_is_said_in_words(google, answer, message, reason):
 def test_an_ended_sign_in_asks_to_sign_in_again(google):
     answers, _asked = google
     _signed_in()
-    answers["TOKEN"] = _http_error(400, {"error": "invalid_grant", "error_description": "Token has been expired"})
+    answers["TOKEN"] = _http_error(400, ENDED)
     with pytest.raises(yt.AccountError, match="sign in again"):
         yt.call(CFG, "channels", {})
+    who = yt.account(CFG)
+    assert who["ended"] and "sign in again" in who["problem"]  # noted, whatever call found it
     with pytest.raises(yt.AccountError, match="Not signed in"):
         yt.call(Config(google_client_id="another app"), "channels", {})
 
@@ -209,5 +215,84 @@ def test_an_account_without_channel_is_kept_with_the_problem(google):
     _signed_in()
     answers["TOKEN"] = {"access_token": "a", "expires_in": 3599}
     answers["GET channels"] = {"items": []}
-    who = yt.refresh_account(CFG, [("Mine", PLAYLIST)])
+    who = yt.refresh_account(CFG, [PLAYLIST])
     assert "no YouTube channel" in who["problem"] and yt.account(CFG)["problem"] == who["problem"]
+
+
+# ---------- does the sign-in still work? ----------
+
+def test_a_kept_access_token_that_no_longer_counts_is_replaced(google, monkeypatch):
+    answers, asked = google
+    _signed_in()
+    monkeypatch.setattr(yt, "_access", ("old", 9e12))
+    answers["GET channels"] = [_http_error(401, {"error": {"message": "Invalid Credentials"}}), {"items": []}]
+    answers["TOKEN"] = {"access_token": "new", "expires_in": 3599}
+    assert yt.call(CFG, "channels", {}) == {"items": []}
+    assert [a[0] for a in asked] == ["GET channels", "TOKEN", "GET channels"]
+    # access taken back at Google: the sign-in has ended
+    answers["GET channels"], answers["TOKEN"] = _http_error(401, {}), _http_error(400, ENDED)
+    with pytest.raises(yt.AccountError, match="sign in again"):
+        yt.call(CFG, "channels", {})
+    assert yt.account(CFG)["ended"]
+
+
+@pytest.mark.parametrize("answer", [OSError("offline"), _http_error(503, {}), _api_error("quotaExceeded")])
+def test_a_passing_problem_keeps_what_was_known(google, answer):
+    answers, _asked = google
+    _signed_in(channel="Me", problem="", editable=["PLmine"], foreign=["PLother"])
+    before = yt.account(CFG)
+    answers["TOKEN"] = {"access_token": "a", "expires_in": 3599}
+    answers["GET channels"] = {"items": [{"id": "UCme", "snippet": {"title": "Me"}}]}
+    answers["GET playlists"] = answer
+    who = yt.refresh_account(CFG, [PLAYLIST])
+    assert who["unchecked"] and who["problem"] == "" and yt.account(CFG) == before
+
+
+def test_signed_out_during_a_check_stays_signed_out(google, monkeypatch):
+    _signed_in()
+    monkeypatch.setattr(yt, "call", lambda *_a, **_k: yt._file().unlink(missing_ok=True) or {
+        "items": [{"id": "UCme", "snippet": {"title": "Me", "channelId": "UCme"}}]})
+    with pytest.raises(yt.AccountError, match="meanwhile"):
+        yt.refresh_account(CFG, [PLAYLIST])
+    assert yt.account(CFG) is None
+
+
+def _days_ago(n: float) -> str:
+    return yt._stamp(datetime.now() - timedelta(days=n))
+
+
+def test_after_seven_days_the_sign_in_is_checked_once(google):
+    answers, asked = google
+    _signed_in(signed_in=_days_ago(6.9))
+    yt.check_ended(CFG)
+    assert asked == []  # too early
+    _signed_in(signed_in=_days_ago(7.1))
+    answers["TOKEN"] = [OSError("offline"), {"access_token": "a", "expires_in": 3599}]
+    yt.check_ended(CFG)
+    assert not yt.account(CFG).get("ended")  # not reached: asked again
+    yt.check_ended(CFG)
+    yt.check_ended(CFG)
+    assert len(asked) == 2 and yt.account(CFG)["outlived"]  # it isn't one of the 7-day kind
+
+
+def test_a_sign_in_that_ended_after_seven_days_is_noticed(google, monkeypatch):
+    answers, asked = google
+    monkeypatch.setattr(yt, "_access", ("kept", 9e12))  # an access token still kept doesn't hide it
+    _signed_in(signed_in=_days_ago(7.1))
+    answers["TOKEN"] = _http_error(400, ENDED)
+    yt.check_ended(CFG)
+    yt.check_ended(CFG)
+    assert yt.account(CFG)["ended"] and len(asked) == 1 and yt._access[0] == ""
+
+
+def test_the_end_google_names_counts_and_an_old_sign_in_is_asked_at_once(google):
+    answers, asked = google
+    _signed_in(signed_in=_days_ago(8), ends=_days_ago(-1))
+    yt.check_ended(CFG)
+    assert asked == []
+    _signed_in()  # from before the time of the sign-in was noted
+    answers["TOKEN"] = {"access_token": "a", "expires_in": 3599}
+    yt.check_ended(CFG)
+    yt.check_ended(CFG)
+    who = yt.account(CFG)
+    assert len(asked) == 1 and who["signed_in"] and not who.get("outlived")

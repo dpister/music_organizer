@@ -1,0 +1,10 @@
+{# On every page (base.html): Google ended the YouTube sign-in (youtube_access().ended). Asked for again: it can end while
+   a page is open, and goes when you are back from signing in. #}
+<div id="yt-ended" hx-get="/app/youtube/notice" hx-trigger="focus from:window, every 60s" hx-swap="outerHTML">
+  {% if yt.ended %}<div class="banner warn row">
+    <span>{{ icon('triangle-alert') }} <strong>Your YouTube sign-in has ended.</strong> LibSync can't change your YouTube playlists until
+      you sign in again.</span>
+    <a class="btnlike" href="/app/youtube/connect" target="_blank" rel="noopener">{{ L.youtube_sign_in }}</a>
+    <button type="button" hx-post="/app/youtube/notice/close" hx-target="#yt-ended" hx-swap="outerHTML">{{ L.youtube_notice_close }}</button>
+  </div>{% endif %}
+</div>
