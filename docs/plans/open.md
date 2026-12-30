@@ -3,6 +3,9 @@
 Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
 don't write, the open code review points; after the full library import).
 
+Planned: [youtube-sign-in.md](youtube-sign-in.md) (a sign-in that ended, playlists of other channels, YouTube first then
+LibSync, the sign-in window).
+
 ## Code
 - Cleaning up legacy code by allowing to wipe the histories of songs once 
 
