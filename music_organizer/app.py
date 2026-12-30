@@ -2071,7 +2071,7 @@ def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the son
             if left else ""}
 
 
-templates.env.globals["swap_help"] = swap_help
+templates.env.globals.update(swap_help=swap_help, quoted=_quoted)
 
 
 def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:

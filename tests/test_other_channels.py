@@ -178,3 +178,20 @@ def test_what_only_another_channel_has_is_greyed_out(env, session, two):
     r = app_module.track_view(session, env, session.get(Track, t.id))
     for ask in (app_module.ask_delete_song(access, r), app_module.ask_local_only(access, True, r)):
         assert "they aren't playlists of the channel" in html.unescape(str(ask)).replace("\\u2019", "'")
+
+
+def test_many_playlists_are_cut_short(env, session, two):
+    """Three names, then how many more: in the tick boxes and on the Import page."""
+    t, mine, theirs, _yt = two
+    more = [create_playlist(session, f"Mix {n}", f"https://www.youtube.com/playlist?list=PLx{n}") for n in range(1, 5)]
+    session.commit()
+    for pl in more:
+        untracked.compare(session, pl, [entry(A, "LiSA - Gurenge")])
+    session.commit()
+    only(["PL2", *(f"PLx{n}" for n in range(1, 5))])
+    listed_in(session, mine.id, theirs.id, *(pl.id for pl in more))
+    access = app_module.youtube_access(load_config())
+    r = app_module.track_view(session, env, session.get(Track, t.id))
+    assert " and 2 more: they don't belong to your channel)" in html.unescape(str(app_module.ask_delete_song(access, r))).encode().decode("unicode_escape", "ignore")
+    with TestClient(app) as client:
+        assert 'data-playlists="“Mine”" data-theirs="“Theirs”, “Mix 1”, “Mix 2” and 2 more" data-several' in text(client, "/import/untracked")

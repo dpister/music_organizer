@@ -83,11 +83,11 @@
     const one = (r, many) => r.length === 1 ? `“${r[0].dataset.name}”` : `${r.length} ${many}`, are = r => r.length === 1 ? 'is' : 'are';
     const names = [...new Set(videos.map(r => r.dataset.playlists))], dead = videos.filter(r => r.hasAttribute('data-dead'));
     const text = [], note = [], theirs = [...new Set(videos.filter(r => r.dataset.theirs).map(r => r.dataset.theirs))];
-    if (theirs.length === 1) note.push(`Not removed from “${theirs[0]}”, which doesn't belong to your channel.`);
+    if (theirs.length === 1) note.push(`Not removed from ${theirs[0]}, which ${videos.some(r => r.hasAttribute('data-several')) ? "don't" : "doesn't"} belong to your channel.`);
     else if (theirs.length) note.push("Not removed from playlists that don't belong to your channel.");
     if (locked.length) note.push(`${one(locked, 'videos')} ${locked.length === 1 ? 'stays: it is' : 'stay: they are'} only in playlists that don't belong to your channel.`);
     if (videos.length) {
-      text.push(`${one(videos, 'videos')} ${are(videos)} removed from ${names.length === 1 ? `“${names[0]}”` : 'your playlists'} on YouTube.`);
+      text.push(`${one(videos, 'videos')} ${are(videos)} removed from ${names.length === 1 ? names[0] : 'your playlists'} on YouTube.`);
       note.push('There is no undo on YouTube: you would have to add ' + (videos.length === 1 ? 'the video' : 'the videos') + ' to the playlist again there.');
       if (dead.length) note.push((videos.length === 1 ? 'This video is gone from YouTube, so it' : `${dead.length} of them ${are(dead)} gone from YouTube and`) + ' can never be added again.');
     }
