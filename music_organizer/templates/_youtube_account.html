@@ -1,5 +1,6 @@
 {# Who is signed in to YouTube. Read again when you come back from Google's page (the window gets the focus).
    check_account: Settings was just opened, YouTube is asked in the background. #}
+{% macro names(playlists) %}<ul class="namelist small">{% for name in playlists %}<li title="{{ name }}">{{ name }}</li>{% endfor %}</ul>{% endmacro %}
 <div id="ytaccount-state" class="stack tight" {% if account and check_account %}hx-post="/app/youtube/test" hx-trigger="load"{% else %}hx-get="/app/youtube/status" hx-trigger="focus from:window"{% endif %} hx-swap="outerHTML">
   {% if account %}
     {% if account.problem %}<span class="small err">{{ icon('triangle-alert') }} {{ account.problem }}</span>
@@ -7,8 +8,11 @@
       {%- if account.ends %} <span class="muted">until {{ account.ends.strftime('%Y-%m-%d %H:%M') }}</span>{% endif %}</span>{% endif %}
     {% if account.unchecked %}<span class="muted small">Not checked just now: {{ account.unchecked }}</span>{% endif %}
     {% if account.problem %}{# which playlists are yours doesn't matter now #}
-    {% else %}{% if account.editable %}<span class="muted small">Can change: {{ account.editable|join(', ') }}</span>{% endif %}
-    {% if account.foreign %}<span class="small err">Not a playlist of this channel: {{ account.foreign|join(', ') }}. Sign in with the channel that owns it.</span>{% endif %}{% endif %}
+    {% else %}{% if account.editable %}<span class="small">LibSync can change {{ 'this playlist' if account.editable|length == 1 else 'these %d playlists'|format(account.editable|length) }} on YouTube:</span>
+    {{ names(account.editable) }}{% endif %}
+    {% if account.foreign %}{% set one = account.foreign|length == 1 %}
+    <span class="small err">LibSync can't change {{ 'this playlist' if one else 'these %d playlists'|format(account.foreign|length) }} on YouTube, because {{ "it doesn't" if one else "they don't" }} belong to the channel you signed in with:</span>
+    {{ names(account.foreign) }}{% endif %}{% endif %}
     <div class="row">
       <button type="button" hx-post="/app/youtube/test" hx-target="#ytaccount-state" hx-swap="outerHTML">{{ L.youtube_test }}</button>
       <a class="btnlike" href="/app/youtube/connect" target="_blank" rel="noopener">{{ icon('external-link') }} Sign in again</a>

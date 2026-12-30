@@ -1301,7 +1301,8 @@ def test_youtube_sign_in(env, session, monkeypatch):
         assert "still switched off" in page and sent[0][1]["code_verifier"]
         enabled[0] = True
         status = client.post("/app/youtube/test").text
-        assert "My channel" in status and "Can change: Mine" in status and "Not a playlist of this channel: Theirs" in status
+        assert "My channel" in status and status.index("LibSync can change this playlist") < status.index("Mine") \
+            < status.index("LibSync can't change this playlist") < status.index("Theirs")
         assert "My channel" in client.get("/settings?tab=computer").text
         client.post("/app/youtube/disconnect")
         assert sent[-1][0] == youtube_account.REVOKE and "Not signed in" in client.get("/app/youtube/status").text

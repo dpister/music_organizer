@@ -566,6 +566,9 @@ button.htmx-request .busy { display: inline; }
 #services .pagehead { margin-bottom: 20px; }
 #services { margin-bottom: 44px; }
 .pagehead.narrow { margin-bottom: 8px; }
+/* names of playlists (Settings): two columns; many of them scroll */
+.namelist { margin: 0 0 6px; padding: 0 0 0 18px; max-height: 132px; overflow-y: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 2px 26px; color: var(--muted); font-weight: 400; }
+.namelist li { overflow-wrap: anywhere; }
 #save-state.err { width: auto; font-size: 12px; }
 
 /* every page starts at the same height: its heading in a .pagehead as tall as one with a button (Playlists) */
