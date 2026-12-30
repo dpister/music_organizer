@@ -1349,8 +1349,10 @@ def test_owners_are_read_for_a_new_playlist_and_kept_by_its_id(env, session, mon
 
 
 def test_an_ended_sign_in_shows_on_every_page_until_closed(env, session, monkeypatch):
-    signed_in(env, monkeypatch)
+    """Signing in is optional: who never did, or signed out, never sees it."""
     with TestClient(app) as client:
+        assert "sign-in has ended" not in client.get("/playlists").text + client.get("/app/youtube/notice").text
+        signed_in(env, monkeypatch)
         assert "sign-in has ended" not in client.get("/playlists").text
         youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "over", "ended": True})
         assert "sign-in has ended" in client.get("/playlists").text
@@ -1359,6 +1361,9 @@ def test_an_ended_sign_in_shows_on_every_page_until_closed(env, session, monkeyp
         client.post("/app/youtube/notice/close")
         assert "sign-in has ended" not in client.get("/playlists").text
         assert "sign in again" in app_module.youtube_access(load_config()).why  # closed, still ended
+        youtube_account._save({"client_id": "one", "refresh_token": "RT", "problem": "over", "ended": True})
+        youtube_account._file().unlink()  # signed out
+        assert "sign-in has ended" not in client.get("/playlists").text
 
 
 # ---------- every video, through the YouTube account ----------
