@@ -820,7 +820,12 @@ table.searchlog th .small { text-transform: none; letter-spacing: 0; margin-left
 .picker-head { justify-content: space-between; flex-wrap: nowrap; }
 .picker-head h3 { margin: 0; }
 .picker-head .icon-btn { background: transparent; border-color: transparent; padding: 4px; }
-.picker .preview img.thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: 40vh; object-fit: cover; display: block; background: #000; }  /* (4:3 thumbnails have black bars) the buttons stay in view */
+.picker-top { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; }
+.picker-top img.thumb { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; display: block; background: #000; }  /* (4:3 thumbnails have black bars) */
+.picker-top strong { overflow-wrap: anywhere; }
+.picker-nav { margin-top: auto; gap: 8px; }
+@media (max-width: 560px) { .picker-top { grid-template-columns: 1fr; } }
+.picker .audio-row audio { height: 40px; }
 .picker .audio-row { flex-wrap: nowrap; }
 .picker .audio-row audio { flex: 1; min-width: 0; }
 .picker .audio-row.ready .spinner, .picker .audio-row.failed .spinner { display: none; }

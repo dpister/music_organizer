@@ -21,8 +21,22 @@
     {% if current and current.video_state %}<br>The song's video: {{ current.title or current.external_id }}{% if current.uploader %} ({{ current.uploader }}){% endif %}, {{ (current.unavailable_reason or 'no longer played').rstrip('.') }}.{% endif %}</p>
 
   {% if best %}
-  <div class="preview stack tight">
+  {# the picture, and beside it what it is and the way to the other ones: keeps the window low #}
+  <div class="picker-top">
     <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"></a>
+    <div class="stack tight">
+      <a href="{{ best.url }}" target="_blank" rel="noopener"><strong>{{ best.title or best.external_id }}</strong></a>
+      <span class="muted small">{{ best.uploader }}{% if best.duration %} · {{ mmss(best.duration) }}{% endif %}{% if more > 0 %} · {{ more }} more found{% endif %}</span>
+      {% include "_picker_sound.html" %}
+      <div class="row picker-nav">
+        {{ back() }}
+        {% if after %}<button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ after.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_next }}</button>
+        {% else %}<button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/else" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
+          title="None of these sources is the song: they are never suggested again (Wrong sources on the song page), and YouTube is searched again">{{ L.video_next_search }}</button>{% endif %}
+      </div>
+    </div>
+  </div>
+  <div class="preview stack tight">
     {% if not best.alive %}<span class="muted small">This source is gone: {{ (best.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}. If you use it, the song's video is gone too.</span>
     {% else %}
     {# the audio is usually here already (fetched after the search); else the circle turns until it can play #}
@@ -41,24 +55,12 @@
     </div>{% endif %}
     <span class="muted small failed-note">No preview: the audio couldn't be fetched. Watch it on YouTube (click the picture).</span>
   </div>
-  <div class="stack tight">
-    <a href="{{ best.url }}" target="_blank" rel="noopener"><strong>{{ best.title or best.external_id }}</strong></a>
-    <span class="muted small">{{ best.uploader }}{% if best.duration %} · {{ mmss(best.duration) }}{% endif %}</span>
-    {% include "_picker_sound.html" %}
-  </div>
-  <div class="row end">
-    {{ back() }}
-    {% if after %}<button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ after.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_next }}</button>
-    {% else %}<button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/else" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
-      title="None of these sources is the song: they are never suggested again (Wrong sources on the song page), and YouTube is searched again">{{ L.video_next_search }}</button>{% endif %}
-  </div>
   {{ file_choice() }}
   <div class="row end">
     <button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/local" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ local_help }}">{{ L.video_local }}</button>
     <button type="button" class="primary" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/youtube" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ youtube_help }}"{% if no_swap %} disabled{% endif %}>{{ L.video_youtube }}</button>
   </div>
   {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ icon('triangle-alert') }}<span>{{ swap.left }}</span></p>{% endif %}
-  {% if more > 0 %}<p class="muted small">{{ more }} more found.</p>{% endif %}
 
   {% elif searching %}
   <div hx-get="/tracks/{{ t.id }}/picker" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
