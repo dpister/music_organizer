@@ -1,0 +1,27 @@
+{# The outage window (docs/outages.md): a job of several songs, a service it needs doesn't respond. o: outages.state #}
+{% set many = o.services|length > 1 %}{% set them = 'them' if many else 'it' %}{% set asking = o.mode == 'asking' %}
+{% set limit = 'after midnight, when the daily budget starts again' if o.budget else o.hours ~ ' hours' %}
+<h3>{{ icon('triangle-alert', 'warn') }} {{ o.title }}</h3>
+<p>{{ o.label }}{% if o.songs %}: <strong>{{ o.songs }} song{{ '' if o.songs == 1 else 's' }} left</strong>{% endif %}.
+  {% if o.mode == 'waiting' %}LibSync is waiting for {{ o.names }}, until {{ o.until }} at the latest.
+  {% elif o.mode == 'skipping' %}LibSync goes on without {{ o.names }}.
+  {% else %}The job is paused until you decide.{% endif %}</p>
+<table class="plain outagelist">
+  <tr><th>Service</th><th>Problem</th><th>Without it</th></tr>
+  {% for s in o.services %}<tr><td><strong>{{ s.name }}</strong></td><td>{{ s.why[0]|upper }}{{ s.why[1:] }}</td><td>{{ s.cost }}</td></tr>{% endfor %}
+</table>
+{% macro choice(key, text) %}
+<button type="button" class="outagechoice{% if asking and o.default == key %} default{% endif %}"{% if asking and o.default == key %} autofocus{% endif %} data-answer="{{ key }}">
+  <strong>{{ L['outage_' ~ key] }}{% if key == 'continue' %} {{ them }}{% endif %}{% if asking and o.default == key %} <span class="pill">chosen in <span data-part="left"></span></span>{% endif %}</strong>
+  <span>{{ text }}</span>
+</button>
+{% endmacro %}
+<div class="outagechoices" data-job="{{ o.job_id }}" data-question="{{ o.question }}" {% if asking %}data-seconds="{{ o.seconds }}"{% endif %}>
+  {% if o.mode != 'waiting' %}{{ choice('wait', 'The job goes on by itself when ' ~ ('they respond' if many else 'it responds') ~ ' again. LibSync asks every ' ~ o.minutes ~ ' minutes'
+     ~ (' until ' ~ limit if o.budget else ', for up to ' ~ limit) ~ '. After that it ' ~ ('stops' if o.default == 'wait' else 'goes on without ' ~ them) ~ '. Other jobs of several songs wait too.') }}{% endif %}
+  {% if o.mode != 'skipping' %}{{ choice('continue', ('Nearly every song will be affected, see above. ' if o.default == 'wait' else 'The other services are still asked. ')
+     ~ 'If ' ~ ('they respond' if many else 'it responds') ~ ' again before the job ends, the affected songs are done again.') }}{% endif %}
+  {{ choice('stop', 'Finished songs keep their result, the ' ~ (o.songs ~ ' left' if o.songs else 'others') ~ ' stay as they are.') }}
+</div>
+<div class="row end"><span class="muted small">{% if asking %}You can still change it later in the jobs panel.{% endif %}</span><span class="spacer"></span>
+  <button type="button" onclick="this.closest('dialog').close()">Close</button></div>

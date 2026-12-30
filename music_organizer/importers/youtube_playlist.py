@@ -10,7 +10,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Playlist, Source, Track, utcnow
 from music_organizer.metadata import http
-from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
+from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.services.library import add_to_playlist, create_playlist
 from music_organizer.services.naming import detect
 from music_organizer.sources.ytdlp import base_opts, entry_is_dead, entry_state, has_cookies, watch_url
@@ -137,14 +137,14 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
         update_known(session, source, entry, report)
         return session.get(Track, source.track_id)
 
-    # Online first, then the writes: no write lock while waiting (services/replay.py). detect() asks the anime
-    # databases before it writes its names.
+    # Online first, then the writes: no write lock while waiting (services/replay.py). The search that follows an import
+    # looks the names up; only without one (music_db_lookup off) the anime databases are asked here.
     img = fetch_image([*youtube_thumbnail_urls(vid), _best_thumb(entry)]) if fetch_covers and not dead else None
     if dead:
         track = Track(title=f"Unavailable video ({vid})", name_source="")
     else:
         d = detect(entry.get("title") or "", entry.get("channel") or entry.get("uploader") or "", cfg,
-                   session, default_category, entry.get("description") or "")
+                   session, default_category, entry.get("description") or "", lookup=not cfg.music_db_lookup)
         track = Track(**d.values, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source)
         report.notes.update(d.notes)
     session.add(track)
@@ -161,7 +161,8 @@ def import_entry(session: Session, cfg: Config, entry: dict[str, Any], report: I
     track.preferred_source_id = source.id
     if img:
         try:
-            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img),
+                                          cover_origin("youtube", youtube_thumbnail_urls(vid)))
             track.cover_source = "youtube"
         except Exception:
             pass

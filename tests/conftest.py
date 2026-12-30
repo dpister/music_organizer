@@ -129,6 +129,14 @@ def _no_artist_lookups(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _services_respond(monkeypatch):
+    """The small question a job of several songs asks each service (services/outages.py): all respond, nothing is
+    asked. tests/test_outage_window.py says otherwise."""
+    from music_organizer.services import outages
+    monkeypatch.setattr(outages, "responds", lambda service: True)
+
+
+@pytest.fixture(autouse=True)
 def _no_online_while_writing(monkeypatch):
     """Going online while holding the database write lock is an error in tests (services/replay.py)."""
     from music_organizer.services import replay

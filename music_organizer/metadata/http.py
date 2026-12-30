@@ -33,6 +33,7 @@ UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
 TIMEOUTS = {"archive": 45}  # the Wayback Machine takes its time to serve an old copy
 DOWN_PAUSE = 300
+SILENT_FOR = 600  # seconds a failure counts as "just now" (recently_silent)
 REPEAT_AFTER = (1.0, 3.0)  # seconds before a short failure (_short_failure) is asked again
 
 
@@ -184,12 +185,16 @@ _asking = threading.local()  # .log: an AskLog while asking() runs in this threa
 
 @contextmanager
 def asking(log: AskLog) -> Iterator[None]:
+    """Nested: the outer log gets everything too (a job watches its songs: services/outages.py)."""
     outer = getattr(_asking, "log", None)
     _asking.log = log
     try:
         yield
     finally:
         _asking.log = outer
+        if outer is not None and outer is not log:
+            for (step_name, service), a in log.asked.items():
+                outer.note(service, a.error, step_name)
 
 
 @contextmanager
@@ -220,6 +225,15 @@ def note_outage(provider: str, e: Exception) -> None:
     log = getattr(_asking, "log", None)
     if log is not None:
         log.note(provider, error_words(provider, e) if is_outage(e) else "")
+
+
+def note_result(provider: str, error: str = "") -> None:
+    """How a call went that didn't come from get_bytes (yt-dlp), for asking() and the service's last known state.
+    error: why it gave no answer ("": it did)."""
+    _note_status(provider, not error, error)
+    log = getattr(_asking, "log", None)
+    if log is not None:
+        log.note(provider, error)
 
 
 def unusable(e: Exception) -> bool:
@@ -457,11 +471,39 @@ def status_report() -> list[dict]:
 
 def is_down(provider: str) -> bool:
     """Is the provider paused after a failure, or today's budget used up?"""
+    return budget_used(provider) or _down_until.get(provider, 0) > time.monotonic()
+
+
+def budget_used(provider: str) -> bool:
+    """Today's calls are used up: nothing is asked before midnight."""
     lim = _limit(provider)
     with _lock:
         _load_usage()
-        used = lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day
-    return used or _down_until.get(provider, 0) > time.monotonic()
+        return lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day
+
+
+def last_error(provider: str) -> str:
+    """Why the service didn't respond the last time it was asked ("": it did, or it was never asked)."""
+    if budget_used(provider):
+        return "today's budget is used up"
+    with _lock:
+        last = (_usage.get("status") or {}).get(provider) or {"ok": True}
+    return "" if last["ok"] else last.get("note") or "no answer"
+
+
+def recently_silent() -> dict[str, float]:
+    """{service: seconds since} for those that didn't respond the last time they were asked, if that was less than
+    SILENT_FOR ago."""
+    with _lock:
+        _load_usage()
+        now = time.time()
+        return {p: now - s["at"] for p, s in (_usage.get("status") or {}).items()
+                if not s["ok"] and now - s["at"] < SILENT_FOR}
+
+
+def lift_pauses() -> None:
+    """You want to ask again now: no service is skipped because of a failure a moment ago."""
+    _down_until.clear()
 
 
 def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None) -> dict:

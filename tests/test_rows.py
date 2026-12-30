@@ -289,7 +289,7 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
 def test_age_restricted_needs_action_only_while_it_cant_be_downloaded(env, session):
     lib = load_config().library_path
     for i in (1, 2):
-        session.add(Track(id=i, title=f"Song {i}", user_approved=True, cover_source="none"))
+        session.add(Track(id=i, title=f"Song {i}", user_approved=True, data_approved=True, cover_source="none"))
         session.flush()
         session.add(Source(track_id=i, external_id=f"v{i}", url=f"https://youtu.be/v{i}", video_state="age"))
     session.add(AudioFile(track_id=2, path="Song 2.opus"))
@@ -306,7 +306,7 @@ def test_local_only_song_needs_no_video(env, session):
     lib = load_config().library_path
     lib.mkdir(parents=True, exist_ok=True)
     for i, name in enumerate(("no video", "gone", "no file", "plays"), start=1):
-        session.add(Track(id=i, title=name, user_approved=True, cover_source="none"))
+        session.add(Track(id=i, title=name, user_approved=True, data_approved=True, cover_source="none"))
         session.flush()
         if name != "no file":
             session.add(AudioFile(track_id=i, path=f"{i}.mp3"))
@@ -340,7 +340,7 @@ def test_local_only_song_needs_no_video(env, session):
 
 def test_number_at_library_is_unresolved_or_not_downloaded(env, session, monkeypatch):
     monkeypatch.setattr(app_module, "_library_kept", None)
-    session.add_all([Track(id=i, title=f"Song {i}", user_approved=True, cover_source="none") for i in (1, 2)])
+    session.add_all([Track(id=i, title=f"Song {i}", user_approved=True, data_approved=True, cover_source="none") for i in (1, 2)])
     session.commit()
     with TestClient(app) as client:
         assert client.get("/library-state").json()["counts"]["fix"] == app_module.library_count() == 2  # no video

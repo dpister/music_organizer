@@ -4,6 +4,7 @@ deleted and is imported again from its file is the song it was.
 {"v": 1,
  "audio": "youtube:<id>",      the source the sound came from, if it isn't the song's video (SOURCE_ID)
  "sources": [{"id": ..., "title", "channel", "length", "origin", "replacement", "state", "reason", "url"}],
+ "db_only": true,              "Approve DB" without "Approve Data" (before it was kept, approving the DB approved both)
  "song": {...}}                the columns in KEPT that aren't empty: Info, hints, locks, approvals, database entry
 
 `pack` writes it (library.tag_data_for), `unpack` reads it, `restore_sources` / `restore_song` apply it (importers/files.py).
@@ -18,16 +19,17 @@ from typing import Any
 from sqlmodel import Session, select
 
 from music_organizer.db.models import EDITABLE_FIELDS, AudioFile, Source, Track
-from music_organizer.services import search_log
+from music_organizer.services import automatic, search_log, verified
 from music_organizer.sources.ytdlp import set_video_state, watch_url
 
 VERSION = 1
 # Columns of Track; title, artist, series, category, variant and year are in the file's ordinary tags.
 KEPT = ("theme", "series_id", "category_source", "name_source", "name_source_url", "locked_fields", "hinted_fields",
-        "user_approved", "db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_dirty", "db_reset", "db_rejected",
-        "data_status", "data_note", "data_approved", "cover_source", "file_tags", "local_only", "incomplete")
-_TYPES = {"series_id": int, "file_tags": dict, "incomplete": dict, "locked_fields": list, "hinted_fields": list, "db_rejected": list}
-_TYPES |= dict.fromkeys(("user_approved", "db_dirty", "db_reset", "data_approved", "local_only"), bool)
+        "user_approved", "db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_dirty", "db_rejected",
+        "data_status", "data_note", "data_approved", "cover_source", "file_tags", "local_only", "incomplete", "auto_values",
+        "data_open")
+_TYPES = {"series_id": int, "file_tags": dict, "incomplete": dict, "auto_values": dict, "data_open": dict, "locked_fields": list, "hinted_fields": list, "db_rejected": list}
+_TYPES |= dict.fromkeys(("user_approved", "db_dirty", "data_approved", "local_only"), bool)
 _ORIGINS, _STATES = ("", "search", "link", "merge"), ("gone", "blocked", "members", "age")
 _ID = re.compile(r"(\w+):(\S+)")
 
@@ -53,6 +55,8 @@ def pack(session: Session, track: Track, video: Source | None, f: AudioFile | No
     if sources:
         info["sources"] = sources
     info["song"] = {k: v for k in KEPT if (v := getattr(track, k))}
+    if track.user_approved and not track.data_approved:
+        info["db_only"] = True
     return json.dumps(info, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
@@ -66,6 +70,7 @@ def unpack(text: str) -> dict[str, Any]:
         return {}
     sources, song = info.get("sources"), info.get("song")
     return {"audio": _text(info.get("audio")), "song": song if isinstance(song, dict) else {},
+            "db_only": info.get("db_only") is True,
             "sources": [u for u in (sources if isinstance(sources, list) else [])
                         if isinstance(u, dict) and _ID.fullmatch(_text(u.get("id")))]}
 
@@ -125,9 +130,15 @@ def restore_song(track: Track, info: dict[str, Any], tags: Any) -> bool:
             value = _link(value)
         if name == "incomplete":
             value = search_log.clean(value)
+        if name == "auto_values":
+            value = automatic.clean(value)
+        if name == "data_open":
+            value = verified.clean(song.get(name))
         setattr(track, name, value)
     if track.db_status == "unavailable":
         track.db_status = ""
+    if track.user_approved and not info["db_only"]:
+        track.data_approved = True
     track.title, track.artist, track.series = tags.title or track.title, tags.artist, tags.album
     track.category, track.variant = tags.genre or track.category, tags.variant or track.variant
     track.year = tags.year

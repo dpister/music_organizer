@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any
 
 from music_organizer.config import Config, local_dir
@@ -76,12 +78,13 @@ def download(url: str, cfg: Config, cookies: bool = False, **extra: Any) -> dict
         http.acquire("youtube")
         with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, **(extra | more))) as ydl:
             return ydl.extract_info(url, download=True)
-    try:
-        return fetch(source_address="0.0.0.0", socket_timeout=10, retries=1)
-    except yt_dlp.utils.DownloadError as e:
-        if not any(word in str(e).lower() for word in _CONNECTION):
-            raise
-        return fetch()
+    with _asking_youtube():
+        try:
+            return fetch(source_address="0.0.0.0", socket_timeout=10, retries=1)
+        except yt_dlp.utils.DownloadError as e:
+            if not any(word in str(e).lower() for word in _CONNECTION):
+                raise
+            return fetch()
 
 
 def ffmpeg_available(cfg: Config) -> bool:
@@ -113,6 +116,34 @@ _ERROR_STATES: list[tuple[str, tuple[str, ...]]] = [
     ("gone", ("private video", "video is private", "has been removed", "been terminated", "no longer available",
               "copyright claim", "violating youtube", "video unavailable", "does not exist", "deleted video")),
 ]
+
+
+def no_answer(message: str) -> str:
+    """Why YouTube didn't respond, in a few words; "" for an error that is an answer about the video (or an unknown
+    one)."""
+    low = message.lower()
+    if "not a bot" in low:
+        return "it takes LibSync for a bot"
+    if any(k in low for k in ("try again later", "http error 429", "too many requests")):
+        return "too many requests"
+    return "no connection" if any(k in low for k in _ERROR_STATES[0][1] if k != "requested format is not available") else ""
+
+
+@contextmanager
+def _asking_youtube() -> Iterator[None]:
+    """One question to YouTube through yt-dlp: whether it responded is noted (http.note_result)."""
+    import yt_dlp  # noqa: PLC0415
+
+    from music_organizer.metadata import http  # noqa: PLC0415
+    try:
+        yield
+    except http.LimitReached as e:
+        http.note_outage("youtube", e)
+        raise
+    except yt_dlp.utils.DownloadError as e:
+        http.note_result("youtube", no_answer(str(e)))
+        raise
+    http.note_result("youtube")
 
 
 def classify_error(message: str) -> tuple[str, str]:
@@ -229,11 +260,12 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
 
     from music_organizer.metadata import http  # noqa: PLC0415
     log = _CollectingLogger()
-    http.acquire("youtube")
     try:
-        with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, skip_download=True, noplaylist=True,
-                                        ignore_no_formats_error=True, logger=log)) as ydl:
-            info = ydl.extract_info(url, download=False) or {}
+        with _asking_youtube():
+            http.acquire("youtube")
+            with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, skip_download=True, noplaylist=True,
+                                            ignore_no_formats_error=True, logger=log)) as ydl:
+                info = ydl.extract_info(url, download=False) or {}
     except yt_dlp.utils.DownloadError as e:
         state, reason = classify_error(str(e))
         return None, state, reason or _called_unavailable([str(e)])
@@ -243,6 +275,8 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
             if state:
                 return (info if state == "age" else None), state, reason
         if not info.get("duration"):
+            if silent := no_answer(" ".join(log.messages)):
+                http.note_result("youtube", silent)
             return None, "", _called_unavailable(log.messages)  # nothing known about the video
     return info, info_state(info), ""
 
@@ -250,9 +284,8 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
 def _called_unavailable(messages: list[str]) -> str:
     """YouTube's "This video is unavailable": what it says of an id that is no video. Not enough to mark a known
     video as gone, but an answer. "" if it says nothing like it, or to try again later."""
-    text = " ".join(messages).lower()
-    unsure = any(k in text for k in _ERROR_STATES[0][1] if k != "requested format is not available")
-    return "This video is unavailable" if "video is unavailable" in text and not unsure else ""
+    text = " ".join(messages)
+    return "This video is unavailable" if "video is unavailable" in text.lower() and not no_answer(text) else ""
 
 
 def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:
@@ -260,9 +293,10 @@ def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:
     import yt_dlp  # noqa: PLC0415
 
     from music_organizer.metadata import http  # noqa: PLC0415
-    http.acquire("youtube")
-    with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat=True, skip_download=True)) as ydl:
-        info = ydl.extract_info(f"ytsearch{n}:{query}", download=False) or {}
+    with _asking_youtube():
+        http.acquire("youtube")
+        with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat=True, skip_download=True)) as ydl:
+            info = ydl.extract_info(f"ytsearch{n}:{query}", download=False) or {}
     return [e for e in info.get("entries") or [] if e and e.get("id")]
 
 

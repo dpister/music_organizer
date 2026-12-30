@@ -11,11 +11,12 @@ from music_organizer.db.models import Track
 from music_organizer.metadata import http
 
 # The steps of a search (http.step), as the song page names them; it lists them in the order they were asked
-STEPS = {"names": "Which song is it? (the anime in the video title)", "entry": "Database entry", "anime": "Anime, opening / ending",
+STEPS = {"video": "The video's title",
+         "names": "Which song is it? (the anime in the video title)", "entry": "Database entry", "anime": "Anime, opening / ending",
          "producer": "Producer", "latin": "Names in Latin letters", "cover": "Cover",
          "details": "Other details (is the channel an artist)"}
 # Which steps' failures leave a step open
-CAUSES = {"entry": ("names", "entry"), "anime": ("anime",), "producer": ("producer",),
+CAUSES = {"video": ("video",), "entry": ("video", "names", "entry"), "anime": ("anime",), "producer": ("producer",),
           "latin": ("latin",), "cover": ("cover",)}
 # The fields of the table "Unverified fields", in its order
 FIELDS = {"title": "Title", "artist": "Artist", "series": "Series", "theme": "Info", "year": "Year", "cover": "Cover"}
@@ -87,15 +88,26 @@ def _did_not_respond(services: list[str]) -> str:
 
 
 def unverified_fields(track: Track) -> list[dict[str, Any]]:
-    """The fields the open steps left unverified: [{"name", "value", "why": [reasons]}]. Fields you locked are yours."""
+    """The fields the open steps left unverified: [{"name", "value", "why": [reasons]}]."""
+    why = reasons(track)
+    return [{"name": name, "value": "" if field == "cover" else getattr(track, field), "why": why[field]}
+            for field, name in FIELDS.items() if field in why]
+
+
+def reasons(track: Track) -> dict[str, list[str]]:
+    """{field: why an open step left it unverified}. Fields you locked are yours."""
     from music_organizer.services.matching import unreadable  # noqa: PLC0415 - (it writes the log)
     now = track.incomplete or {}
-    open_steps, why = now.get("open", []), {}
+    why: dict[str, list[str]] = {}
+    open_steps = now.get("open", [])
 
     def add(field: str, reason: str) -> None:
         if not track.is_locked(field):
             why.setdefault(field, []).append(reason[0].upper() + reason[1:])
 
+    if "video" in open_steps:
+        for field in ("title", "artist", "series", "theme"):
+            add(field, f"searched with the names in the file, not the video's: {_did_not_respond(_silent(now, 'video'))}")
     if "entry" in open_steps:
         source = track.db_source or "a database"
         origin = (f"Best guess from an unsure {source} entry" if track.db_status == "doubt"
@@ -121,8 +133,7 @@ def unverified_fields(track: Track) -> list[dict[str, Any]]:
                 add(field, f"no name in Latin letters: {_did_not_respond(asked)}")
     if "cover" in open_steps:
         add("cover", f"couldn't be loaded: {_did_not_respond(_silent(now, *CAUSES['cover']))}")
-    return [{"name": name, "value": "" if field == "cover" else getattr(track, field), "why": why[field]}
-            for field, name in FIELDS.items() if field in why]
+    return why
 
 
 def view(track: Track) -> dict[str, Any] | None:

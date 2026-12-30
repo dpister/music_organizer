@@ -1,0 +1,414 @@
+"""A service that doesn't respond during a job of several songs: LibSync asks you what to do (docs/outages.md).
+
+    for done, tid in outages.songs(ctx, track_ids, outages.SEARCH, needs, again=lambda tid: ...):
+        ...one song...
+
+- Before the first song every service in `needs` is asked one small question; after each song the ones that didn't
+  respond to it are. Still silent: the outage window opens (`ask`) and the job waits for your answer: Wait, Continue
+  without, Stop. No answer within ASK_FOR: the default, by what the job can still do without them (`Work.vital`).
+- Between two songs only: a song is never left half-way. The ones a silent service cost something (`again`) are done
+  again when it is back: right after waiting, else at the end of the job.
+- A job of one song never asks.
+"""
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import uuid
+from collections import deque
+from collections.abc import Callable, Hashable, Iterable, Iterator
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
+from typing import Any, TypeVar
+
+from music_organizer.metadata import http
+from music_organizer.services import jobs
+from music_organizer.services.search_log import service_name
+
+log = logging.getLogger("libsync")
+K = TypeVar("K", bound=Hashable)
+
+ASK_FOR = 120             # seconds the window waits for your answer
+ASK_AGAIN = 30            # meanwhile the services are asked that often: back, the window closes
+RETRY = 300               # while waiting, and while going on without a service: how often it is asked
+WAIT_AT_MOST = 3 * 3600   # then the job does what makes sense without the service (vital: stop)
+IN_A_ROW = 3              # songs in a row it didn't respond to, although it answers the small question
+SECOND_LOOK = 3           # before the first song: a service that didn't respond is asked again after that
+TICK = 0.5
+ASLEEP = 60                # a longer gap between two ticks: the computer slept, that time doesn't count
+
+MUSIC = frozenset({"deezer", "itunes", "musicbrainz"})
+
+
+@dataclass(frozen=True)
+class Work:
+    """What a job needs the services for."""
+    vital: tuple[frozenset[str], ...]  # all of one group silent: going on makes no sense, the default is Wait
+    without: dict[str, str] = field(default_factory=dict)  # service: what going on without it costs (else WITHOUT)
+
+
+WITHOUT = {
+    **dict.fromkeys(MUSIC, "Songs that no other music database has become Incomplete."),
+    "acoustid": "Songs that are only recognised by their sound become Incomplete.",
+    "anisongdb": "Series and Info of anime songs may be missing: these songs become Incomplete.",
+    "anilist": "The series of anime songs may keep an unofficial spelling: these songs become Incomplete.",
+    **dict.fromkeys(("animethemes", "ann", "jikan"), "An anime named in a video title may not be recognised."),
+    "vocadb": "Songs credited only to a voice synth lack their producer and become Incomplete.",
+    "images": "Songs that need a new cover don't get it and become Incomplete.",
+    "youtube": "Video descriptions aren't read.",
+    "archive": "Videos that are gone keep a placeholder as their name.",
+}
+NO_MUSIC = "No entry can be found: songs without one become Incomplete."
+_youtube = (frozenset({"youtube"}),)
+SEARCH = Work((MUSIC,), {"youtube": "Songs whose video was never read are searched with the names in their file and become "
+                                    "Incomplete. Video descriptions aren't read."})
+DOWNLOAD = Work(_youtube, {"youtube": "Each song is still tried. The ones that fail stay without an audio file.",
+                           "images": "Songs without a cover don't get one."})
+IMPORT = Work(_youtube, {"youtube": "Files with a link to their video get the names in their tags and "
+                                    "become Incomplete. Files with only a video ID in their name aren't imported.",
+                         "images": "Songs are imported without their cover."})
+PLAYLIST = Work(_youtube, {"youtube": "The playlist probably can't be read. Then nothing is imported."})
+VIDEOS = Work(_youtube, {"youtube": "Videos that YouTube doesn't respond about stay as they are."})
+SOURCES = Work(_youtube, {"youtube": "No other sources can be found."})
+COVERS = Work((frozenset({"images"}),), {"images": "The songs keep the cover they have."})
+
+_lock = threading.Lock()
+_watches: dict[int, Watch] = {}   # job id -> what it is doing about its services
+_standing: dict[str, str] = {}    # service -> "continue" | "stop": your answer for the jobs that follow (forget)
+
+
+def responds(service: str) -> bool:
+    """One small question (http.check). False also when today's budget is used up."""
+    return http.check(service) is True
+
+
+def _asked(services: Iterable[str]) -> dict[str, bool]:
+    services = list(services)
+    if not services:
+        return {}
+    with ThreadPoolExecutor(max_workers=len(services)) as pool:
+        return dict(zip(services, pool.map(responds, services)))
+
+
+def _names(services: Iterable[str]) -> str:
+    return " and ".join(", ".join(service_name(s) for s in services).rsplit(", ", 1))
+
+
+class Watch:
+    """What one job does about services that don't respond."""
+
+    def __init__(self, ctx: Any, work: Work, needs: Iterable[str], label: str = ""):
+        self.ctx, self.work, self.needs = ctx, work, list(dict.fromkeys(needs))
+        self.label = label
+        self.mode = ""                        # "" | asking | waiting
+        self.down: dict[str, str] = {}        # asking / waiting: service -> why it didn't respond
+        self.skipped: dict[str, str] = {}     # the job goes on without them: service -> why
+        self.left = 0                         # songs not done yet
+        self.question = ""                    # the id of the open question
+        self.stopped = self.waited = self.last_round = False
+        self._choice = ""                     # your answer, until the job takes it
+        self._row: dict[str, int] = {}        # songs in a row the service didn't respond to
+        self._since: dict[str, float] = {}    # waited for since then, no song got an answer yet
+        self._odd: set[str] = set()           # answers the small question, but not the songs' ones
+        self.until = 0.0                      # (monotonic) the end of the timer / of the waiting
+        self.next_try = 0.0
+
+    # ---- what you see ----
+
+    def default(self) -> str:
+        """What happens when the timer runs out: wait while the job makes no sense without them, else go on."""
+        silent = {*self.down, *self.skipped}
+        return "wait" if any(group <= silent for group in self.work.vital) else "continue"
+
+    def cost(self) -> list[dict[str, str]]:
+        """The services of the window: name, why, what going on without it costs."""
+        silent = {**self.skipped, **self.down}
+        no_music = MUSIC in self.work.vital and silent.keys() >= MUSIC
+        return [{"name": service_name(s), "why": why,
+                 "cost": NO_MUSIC if no_music and s in MUSIC else self.work.without.get(s) or WITHOUT.get(s, "")}
+                for s, why in silent.items()]
+
+    def title(self) -> str:
+        silent = {**self.skipped, **self.down}
+        if len(silent) >= 3 and set(silent.values()) == {"no connection"}:
+            return "No internet connection"
+        if len(silent) == 1:
+            return f"{service_name(next(iter(silent)))} does not respond"
+        return f"{len(silent)} services do not respond"
+
+    def budget_only(self) -> bool:
+        return bool(self.down) and all(http.budget_used(s) for s in self.down)
+
+    # ---- the answer ----
+
+    def _take(self) -> str:
+        with _lock:
+            choice, self._choice = self._choice, ""
+        return choice
+
+    def give(self, choice: str) -> None:
+        with _lock:
+            self._choice = choice
+
+    # ---- between two songs ----
+
+    def look_around(self) -> bool:
+        """Before the first song. False: stop."""
+        silent = [s for s, ok in _asked(self.needs).items() if not ok]
+        if silent and not all(http.budget_used(s) for s in silent):
+            jobs.sleep(SECOND_LOOK)
+            silent = [s for s, ok in _asked(silent).items() if not ok]
+        return self.decide({s: http.last_error(s) or "no answer" for s in silent}) if silent else True
+
+    def before_song(self) -> bool:
+        choice = self._take()
+        if choice == "stop":
+            return self.stop(self.skipped)
+        if choice == "wait" and self.skipped:
+            down, self.skipped = self.skipped, {}
+            for s in down:
+                _standing.pop(s, None)
+            return self.wait(down, by_timer=False)
+        # a service the job goes on without: asked again when its pause is over, not with a song's searches
+        due = [s for s in self.skipped if s not in self._odd and not http.is_down(s)]
+        for s, ok in _asked(due).items():
+            if ok:
+                self.skipped.pop(s)
+                _standing.pop(s, None)
+        return True
+
+    def after_song(self, asked: http.AskLog) -> bool:
+        errors: dict[str, str] = {}
+        for (_step, service), a in asked.asked.items():
+            if a.error:
+                errors.setdefault(service, a.error)
+        for s in {service for _step, service in asked.asked} - errors.keys():
+            self._row.pop(s, None)
+            self._since.pop(s, None)
+            self._odd.discard(s)
+        for s in errors:
+            self._row[s] = self._row.get(s, 0) + 1
+        new = [s for s in errors if s not in self.skipped]
+        if self.last_round or not new:
+            return True
+        # one is silent: the others the job needs are asked too, so one window names them all
+        down = {}
+        for s, ok in _asked(dict.fromkeys([*new, *(n for n in self.needs if n not in self.skipped)])).items():
+            if not ok:
+                down[s] = http.last_error(s) or errors.get(s) or "no answer"
+            elif s in errors and (s in self._since or self._row[s] >= IN_A_ROW):
+                down[s] = errors[s]
+                self._odd.add(s)
+        return self.decide(down) if down else True
+
+    def decide(self, down: dict[str, str]) -> bool:
+        """These don't respond: ask you, unless you said already. False: the job stops."""
+        if all(s in self._since for s in down):  # back for a moment only: the waiting goes on
+            return self.wait(down, by_timer=True)
+        self.down = dict(down)
+        if self.default() == "wait" and any(_standing.get(s) == "stop" for s in down):
+            return self.stop(down)
+        known = {s: why for s, why in down.items() if _standing.get(s) == "continue"}
+        self.skipped |= known
+        self.down = {s: why for s, why in down.items() if s not in known}
+        if not self.down:
+            return True
+        choice = self.ask()
+        if not self.down:  # they are back
+            return True
+        return self.act(self.default() if choice == "timer" else choice, self.down, by_timer=choice == "timer")
+
+    def act(self, choice: str, down: dict[str, str], by_timer: bool) -> bool:
+        log.info("%s not responding: %s%s", _names(down), choice, " (no answer from you)" if by_timer else "")
+        if choice == "stop":
+            return self.stop(down)
+        if choice == "wait":
+            return self.wait(down, by_timer)
+        self.skipped |= down
+        self.down = {}
+        _standing.update(dict.fromkeys(down, "continue"))
+        return True
+
+    def ask(self) -> str:
+        """The window: "wait" | "continue" | "stop", "timer" (it ran out), "" (every service responds again)."""
+        self._take()
+        self.question, self.mode = uuid.uuid4().hex, "asking"
+        self.until, again = time.monotonic() + ASK_FOR, time.monotonic() + ASK_AGAIN
+        try:
+            while time.monotonic() < self.until:
+                jobs.sleep(TICK)
+                if choice := self._take():
+                    return choice
+                if time.monotonic() >= again:
+                    self._still_down()
+                    if not self.down:
+                        return ""
+                    again = time.monotonic() + ASK_AGAIN
+            return self._take() or "timer"
+        finally:
+            self.question = self.mode = ""
+
+    def _still_down(self) -> None:
+        for s, ok in _asked(s for s in self.down if s not in self._odd).items():
+            if ok:
+                self.down = {k: why for k, why in self.down.items() if k != s}
+
+    def wait(self, down: dict[str, str], by_timer: bool) -> bool:
+        """Until they respond, at most WAIT_AT_MOST (budget used up: until after midnight). False: the job stops."""
+        now = time.monotonic()
+        self.down = dict(down)
+        for s in down:
+            self._since.setdefault(s, now)
+        self.until = min(self._since[s] for s in down) + WAIT_AT_MOST
+        if any(http.budget_used(s) for s in down):
+            self.until = max(self.until, now + _to_midnight())
+        self.next_try, self.mode = now + RETRY, "waiting"
+        try:
+            while self.down:
+                before = time.monotonic()
+                jobs.sleep(TICK)
+                if (slept := time.monotonic() - before) > ASLEEP:
+                    self.until += slept
+                    self._since = {s: since + slept for s, since in self._since.items()}
+                choice = self._take()
+                if choice in ("stop", "continue"):
+                    return self.act(choice, self.down, by_timer=False)
+                by_timer = by_timer and choice != "wait"
+                now = time.monotonic()
+                if now >= self.next_try:
+                    self.next_try = now + RETRY
+                    odd = {s for s in self.down if s in self._odd}  # only a song can tell: one is tried
+                    self._still_down()
+                    self.down = {s: why for s, why in self.down.items() if s not in odd}
+                    if self.down and by_timer and self.default() == "continue":
+                        self.waited = True
+                        return self.act("continue", self.down, by_timer=True)
+                if self.down and now >= self.until:
+                    if self.default() == "continue":
+                        return self.act("continue", self.down, by_timer=True)
+                    _standing.update(dict.fromkeys(self.down, "stop"))
+                    return self.stop(self.down)
+            self.waited = True
+            return True
+        finally:
+            self.mode, self.down = "", {}
+
+    def stop(self, down: dict[str, str]) -> bool:
+        self.stopped = True
+        self.ctx.status = "cancelled"
+        self.ctx.note = f"Stopped: {_names(down)} did not respond." + \
+            (f" {self.left} song{'' if self.left == 1 else 's'} not done." if self.left else "")
+        return False
+
+
+def _to_midnight() -> float:
+    now = datetime.now()
+    return ((now + timedelta(days=1)).replace(hour=0, minute=1, second=0, microsecond=0) - now).total_seconds()
+
+
+# ---------------- for the jobs ----------------
+
+def _open(ctx: Any, work: Work, needs: Iterable[str]) -> Watch:
+    watch = Watch(ctx, work, needs, jobs.label_of(ctx.job_id))
+    _watches[ctx.job_id] = watch
+    return watch
+
+
+def ready(ctx: Any, work: Work, needs: Iterable[str]) -> bool:
+    """Before work that isn't song by song (reading a playlist): False: it stops (say so with ctx.note)."""
+    watch = _open(ctx, work, needs)
+    try:
+        return watch.look_around()
+    finally:
+        _watches.pop(ctx.job_id, None)
+
+
+def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
+          again: Callable[[K], bool] = lambda _key: True) -> Iterator[tuple[int, K]]:
+    """(how many songs are done, the next one) for each song of a job. again(song): what a silent service cost it is
+    worth doing it again. A song can come twice: count by song, at the end. It just ends when the job stops."""
+    queue = deque(keys)
+    total = len(queue)
+    if total < 2:
+        for key in queue:
+            yield 0, key
+        return
+    watch = _open(ctx, work, needs)
+    watch.left = total
+    later: list[tuple[K, set[str]]] = []  # done without a service that may be back
+    try:
+        go = watch.look_around()
+        watch.waited = False
+        while go and queue:
+            while go and queue:
+                go = watch.before_song()
+                if go and not watch.waited:
+                    key = queue.popleft()
+                    asked = http.AskLog()
+                    with http.asking(asked):
+                        yield total - watch.left, key
+                    silent = {service for (_step, service), a in asked.asked.items() if a.error}
+                    if silent and not watch.last_round and again(key):
+                        later.append((key, silent))
+                    watch.left = len(queue) + len(later)
+                    go = watch.after_song(asked)
+                if watch.waited:  # they are back: first the songs they didn't respond to
+                    queue.extendleft(key for key, _silent in reversed(later))
+                    later, watch.waited = [], False
+            if go and later:
+                back = {s for s, ok in _asked({s for _key, silent in later for s in silent} - watch._odd).items() if ok}
+                queue = deque(key for key, silent in later if silent & back)
+                later, watch.last_round = [], True
+                watch.left = len(queue)
+    finally:
+        _watches.pop(ctx.job_id, None)
+
+
+def _job_ended(job_id: int, idle: bool) -> None:
+    _watches.pop(job_id, None)
+    if idle:  # your answers hold for the jobs that were waiting, not for one you start later
+        _standing.clear()
+
+
+jobs.ended.append(_job_ended)
+
+
+# ---------------- for the pages ----------------
+
+def _in(seconds: float) -> datetime:
+    return datetime.now() + timedelta(seconds=seconds)
+
+
+def state(job_id: int) -> dict[str, Any] | None:
+    """What the job does about silent services now (the jobs panel, the outage window); None: nothing."""
+    watch = _watches.get(job_id)
+    if watch is None or not (watch.mode or watch.skipped):
+        return None
+    left = max(0, watch.until - time.monotonic())
+    return {"job_id": job_id, "label": watch.label, "mode": watch.mode or "skipping", "question": watch.question,
+            "title": watch.title(), "services": watch.cost(), "names": _names(watch.down or watch.skipped),
+            "songs": watch.left, "default": watch.default(), "seconds": round(left),
+            "until": f"{_in(left):%H:%M}", "next_try": f"{_in(watch.next_try - time.monotonic()):%H:%M}",
+            "budget": watch.budget_only(), "hours": WAIT_AT_MOST // 3600, "minutes": RETRY // 60}
+
+
+def question() -> dict[str, str] | None:
+    """The open question, for the launcher's notification."""
+    for job_id, watch in list(_watches.items()):
+        if watch.mode == "asking" and (now := state(job_id)):
+            then = "waits" if now["default"] == "wait" else "goes on without it" if len(now["services"]) == 1 else "goes on without them"
+            return {"id": watch.question, "title": now["title"],
+                    "text": f"{watch.label}: what should LibSync do? Without an answer it {then} in {ASK_FOR // 60} minutes."}
+    return None
+
+
+def answer(job_id: int, choice: str) -> bool:
+    """Your answer in the outage window: wait | continue | stop. Also later, while the job waits or goes on without a
+    service. False: the job has nothing to decide any more."""
+    watch = _watches.get(job_id)
+    if watch is None or choice not in ("wait", "continue", "stop") or not (watch.mode or watch.skipped):
+        return False
+    watch.give(choice)
+    return True

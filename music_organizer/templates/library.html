@@ -192,9 +192,9 @@
           <summary class="btnlike">{{ icon('database') }} Database {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             <button data-act="db_accept" name="action" value="db_accept" data-job title="Songs with an unsure database entry (Unsure DB): the entry is right, fill the songs from it and approve their data">{{ L.db_accept }} <span class="n"></span></button>
-            <button data-act="db_search" name="action" value="db_search" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs approved without DB entry are skipped.">{{ L.db_search }} <span class="n"></span></button>
+            <button data-act="db_search" name="action" value="db_search" data-job title="Search the music databases again, starting from what the video says (your hints and locked fields stay). A match brings the names and the official cover. Songs with an approved DB are skipped.">{{ L.db_search }} <span class="n"></span></button>
             <button name="action" value="db_own" data-job data-one data-link="https://www.deezer.com/track/…" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
-            <button data-act="db_approve" name="action" value="db_approve" data-job title="No database entry is needed. A found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval.">{{ L.db_approve }} <span class="n"></span></button>
+            <button data-act="db_approve" name="action" value="db_approve" data-job title="You are done searching (songs with Search DB, Not in DB or Incomplete): the label turns green and searches skip them until you remove the approval. Nothing else changes; the names keep their own approval.">{{ L.db_approve }} <span class="n"></span></button>
             <button data-act="db_unapprove" name="action" value="db_unapprove" data-job title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }} <span class="n"></span></button>
             <button data-act="db_remove" name="action" value="db_remove" data-job title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }} <span class="n"></span></button>
             <button data-act="db_wrong" name="action" value="db_wrong" data-job title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }} <span class="n"></span></button>
@@ -204,7 +204,7 @@
         <details class="menu statemenu">
           <summary class="btnlike">{{ icon('tag') }} Data {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
-            <button data-act="data_auto" name="action" value="data_auto" data-job title="The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.">{{ L.data_auto }} <span class="n"></span></button>
+            <button data-act="data_auto" name="action" value="data_auto" data-job title="Your hints make way for the automatic names: those of the last search, or what the video says if nothing was searched. Nothing is looked up. Locked fields stay.">{{ L.data_auto }} <span class="n"></span></button>
             <button data-act="data_approve" name="action" value="data_approve" data-job title="Title, artist, series and Info are right as they are (songs with an orange Unsure Data state)">{{ L.data_approve }} <span class="n"></span></button>
             <button data-act="data_unapprove" name="action" value="data_unapprove" data-job title="Take back your approval of the names">{{ L.data_unapprove }} <span class="n"></span></button>
           </div>
@@ -262,7 +262,7 @@
           <span class="row nowrap markbtns">
             <button name="action" value="set:{{ f }}" data-job title="Save as a hint (Enter): used to search the databases, which may still correct it">{{ icon('lightbulb') }}</button>
             <button name="action" value="setlock:{{ f }}" data-job title="Save and lock: taken as true, never changed automatically">{{ icon('lock') }}</button>
-            <button name="action" value="reset:{{ f }}" data-job title="Reset: forget the hints / locks of the selected songs and go back to what their videos say (as on import)">{{ icon('trash-2') }}</button>
+            <button name="action" value="reset:{{ f }}" data-job title="Reset: forget the hints / locks of the selected songs; they get their automatic values back (the last search's, or what the videos say)">{{ icon('trash-2') }}</button>
             <button type="button" title="Clear this box" onclick="this.closest('.bulkline').querySelector('input').value=''">{{ icon('x') }}</button>
           </span>
         </div>

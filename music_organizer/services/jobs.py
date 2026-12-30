@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import logging
 import queue
+import sys
 import threading
 from contextlib import contextmanager
 from datetime import timedelta, timezone
@@ -61,6 +62,8 @@ def _lane_for(kind: str, args: tuple) -> _Lane:
 class JobContext:
     def __init__(self, job_id: int):
         self.job_id = job_id
+        self.status = "done"  # what a job that returns ends as ("cancelled": it stopped by itself, outages.py)
+        self.note = ""        # said before its message
 
     def progress(self, done: int, total: int, message: str = "") -> None:
         """Show progress. Raises JobCancelled when the job was asked to stop (after saving `done`: the number of
@@ -141,6 +144,12 @@ def running_label() -> str | None:
     return " and ".join(labels) or None
 
 
+def label_of(job_id: int) -> str:
+    """The label of a running job ("" if it doesn't run)."""
+    with _state:
+        return next((lane.current[1] for lane in _lanes.values() if lane.current and lane.current[0] == job_id), "")
+
+
 def running() -> tuple[int, str] | None:
     """(id, label) of the job running now (the long lane's first)."""
     with _state:
@@ -178,6 +187,19 @@ def resume() -> None:
 
 
 # ---- the worker ----
+
+# Called after each job with (its id, whether the long lane has nothing more to do): services/outages.py
+ended: list[Callable[[int, bool], None]] = []
+
+
+def _keep_awake(on: bool) -> None:
+    """Windows doesn't put the computer to sleep by itself while this thread asks for it (the long lane's jobs may
+    run all night). The screen may turn off."""
+    if sys.platform == "win32":
+        import ctypes  # noqa: PLC0415
+        continuous, system_required = 0x80000000, 0x1
+        ctypes.windll.kernel32.SetThreadExecutionState(ctypes.c_uint(continuous | (system_required if on else 0)))
+
 
 def _work(lane: _Lane) -> None:
     global _unfinished
@@ -224,10 +246,13 @@ def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any]
         status, message = "done", None
         _local.job_id = job_id
         ctx = JobContext(job_id)
+        if lane.name == "long":
+            _keep_awake(True)
         try:
             result = fn(ctx, *args)
+            status = ctx.status
             if isinstance(result, str):
-                message = result
+                message = f"{ctx.note} {result}".strip()
         except JobCancelled:
             status, message = "cancelled", _stopped_message(job_id)
         except Exception as e:  # noqa: BLE001 - shown to the user in the UI
@@ -236,6 +261,10 @@ def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any]
             log.exception("Job '%s' failed", label)
         finally:
             _local.job_id = None
+            if lane.name == "long":
+                _keep_awake(False)
+            for tell in ended:
+                tell(job_id, lane.name == "long" and lane.queue.empty())
         if getattr(ctx, "calls", None):  # (app.for_song: the online calls of its songs)
             from music_organizer.metadata import http  # noqa: PLC0415 - (http imports jobs)
             n = ctx.songs_counted

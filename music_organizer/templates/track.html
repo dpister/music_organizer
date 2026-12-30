@@ -81,23 +81,23 @@
       {%- endmacro %}
       {% if t.db_stale and t.db_dirty %}<p><strong>Something changed since the last search</strong> (a download, another video, forgotten wrong entries): the song may be found now. Search again.</p>
       {% elif t.db_dirty and t.db_status %}<p><strong>Name changed since the last search.</strong> Search again to update the result.</p>{% endif %}
-      {% if t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you without a database entry.</p>{% endif %}
+      {% if t.user_approved %}<p>{{ icon('check', 'ok') }} You are done searching (approved by you).</p>{% endif %}
       {% if not t.db_status %}<p>Not searched yet.</p>
       {% elif t.db_status == 'matched' %}<p>{{ icon('check', 'ok') }} Found in <strong>{{ t.db_source }}</strong>{% if t.db_url %}: <a href="{{ t.db_url }}" target="_blank" rel="noopener">open entry</a>{% endif %}.
         {% if t.db_note %}<span class="muted small">{{ t.db_note }}</span>{% endif %}</p>
       {% elif t.db_status == 'doubt' %}<p>{{ icon('triangle-alert', 'warn') }} Found in {{ t.db_source }}{% if t.db_url %} (<a href="{{ t.db_url }}" target="_blank" rel="noopener">entry</a>){% endif %},
         but it doesn't fit: {{ t.db_note }}</p>
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Search again later.</p>
-      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or version above and search again, or approve the name yourself.</p>{% endif %}
+      {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or version above and search again, or approve the DB: you are done searching.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
       <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
         'youtube': 'YouTube thumbnail', 'file': 'from the imported file'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
       {% set entry = has_entry(t) %}
       <div class="row">
         {% if t.db_status == 'doubt' and t.db_id %}<form method="post" action="/tracks/{{ t.id }}/do/db_accept"><button title="The entry is right: fill the song from it">{{ L.db_accept }}</button></form>{% endif %}
-        {% if not t.user_approved %}<form method="post" action="/tracks/{{ t.id }}/do/db_search"><button title="Search the music databases again, starting from what the video says">{{ L.db_search }}</button></form>{% endif %}
-        <form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'false' if t.user_approved else 'true' }}">
-          <button title="{{ 'Take back your approval' if t.user_approved else 'No entry is needed. A found entry is removed (not marked as wrong) and the names go back to the video. Searches do nothing until you remove the approval' }}">{{ L.db_unapprove if t.user_approved else L.db_approve }}</button></form>
+        {% if not t.user_approved %}<form method="post" action="/tracks/{{ t.id }}/do/db_search"><button data-asks="{{ search_needs(t, cfg) }}" title="Search the music databases again, starting from what the video says">{{ L.db_search }}</button></form>{% endif %}
+        {% if t.user_approved or can_approve_db(t) %}<form method="post" action="/tracks/{{ t.id }}/reviewed"><input type="hidden" name="value" value="{{ 'false' if t.user_approved else 'true' }}">
+          <button title="{{ 'Take back your approval' if t.user_approved else 'You are done searching: the label turns green and searches skip the song until you remove the approval. Nothing else changes; the names keep their own approval' }}">{{ L.db_unapprove if t.user_approved else L.db_approve }}</button></form>{% endif %}
         {% if entry %}
         <form method="post" action="/tracks/{{ t.id }}/do/db_remove"><button title="Take the entry away without marking it as wrong; names back to the video">{{ L.db_remove }}</button></form>
         <form method="post" action="/tracks/{{ t.id }}/do/db_wrong"><button title="The entry is wrong: never matched again; names back to the video">{{ L.db_wrong }}</button></form>
@@ -121,16 +121,15 @@
       {% endif %}
     </div>
 
-    <h3 title="How far the title, artist, series and Info can be trusted: a database entry must fit what the video says. Fields you locked or gave as a hint count as what the video says.">Data</h3>
+    <h3 title="How far the title, artist, series and Info can be trusted: a database entry must fit what the video says. Series and Info need an anime database. A field you locked is verified, a hint once a search confirmed it.">Data</h3>
     <div class="dbbox">
-      {% if t.data_status == 'conflict' %}<p>{% if t.data_approved or t.user_approved %}{{ icon('check', 'ok') }} Approved by you, despite{% else %}{{ icon('triangle-alert', 'warn') }}{% endif %}
-        <strong>conflicting data</strong>: {{ t.data_note }}</p>
-      {% elif t.data_status == 'confident' %}<p>{{ icon('check', 'ok') }} {{ t.data_note }}.</p>
-      {% elif t.data_approved or t.user_approved %}<p>{{ icon('check', 'ok') }} Approved by you.</p>
-      {% else %}<p>{{ t.data_note or 'Not judged yet: search the databases' }}.</p>{% endif %}
+      {% set open_fields = unverified(t) %}
+      {% if not open_fields %}<p>{{ icon('check', 'ok') }} Every field is verified{{ '. ' ~ t.data_note if t.data_status == 'confident' and t.data_note }}.</p>
+      {% else %}<p>{% if t.data_approved %}{{ icon('check', 'ok') }} Approved by you, although not verified:{% else %}{{ icon('triangle-alert', 'warn') }} <strong>Not verified</strong>:{% endif %}</p>
+      <ul>{% for line in open_fields %}<li>{{ line }}</li>{% endfor %}</ul>{% endif %}
       <div class="row">
-        {{ do('data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.',
-              off='' if 'data_auto' in acts else 'the names are the automatic ones already (locked fields stay)') }}
+        {{ do('data_auto', L.data_auto, 'Your hints make way for the automatic names: those of the last search, or what the video says if nothing was searched. Nothing is looked up. Locked fields stay.',
+              off='' if 'data_auto' in acts else 'no field is your hint (locked fields stay)') }}
         {% if t.data_approved or t.data_conflict %}<form method="post" action="/tracks/{{ t.id }}/data-approval"><input type="hidden" name="value" value="{{ 'false' if t.data_approved else 'true' }}">
           <button>{{ L.data_unapprove if t.data_approved else L.data_approve }}</button></form>{% endif %}
       </div>

@@ -9,6 +9,7 @@
   {% macro act(tid, action, label, tip='', swap='outerHTML', ask='', off='') -%}
     <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if off %}title="Not possible now: {{ off }}" disabled{% elif tip %}title="{{ tip }}"{% endif %} {{ ask }}>{{ label }}</button>
   {%- endmacro %}
+  {% set asks_first %}data-asks="{{ search_needs(t, cfg) }}"{% endset %}
   <div class="steps">
   {# 1. Video #}
   {% set add_help = 'Paste the link of a source of this song (YouTube, SoundCloud, Bandcamp). It becomes the song\'s video' ~ ('; the names stay those of the video that is gone' if r.dead else '') %}
@@ -46,18 +47,17 @@
                    else 'Name changed since the last search' if t.db_dirty and t.db_status
                    else 'Not searched yet' if not t.db_status
                    else 'Found in ' ~ t.db_source ~ ('. ' ~ t.db_note if t.db_note else '') if matched
-                   else 'No database entry; approved by you' if t.user_approved
+                   else 'You are done searching (approved by you)' if t.user_approved
                    else t.db_note) %}
   {# 2. Database #}
-  {% if r.entry_queued %}<span class="step wait" title="Taking the database entry away (or approving without one) in the jobs panel: names back to what the video says">Working…</span>
+  {% if r.entry_queued %}<span class="step wait" title="Taking the database entry away in the jobs panel: names back to what the video says">Working…</span>
   {% elif r.db_queued %}<span class="step wait" title="Watch progress in the panel on the right">Searching…</span>
   {% else %}
   <details class="menu">
-    {% if t.user_approved and not has_entry %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
+    {% if t.user_approved %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.incomplete %}<summary class="step todo" title="{{ incomplete_message(t.incomplete) }}: search again later{{ '. ' ~ db_tip if has_entry and db_tip }}">Incomplete {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<summary class="step todo" title="{{ db_tip }}">Search DB {{ icon('chevron-down', 'caret') }}</summary>
     {% elif matched %}<summary class="step ok" title="{{ db_tip }}">Database {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif t.user_approved %}<summary class="step ok alt" title="{{ db_tip }}">DB approved {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.db_status == 'doubt' %}<summary class="step todo" title="{{ db_tip }}">Unsure DB {{ icon('chevron-down', 'caret') }}</summary>
     {% else %}<summary class="step todo" title="{{ db_tip }}">Not in DB {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
@@ -68,12 +68,10 @@
       {# same order as the Database menu of the Actions box; only what applies to this song is shown #}
       {% if t.db_status == 'doubt' and t.db_id %}{{ act(t.id, 'db_accept', L.db_accept,
              'The entry is right (length / version / names as the database has them): fill the song from it') }}{% endif %}
-      {% if not t.user_approved %}{{ act(t.id, 'db_search', L.db_search, 'Search the music databases again, starting from what the video says (your hints and locked fields stay)') }}{% endif %}
+      {% if not t.user_approved %}{{ act(t.id, 'db_search', L.db_search, 'Search the music databases again, starting from what the video says (your hints and locked fields stay)', ask=asks_first) }}{% endif %}
       <button type="button" hx-post="/tracks/{{ t.id }}/act/db_own" data-ask="{{ N.db_own }}" data-ask-text="{{ OWN_ENTRY_HELP }}" data-ask-placeholder="https://www.deezer.com/track/…" data-ask-ok="{{ N.db_own }}" {{ swap_row|safe }} title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
       {% if t.user_approved %}{{ act(t.id, 'db_unapprove', L.db_unapprove, 'Take back your approval: the song can be searched again') }}
-      {% else %}{{ act(t.id, 'db_approve', L.db_approve,
-             'No entry is needed. The found entry is removed (not marked as wrong): names back to what the video says, cover back to the thumbnail. Searches do nothing until you remove the approval' if has_entry
-             else 'No entry is needed. Searches do nothing until you remove the approval') }}{% endif %}
+      {% elif can_approve_db(t) %}{{ act(t.id, 'db_approve', L.db_approve, 'You are done searching: the label turns green and searches skip the song until you remove the approval. Nothing else changes; the names keep their own approval') }}{% endif %}
       {% if has_entry %}{{ act(t.id, 'db_remove', L.db_remove, 'Take the entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again') }}
       {{ act(t.id, 'db_wrong', L.db_wrong, 'The found entry is wrong: it is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail') }}{% endif %}
       {% if t.db_rejected %}{{ act(t.id, 'db_forget', L.db_forget, t.db_rejected|length ~ ' marked as wrong: ' ~ t.db_rejected|join(', ') ~ '. They may be found again at the next search') }}{% endif %}
@@ -85,13 +83,14 @@
   {% elif r.db_queued %}<span class="step wait">Searching…</span>
   {% else %}
   <details class="menu">
-    {% set data_note = t.data_note or 'Not judged yet: search the databases' %}
-    {% if t.data_status == 'confident' %}<summary class="step ok" title="{{ data_note }}">Data {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif t.data_approved or t.user_approved %}<summary class="step ok alt" title="Approved by you. {{ data_note }}">Data {{ icon('chevron-down', 'caret') }}</summary>
-    {% else %}<summary class="step todo" title="{{ data_note }}">Unsure Data {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
+    {% set open_fields = unverified(t) %}
+    {% if not open_fields %}<summary class="step ok" title="Every field is verified">Data {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.data_approved %}<summary class="step ok alt" title="Approved by you">Data {{ icon('chevron-down', 'caret') }}</summary>
+    {% else %}<summary class="step todo" title="{{ open_fields|join('
+') }}">Unsure Data {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
-      <div class="menu-note">{% if t.data_status == 'conflict' %}Conflicting data: {% endif %}{{ data_note }}{% if t.data_approved or t.user_approved %} (approved by you){% endif %}</div>
-      {% if 'data_auto' in acts %}{{ act(t.id, 'data_auto', L.data_auto, 'The names as the app itself fills them in: from the database entry if the song has one (read again, nothing is searched), else from the video as on import. Your hints are overwritten; locked fields stay.') }}{% endif %}
+      <div class="menu-note">{% if open_fields %}{% if t.data_approved %}Approved by you. {% endif %}Not verified:{% for line in open_fields %}<br>{{ line }}{% endfor %}{% else %}Every field is verified{% endif %}</div>
+      {% if 'data_auto' in acts %}{{ act(t.id, 'data_auto', L.data_auto, 'Your hints make way for the automatic names: those of the last search, or what the video says if nothing was searched. Nothing is looked up. Locked fields stay.') }}{% endif %}
       {% if t.data_approved %}{{ act(t.id, 'data_unapprove', L.data_unapprove, 'Take back your approval of the names') }}
       {% elif t.data_conflict %}{{ act(t.id, 'data_approve', L.data_approve, 'Title, artist, series and Info are right as they are') }}{% endif %}
     </div>

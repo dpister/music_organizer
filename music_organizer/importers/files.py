@@ -53,6 +53,16 @@ def link_in(tags: FileTags) -> str:
     return f"youtube:{found[1]}" if found else ""
 
 
+def asks_youtube(path: Path) -> bool:
+    """The file names a video, which its import asks YouTube about."""
+    if _NAME_ID.search(path.stem):
+        return True
+    try:
+        return bool(link_in(read_tags(path)))
+    except Exception:  # noqa: BLE001 - no audio file: its import says so
+        return False
+
+
 def names_in(tags: FileTags, stem: str) -> tuple[str, str]:
     """(title, artist) as the file says it; without a title tag its name is the title."""
     return (tags.title, tags.artist) if tags.title.strip() else (_NAME_ID.sub("", stem).strip() or stem, tags.artist)
@@ -173,7 +183,7 @@ def _from_tags(session: Session, cfg: Config, path: Path, tags: FileTags, defaul
     title, artist = names_in(tags, path.stem)
     kept = {"title": title, "artist": artist, "album": tags.album, "genre": tags.genre, "duration": tags.duration,
             "variant": tags.variant if tags.variant in VARIANTS else ""}
-    d = detect_tags(kept, cfg, session, default_category)
+    d = detect_tags(kept, cfg, session, default_category, lookup=not cfg.music_db_lookup)
     track = Track(**{**d.values, "title": d.values["title"] or title}, year=tags.year if tags.year.isdigit() else "",
                   file_tags=kept, name_source=d.source, name_source_url=d.source_url, category_source=d.category_source)
     session.add(track)

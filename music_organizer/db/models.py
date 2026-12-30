@@ -38,6 +38,8 @@ class Track(SQLModel, table=True):
     preferred_source_id: int | None = None
     # Fields you locked (🔒): taken as absolutely true, automation never changes them.
     locked_fields: list[str] = Field(default_factory=list, sa_column=Column(JSON))
+    # What the hinted and locked fields would be without you (services/automatic.py). {}: none is.
+    auto_values: dict | None = Field(default_factory=dict, sa_column=Column(JSON))
     # Fields you gave as a hint (💡): used to search with, but a database match may correct them (the corrected
     # value stays a hint). Every other field is automatic and is rebuilt from the video on each database check.
     # None = not migrated yet (db/session.py fills it once from the change history).
@@ -57,8 +59,7 @@ class Track(SQLModel, table=True):
     db_dirty: bool = False  # something the last check relied on changed since: the Database state is "Search DB"
     # You edited a name (hint 💡 or lock 🔒) since the last check: "Search DB for edited songs" searches these.
     db_edited: bool = False
-    # A field the entry fills was reset to the video since: "Automatic Data" can bring the entry's value back.
-    db_reset: bool = False
+    db_reset: bool = False  # no longer used (a reset field gets the last search's value back)
     # Something other than your hints and locks changed, so a song that was "Not in DB" might be found now: a download (the
     # audio can be listened to), another source, forgotten wrong entries, a new AcoustID key.
     db_stale: bool = False
@@ -70,13 +71,15 @@ class Track(SQLModel, table=True):
     # What the entries above and the found entry are, in words ('Title · Artist · Album (2019) · 4:12'), by entry
     # id: shown on the song page. Kept at each search; read from the database once for older entries.
     db_previews: dict[str, str] = Field(default_factory=dict, sa_column=Column(JSON))
-    # You said the names are right without a database entry ("Approve without DB Entry").
+    # You said you are done searching ("Approve DB"). Says nothing about the names (data_approved does).
     user_approved: bool = False
     # How far the text data (title, artist, series, Info) can be trusted, judged at each database check:
     # "" (not judged) | confident (a match that fits the video) | conflict (see data_note) | unverified (no match)
     data_status: str = ""
     data_note: str = ""
-    data_approved: bool = False  # you said the data is right despite the conflict
+    # The fields the last search didn't confirm, with the reason (services/verified.py). None: searched before this was kept.
+    data_open: dict | None = Field(default=None, sa_column=Column(JSON))
+    data_approved: bool = False  # you said the data is right ("Approve Data")
     # You said the audio file is enough, no video is needed ("Mark as local only"). Counts while the file is there.
     local_only: bool = False
     cover_source: str = ""  # database | youtube | manual | none (user chose no cover)
@@ -108,9 +111,10 @@ class Track(SQLModel, table=True):
 
     @property
     def data_conflict(self) -> bool:
-        """The Data step is orange: only a match that fits the video with readable names (or your approval) is
-        green. Better a few more songs to approve than a wrong one that looks fine."""
-        return self.data_status != "confident" and not self.data_approved and not self.user_approved
+        """The Data step is orange: a field isn't verified and you didn't approve the Data. Better a few more songs to
+        approve than a wrong one that looks fine."""
+        from music_organizer.services.verified import unverified  # noqa: PLC0415 - (it reads this model)
+        return not self.data_approved and bool(unverified(self))
 
 
 class Source(SQLModel, table=True):

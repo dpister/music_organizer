@@ -31,12 +31,12 @@ The menu still names every playlist mismatch.
 ## Database
 | Label | Stored as | Meaning |
 |---|---|---|
-| Incomplete | `incomplete` not empty | A service didn't respond and the others gave no sure answer: [below](#incomplete). Goes before the labels below. |
+| Incomplete | `incomplete` not empty | A service didn't respond and the others gave no sure answer: [below](#incomplete). Goes before the others but DB approved. |
 | Search DB | `db_status` empty, or `db_dirty` | Never searched, or something the search relied on changed. |
 | Database | `matched` | An entry fits. |
 | Unsure DB | `doubt` | An entry was found but something doesn't fit (length, version, the video names something else); the note says what. |
-| Not in DB | `not_found` | Nothing found, or the found entry was marked wrong. |
-| DB approved | `user_approved` | You said no entry is needed. No entry; searches skip the song. |
+| Not in DB | `not_found` | Nothing found. (An entry marked wrong: Search DB.) |
+| DB approved | `user_approved` | You are done searching: searches skip the song. Goes before all others; the last search's result stays underneath. Says nothing about the Data. |
 
 - **Has an entry:** Database, Unsure DB, or Search DB with an old `db_id`.
 - **Databases unreachable** (`unavailable`): no music database answered; or the song has an entry, no music database has
@@ -59,6 +59,7 @@ and the services asked; `{}`: complete.
 
 | Step (`http.step`) | Services | Open when |
 |---|---|---|
+| `video` (the video's title; only if YouTube never said anything about it: `videos.never_read`) | YouTube | it didn't respond, also with a match |
 | `names` (*Which song is it?*: the anime in the video title) | AnisongDB, AnimeThemes, ANN, Jikan, AniList | never itself: a silent one counts for the entry |
 | `entry` | AcoustID, Deezer, iTunes, MusicBrainz, the description (YouTube) | no match, and one didn't respond |
 | `anime` (category Anime; not if series and Info are locked) | AnisongDB, AniList | one didn't respond, or `entry` is open (searched with a guess). Not when the opening / ending found from the video is the entry's song and AniList responded |
@@ -70,26 +71,42 @@ and the services asked; `{}`: complete.
 - All responded and nothing found: Not in DB. A service is silent, another gives a match: Database. No entry and every
   service responded: the anime was looked up with unconfirmed names; that is not Incomplete, the Data note says it.
 - The entry, names and cover the song had stay (*Databases unreachable*, above).
-- Ends with a complete search, or when you approve without entry, remove the entry, mark it wrong or reset the song.
-  *Automatic Data* doesn't end an open `entry` (it searches nothing). An open `cover` also ends with a cover loaded by
+- Ends with a complete search, or when you remove the entry, mark it wrong or reset the song. *Approve DB* only covers the
+  label. An open `cover` also ends with a cover loaded by
   *Automatic Cover*, your own or No Cover (`search_log.close`).
 - Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
   section, there only while the song is incomplete. It lists the unverified fields with the reason
   (`search_log.unverified_fields`; not the ones you locked) and the services asked, step by step in the order asked.
+- Searching again within 10 minutes of a failure asks "Search anyway?" ([outages.md](outages.md#timers)).
 - "Didn't respond" (`http.is_outage`): timeout, no connection, 5xx, 429, paused, budget used up; also an answer a music
   database lookup can't read. 404 / 400 are answers.
 
 ## Data
-How far title, artist, series and Info can be trusted; judged at the end of every search (`matching.judge_data`,
-`data_conflicts`).
+Green: every field is verified, or you approved the Data. `services/verified.py` (`unverified`: the open fields with the
+reason, listed in the Data menu and on the song page).
 
-| Label | Stored as | Meaning |
-|---|---|---|
-| Data (green) | `confident` | A matched entry fits the video and every name is readable. |
-| Data (dashed) | `data_approved`, or DB approved | You approved the names. |
-| Unsure Data (orange) | `conflict`, `unverified`, empty | The video says something else (title, artist, series, or no artist), a name is only in Japanese script (unless hinted/locked), the names are a best guess from an Unsure DB entry, nothing confirmed them, or not judged yet. |
+| Label | When |
+|---|---|
+| Data (green) | Title, artist, series, Info and year are all verified. |
+| Data (dashed) | Some aren't, but you approved them (`data_approved`). |
+| Unsure Data (orange) | Some aren't. |
 
-A Data approval survives a search only if the judgement comes out exactly the same.
+| Field | Verified when |
+|---|---|
+| any | You locked it. A hint: once a search confirmed or corrected it. |
+| title, artist | A matched entry [fits the video](matching.md#fits-the-video) and the name is readable. Empty is not fine. |
+| year | It comes from the matched entry. |
+| series | Anime: AniList knows it, or the anime song database lists the song for it. Game: never (no game database is asked). Others: it is the matched entry's album. |
+| Info | Anime: an anime song database lists the song; without OP / ED ("OST", "Season 2"), as the series: the databases list no soundtracks. Others: as the series. |
+| series, Info, year empty | Every service responded. Not shown as verified for songs that aren't category Anime: nobody looked. |
+
+- A service didn't respond: its fields are open, also empty ones (`search_log.reasons`).
+- Kept at the end of every search: `Track.data_open` (title, artist, year: `matching.judge_data`; series, Info:
+  `anime_info._judge`), with `data_status` / `data_note` for the judgement of the names (`data_conflicts`). `None`: searched
+  before 2026-12-30; then only `data_status` counts, until the next search.
+- A Data approval survives a search only if the judgement comes out exactly the same.
+- Songs approved before "Approve DB" (it was "Approve without DB Entry" and covered the names) have both approvals: set once in
+  the database (`db/session.py`), and for a file's tag without `db_only` (`file_info`).
 
 ## Cover
 | Label | `cover_source` | Meaning |
@@ -124,7 +141,7 @@ Only through something you do, or something going offline.
 |---|---|
 | Video | A playlist import or check, the daily account check, a download or *Check Video* finds it gone, blocked, members only or 18+. |
 | Database | You edit title, artist, series or version; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
-| Data | A search judges differently; you remove the Data approval or the entry. |
+| Data | A search judges differently; you hint a field; you remove the Data approval or the entry. |
 | Cover | You choose No Cover, or an automatic cover has no thumbnail to fall back on. |
 | Audio File | The audio file is no longer where the app put it. |
 
@@ -133,9 +150,8 @@ the YouTube account (also 18+), *Check Video*, a failed download ([sources.md](s
 it again ("no longer has the entry", nothing changes).
 
 ## What always holds
-- DB approved and a database entry never exist together.
 - The official cover only exists with a matched entry; names an entry gave never outlive it.
-- Removing an entry by any way (remove, mark wrong, approve without entry, reset) drops the Data approval.
+- Removing an entry by any way (remove, mark wrong, reset) drops the Data approval; only locked fields are verified until the next search or your approval.
 - Hints are overwritten only by a match, reset, *Automatic Data*, *Reset Song*; locks only by reset and *Reset Song*.
 - Wrong DB entries are forgotten only by *Forget wrong DB Entries*, *Reset Song*, and adding that entry yourself.
 - Nothing changes at app start or while a database is unreachable.

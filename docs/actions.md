@@ -4,16 +4,18 @@ What each action changes in the five parts of a [song state](states.md). Video a
 [sources.md](sources.md). Merge: [duplicates.md](duplicates.md). Stop / Quit: [jobs.md](jobs.md). Names and icons:
 `app.ACTIONS`; where the buttons are and which ask first: [ui.md](ui.md).
 
-Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `approve_song`, `fill_data`, `reset_song`, `SONG_ACTIONS`,
+Code: `app.py` (`run_check`, `reject_entry`, `drop_entry`, `can_approve_db`, `fill_data`, `reset_song`, `SONG_ACTIONS`,
 `run_song_action`), `services/matching.py` (`check_track`, `approve`, `unapprove`, `mark_not_found`, `remove_entry`,
 `forget_wrong_entries`, `judge_data`, `redetect_cover`). Tests: `tests/test_app.py`, "song states".
 
-"Names back to the video" below always means: automatic fields only; hints and locks stay.
+"Names back to the video" below always means: automatic fields only; hints and locks stay. Outside a search it is only the
+cleaned-up video title in the library's spelling: **nothing is looked up except by Search DB** and what starts one (an
+import, another video).
 
 ## Database
 ### Search DB (`app.run_check`, the only search of one song)
 DB approved: skipped. Otherwise:
-1. Names back to the video (`naming.start_from_video`).
+1. Names back to the video, here with the anime databases (`naming.start_from_video(lookup=True)`).
 2. Search ([order](matching.md#order-of-a-search)), wrong entries left out → Database, Unsure DB, Not in DB
    or [Incomplete](states.md#incomplete).
 3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure DB + names fit the video → entry's
@@ -42,19 +44,20 @@ A Deezer track, MusicBrainz recording or Apple Music song link (`musicdb.entry_f
 - Pass → Database. Fail → Unsure DB with the reason; names stay the video's unless only length/version is in doubt (best guess).
 - Ends a DB approval; removes a wrong mark of that entry. An unreadable link changes nothing.
 
-### Approve without DB Entry
-"No entry needed." An existing entry is removed first as by *Remove DB Entry* (not marked wrong) → names back to the
-video, automatic cover → thumbnail. DB approved, Data counts as approved. Searches skip the song until *Add own DB
-Entry* or *Remove DB approval*.
-From the selection bar: a job (`app.job_bulk_entries`), as the names may ask the anime databases.
+### Approve DB
+"I am done searching." Only for Search DB, Not in DB and Incomplete (`app.can_approve_db`; also from the selection bar): a
+found entry is used, removed or marked wrong instead. Only `user_approved` changes: names, an entry from an earlier search,
+the search logs and the Data stay. Searches skip the song until *Add own DB Entry*, *Use found DB Entry* or *Remove DB
+approval*.
 
 ### Remove DB approval
-Back to Search DB / Not in DB. Names and cover unchanged. Data orange unless approved separately.
+The label the last search gave is back.
 
 ### Remove DB Entry / Mark wrong DB Entry (songs with an entry)
-- Database: Search DB, entry not marked (the next search may find it again). *Mark wrong*: added to `db_rejected`, Not in DB.
-- Names back to the video (may ask the anime databases); a year the entry gave is removed.
-- Unsure Data (not judged); Data and DB approvals dropped. Automatic cover → thumbnail.
+- Database: Search DB. *Mark wrong*: also added to `db_rejected`, the next search leaves it out.
+- Names back to the video; a year the entry gave is removed. The [automatic values](fields.md#automatic-values) of hinted
+  and locked fields too.
+- Unsure Data; Data and DB approvals dropped. Automatic cover → thumbnail (none to be had: no cover).
 - `app.reject_entry` (mark) / `drop_entry` (remove). From the selection bar: `app.job_bulk_entries`.
 
 ### Forget wrong DB Entries
@@ -62,25 +65,18 @@ List emptied (or one entry, from the song page) → Search DB (the last search l
 
 ## Data
 ### Automatic Data (`app.fill_data`)
-Offered only where it would change something (`app.data_not_automatic`): a field is your hint (without an entry not
-the year: it stays), or a field of a song with an entry was edited or reset since (`db_dirty`,
-`db_reset`: also Info and year).
-- With an entry: re-read by id, names filled in as after a search that found it; nothing searched. Matched stays
-  matched; Unsure DB is judged again (best guess or video's names).
-- Without: what an import of the video gives today.
-- Hints are overwritten and become automatic (the value isn't yours); locks stay. A year you gave stays when the song
-  has no entry (only an entry has a year).
-- A Search DB that existed only because of your hint → Not in DB again; other reasons (download, forgotten entries) stay.
-- Data judged again with an entry; without one, a Data approval is dropped if a name changed.
-- Entry unreadable (offline, deleted): nothing changes; the job says so.
+Every hint makes way for the field's [automatic value](fields.md#automatic-values), as by its reset. Nothing is asked online.
+- Offered only for songs with a hint. Locks stay. A year you gave stays when the song has no entry (only an entry has one).
+- A Data approval is dropped if a name changed.
 
 ### Approve Data / Remove Data approval
-Data counts as fine / orange again. Nothing else. The approval is also dropped when a later search judges differently
+Data counts as fine / orange again, whatever is [verified](states.md#data). Nothing else. The approval is also dropped when a later search judges differently
 and by every action that removes the entry.
 
 ## Cover
 Only the cover (and the one in the file) changes.
-- **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched.
+- **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched; a picture
+  LibSync still has isn't loaded again ([files.md](files.md#covers)).
   Offered only while the cover isn't that one (`matching.cover_not_automatic`).
 - **Upload my own Cover:** My Cover (Actions box: one image for all selected).
 - **No Cover** (not where you chose it already). Asks first; Automatic Cover also asks when it would replace an uploaded cover.

@@ -16,6 +16,7 @@ Long work always runs here.
 - Call `ctx.progress()` at the start of each song, make the online calls before renaming files, commit per song.
 - A song job that goes online runs each song in a **replay unit** (`app.for_song`; a button: `app.song_change`):
   [replay.md](replay.md).
+- A job of several songs that goes online loops with `outages.songs` ([outages.md](outages.md)).
 - **Stopping:** `ctx.progress()`, `track_scope()` and waits (`jobs.sleep`, used by `metadata/http.py`; `check_stop`,
   also yt-dlp's progress hooks) raise `JobCancelled` when the job was cancelled or the app is closing. It is a
   `BaseException`: `except Exception` doesn't catch it. The song it was on is not committed.

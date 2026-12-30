@@ -71,6 +71,41 @@ def check_video(session: Session, src: Source, cfg: Config) -> str | None:
     return src.video_state
 
 
+def never_read(session: Session, track: Track) -> Source | None:
+    """The song's own video if YouTube never said anything about it: a link from a file's tags, imported while YouTube
+    didn't respond. The names are the file's until it is read."""
+    src = names_source(session, track) if track.file_tags else None
+    unread = src is not None and src.platform == "youtube" and not src.title and src.alive and not src.video_state
+    return src if unread and not src.replacement else None
+
+
+def read_never_read(session: Session, track: Track, cfg: Config, log: http.AskLog) -> None:
+    """The start of a search: such a video is read now, so that the names come from it. No answer: noted in `log`, step
+    "video" (the search is Incomplete)."""
+    src = never_read(session, track)
+    if src is None:
+        return
+
+    def ask() -> tuple[tuple[dict[str, Any] | None, str, str], str]:
+        """(what YouTube says, why it didn't respond): both kept when the song runs again (replay)."""
+        asked = http.AskLog()
+        with http.asking(asked):
+            said = read_video(src.url, cfg)
+        return said, next((a.error for (_step, service), a in asked.asked.items() if service == "youtube" and a.error), "")
+    try:
+        (info, state, reason), error = replay.online(("read never read", src.url), ask)
+    except http.ProviderDown as e:  # today's budget is used up
+        log.note("youtube", http.error_words("youtube", e), "video")
+        return
+    answered = info is not None or state or reason
+    log.note("youtube", "" if answered else error or "an answer LibSync can't read", "video")
+    if info:
+        snapshot_source(src, info)
+    if info or state:
+        set_video_state(src, state, reason)
+        session.add(src)
+
+
 def video_label(src: Source | None) -> str:
     if src is None:
         return "No Video"

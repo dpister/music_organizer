@@ -29,7 +29,7 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
 - The link: `SOURCE_ID` (`youtube:<id>`) and the address in the comment: the song's video.
 - `LIBSYNC` (JSON, `services/file_info.py`): the source the sound came from (if not the song's video); the song's
   sources with title, channel, length, state (original, replacements, merged; not suggestions or wrong ones); Info,
-  hints, locks, approvals, database entry, rejected entries, whose cover it is. A new `Track` column you set or the app
+  hints, locks, automatic values, approvals, open fields, database entry, rejected entries, whose cover it is. A new `Track` column you set or the app
   concludes belongs in `file_info.KEPT`.
 - Written with every tag change; what changes without one (a lock) at the next library folder check, and before
   *Delete Song* with *Keep the file*.
@@ -43,3 +43,9 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
   of older versions).
 - The playlist tag is rewritten only in files whose playlists changed.
 - Recommended players: Musicolet, Poweramp (Android), MusicBee, foobar2000 (PC).
+
+## Covers
+`<library>\.libsync\covers\<song id>.jpg`: 1000 × 1000 JPEG (`metadata/covers.py`). An automatic cover carries a JPEG comment
+that says where it is from (`cover_origin`: the entry's or the thumbnail's address). Replaced by another cover it is kept
+in `covers\kept\` (one of each kind per song), and *Automatic Cover* or a removed entry takes it from there. A cover saved
+before 2026-12-30 has no comment: loaded once more.

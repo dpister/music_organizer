@@ -45,7 +45,7 @@ TRACK_GROUPS = {
 }
 # Bookkeeping that follows the parts above. Put back by Undo where it is still as the action left it; never a reason
 # to refuse an Undo, and alone it makes no History entry.
-STATE = ("db_dirty", "db_edited", "db_stale", "db_reset", "incomplete", "db_previews", "name_source", "name_source_url", "category_source",
+STATE = ("db_dirty", "db_edited", "db_stale", "incomplete", "auto_values", "data_open", "db_previews", "name_source", "name_source_url", "category_source",
          "series_id")
 DATES = {"db_checked_at", "rejected_at", "last_checked", "created_at"}
 SOURCE_FLAGS = ("track_id", "rejected", "suggested", "replacement", "origin")
@@ -61,7 +61,7 @@ LABELS = {
     "redetect": "Re-detect names", "cover_thumbnail": "Use YouTube thumbnail",  # (the last one no longer exists)
 }
 # Actions whose Undo the next search may take back: the page says how to keep it.
-SEARCHES = {"db_search", "db_accept", "data_auto", "video_check", "lookup", "redetect"}
+SEARCHES = {"db_search", "db_accept", "video_check", "lookup", "redetect"}
 # What wrote a field without an action of its own (set_field outside `action`): the History entry it gets.
 ORIGIN_KEYS = {"manual": "edit", "database": "db_search", "re-detect": "redetect", "reset": "reset_field",
                "playlist": "playlist_category", "cleanup": "cleanup", "import": "import"}
@@ -447,7 +447,7 @@ def describe(session: Session, row: ChangeLog) -> tuple[str, str, str]:
         return what, "", did + (f" (not done: {data['error']})" if data.get("error") else "")
     if kind == "merge":
         return "Merged", "", row.new_value
-    return {"entry": "DB entry", "rejected": "Wrong DB entries", "approval": "Approved without DB entry",
+    return {"entry": "DB entry", "rejected": "Wrong DB entries", "approval": "DB approved",
             "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "Audio File",
             "local_only": "Local only"}.get(kind, key), \
         row.old_value or "—", row.new_value or "—"

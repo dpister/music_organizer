@@ -140,7 +140,7 @@ def completeness(session: Session, cfg: Config, track: Track) -> dict[str, int]:
     return {
         "video": int(src is not None and src.alive),  # (18+ plays: alive)
         "database": 2 if track.db_status == "matched" and not track.db_dirty else int(track.user_approved),
-        "data": int(track.data_status == "confident" or track.data_approved or track.user_approved),
+        "data": int(not track.data_conflict),
         "cover": int(bool(track.cover_path) or track.cover_source == "none"),
         "file": int(file_exists(cfg, f)),
     }
@@ -161,7 +161,7 @@ def entry_words(track: Track) -> str:
 
 
 def entry_state(track: Track) -> str:
-    return entry_words(track) or ("approved without DB entry" if track.user_approved else "none")
+    return entry_words(track) or ("DB approved" if track.user_approved else "none")
 
 
 def differs(a: Track, b: Track) -> list[tuple[str, str, str]]:
@@ -279,7 +279,7 @@ def _join_playlists(session: Session, keep: Track, other: Track) -> None:
 
 
 ENTRY_FIELDS = ("db_status", "db_source", "db_id", "db_url", "db_note", "db_cover_url", "db_checked_at", "db_dirty",
-                "db_stale", "db_reset", "incomplete")
+                "db_stale", "incomplete")
 
 
 def _take_entry(session: Session, keep: Track, other: Track) -> None:
@@ -288,6 +288,7 @@ def _take_entry(session: Session, keep: Track, other: Track) -> None:
     from music_organizer.services import matching  # noqa: PLC0415
     for f in ENTRY_FIELDS:
         setattr(keep, f, getattr(other, f))
+    keep.data_open = {f: why for f, why in (other.data_open or {}).items() if f in ("series", "theme")}
     keep.user_approved = False  # (as after a check that finds one)
     keep.db_previews = {**(other.db_previews or {}), **(keep.db_previews or {})}
     keep.db_rejected = list(dict.fromkeys([*(keep.db_rejected or []), *(other.db_rejected or [])]))

@@ -77,6 +77,19 @@ Questions to answer with real songs, not decided:
 - **Title parsing.** Track numbers, "- Main Theme", "(Extended)", "1 Hour" versions, `[Game Name] OST - Piece`.
   Real titles go into `tests/test_title_parser.py`.
 
+### 5b. Categorization: song, anime or game
+Asked for 2026-12-30.
+- Today the category comes only from the video title, the playlist's default or you; no database search changes it
+  ([naming.md](../naming.md#category)). The anime databases are asked only for category Anime (`anime_info.enrich_anime`),
+  so an anime song whose title doesn't say so ("LiSA - Gurenge") stays Music and nobody notices. Music is the parser's
+  default in the background, not a finding.
+- After: a search decides it, with "asked, in no anime / game" as an answer of its own, apart from "not asked" and "no
+  response".
+- **Empty fields** have to be dealt with then: an empty series, Info or year counts as fine today
+  ([states.md](../states.md#data)), also where nobody asked. A song from no anime or game could then require
+  its album. To decide: an own field, or the series field (already written to the file's album tag); singles and songs
+  only on YouTube, which have no album; which album, when a song is on several.
+
 ### 6. Fewer searches per song (performance plan, part 3 item 4)
 Moved here 2026-12-22: it changes which entries are found, so it belongs with the stages and is measured the same way.
 - Today every song asks Deezer, iTunes and MusicBrainz (and the Japanese stores for Japanese names); without a match
@@ -94,6 +107,11 @@ Moved here 2026-12-22: it changes which entries are found, so it belongs with th
   To check: it also gives the official series name, the song's spelling and its alternative names, and settles the
   anime when AnisongDB is down (`matching._same_song`).
 - The kept answers (`metadata/answers.py`) already take away the calls asked again; this is about the first check.
+
+### 6b. Only the open steps of an Incomplete song
+Decided 2026-12-28, if possible. Today an [Incomplete](../states.md#incomplete) song is searched again from the start; kept
+answers make it cheap (`job_check_db`, `fresh=False`). With stages: only the open steps (`Track.incomplete`), e.g. only
+the cover.
 
 ### 7. Several songs at once (performance plan, part 3 item 5)
 Moved here 2026-12-22. A job checks a few songs (3, say) at the same time, each in its own replay unit and thread.

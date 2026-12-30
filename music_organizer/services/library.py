@@ -8,6 +8,7 @@ from sqlmodel import Session, select, or_
 
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Action, AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.metadata.covers import forget_kept
 from music_organizer.services import file_info
 from music_organizer.metadata.tagger import (
     PLAYLIST_SEP, TagData, move_file, render_relative_path, unique_relative_path, write_tags,
@@ -177,6 +178,7 @@ def delete_song(session: Session, track: Track) -> None:
     session.flush()
     for cover in {track.cover_path, f"covers/{track.id}.jpg"} - {None}:  # (the next song may get the same id)
         (get_data_dir() / cover).unlink(missing_ok=True)
+    forget_kept(get_data_dir(), track.id)
     from music_organizer.services import aliases  # noqa: PLC0415
     aliases.forget_song(session, track.id)  # its titles (the next song may get the same id)
     session.delete(track)

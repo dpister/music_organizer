@@ -33,7 +33,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **YouTube Data API only through `sources/youtube_account.call()`**; update `PRIVACY.md` with any change to what it
   reads, stores or changes.
 - **Metadata edits only through `services/edits.set_field`**. Fields are automatic, hint or locked:
-  [docs/fields.md](docs/fields.md). A search of one song is always `app.run_check`.
+  [docs/fields.md](docs/fields.md). A search of one song is always `app.run_check`, and
+  only a search looks names up: putting them back (reset, remove, *Automatic Data*) asks nothing online.
 - **Every action on a song runs inside `history.action(session, track, key)`** (one History entry, Undo / redo of the
   whole action; nothing changed: no entry). A file an action replaces goes to `history.keep_file`, not the Recycle Bin.
   YouTube steps: `history.youtube_step` ([docs/history.md](docs/history.md)).
@@ -44,7 +45,7 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **A new `Track` column** you set or the app concludes belongs in `services/file_info.KEPT` (the `LIBSYNC` tag).
 - **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope` (two lanes run at once: it keeps two jobs off one song), call `ctx.progress()`
   at the start of each song, go online before renaming files, commit per song. `JobCancelled` is a `BaseException`
-  ([docs/jobs.md](docs/jobs.md)).
+  ([docs/jobs.md](docs/jobs.md)). Several songs online: loop with `outages.songs` ([docs/outages.md](docs/outages.md)).
 - **Never online while holding the database write lock:** a song job that goes online runs each song in a replay unit
   (`app.for_song` / `app.song_change`, `services/replay.py`); it returns its result instead of collecting it, and
   doesn't commit before its last online call. Tests raise `OnlineWhileWriting` otherwise
@@ -82,5 +83,5 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 `procs.py` · `logs.py` · `recycle.py` · `config.py` · `countries.py` (ISO 3166 names) · `app.py` (routes, `ACTIONS`, `CONFIRMS`, jobs) · `db/` (models,
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
-`services/` (edits, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, search, search_log, tools, jobs) · `export/` (playlists) · `templates/` · `static/`.
+`services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
+file_info, search, search_log, outages, tools, jobs) · `export/` (playlists) · `templates/` · `static/`.

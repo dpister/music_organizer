@@ -10,8 +10,15 @@ don't write, the open code review points; after the full library import).
 - **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
   conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
   allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
-- **Failed jobs and API calls:** asking before a job goes on without a service, searching only what is missing:
-  [incomplete-searches.md](incomplete-searches.md).
+- **Service outages:** what is left: [incomplete-searches.md](incomplete-searches.md).
+
+## Searches
+- **A service that always fails** (it changed its API: no outage) looks like an outage that never ends: bulk jobs keep
+  asking about it, songs become Incomplete again and again, and keep entries a complete search would have taken away.
+- **An editable search pipeline** (idea for the above): the rough order of the steps is fixed (which anime song is it, then
+  the music databases, ...), but each database can be edited: the requests sent, the expected response, and which of its
+  fields fills which field of a song. A changed API could then be repaired without a new version. Builds on the stages of
+  [matching-rework.md](matching-rework.md).
 
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through

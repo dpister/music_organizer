@@ -16,7 +16,14 @@
     <span class="muted small">{{ j.status }}{% if j.status == 'running' and j.total %} · {{ j.progress }}/{{ j.total }}{% endif %}</span></div>
   {% if j.status == 'running' and j.total %}<progress max="{{ j.total }}" value="{{ j.progress }}"></progress>{% endif %}
   {% if j.message %}<div class="small jobmsg">{{ j.message }}</div>{% endif %}
+  {% set o = outage(j.id) if j.status == 'running' and not stopping(j.id) %}
+  {% if o %}<div class="small outageline" data-job="{{ j.id }}" data-question="{{ o.question }}">{{ icon('triangle-alert', 'warn') }}
+    <span>{% if o.mode == 'asking' %}{{ o.title }}. The job waits for your decision.
+    {% elif o.mode == 'waiting' %}Waiting for {{ o.names }} until {{ o.until }} at the latest. Asked again at {{ o.next_try }}.
+    {% else %}Goes on without {{ o.names }}.{% endif %}</span>
+    <button type="button" class="ghost jobstop" data-outage="{{ j.id }}">{{ L.outage_open if o.mode == 'asking' else L.outage_change }}</button></div>{% endif %}
 </div>
 {% endfor %}
+<span hidden class="silent-services" data-silent="{{ silent_services()|tojson|forceescape }}"></span>{# "Search anyway?" (base.html, data-asks) #}
 {# the numbers at "Library" and "Import" in the navigation bar, kept up to date with the panel #}
 {% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% endwith %}

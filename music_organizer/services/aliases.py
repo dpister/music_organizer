@@ -519,7 +519,7 @@ def _songs_named_through(session: Session, kind: str, library_name: str, name: s
     out = []
     for t in _songs(session, kind):
         used = [key(p) for p in split_artists(t.artist)] if kind == "artist" else [key(getattr(t, f))]
-        if lib not in used or t.is_locked(f) or t.user_approved:
+        if lib not in used or t.is_locked(f) or t.data_approved:
             continue
         texts = [x for s in session.exec(select(Source).where(Source.track_id == t.id)) for x in (s.title, s.uploader)]
         texts += [x for c in session.exec(select(ChangeLog).where(ChangeLog.track_id == t.id, ChangeLog.field == f))

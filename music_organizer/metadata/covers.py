@@ -65,10 +65,58 @@ def fetch_image(urls: list[str], timeout: float = 15) -> bytes | None:
     return None
 
 
-def save_cover(data_dir: Path, track_id: int, jpeg: bytes) -> str:
+# An automatic cover knows where it came from (a JPEG comment): when another one takes its place it is kept, once per
+# kind (the entry's, the thumbnail), and "Automatic Cover" or a removed entry brings it back without loading it.
+_MARK = b"libsync-cover:"
+
+
+def cover_origin(source: str, urls: list[str]) -> str:
+    """source: database | youtube; the first address says which picture it is."""
+    return f"{source} {next((u for u in urls if u), '')}"
+
+
+def _origin_of(jpeg: bytes) -> str:
+    at = jpeg[:65536].find(_MARK)
+    if at < 4 or jpeg[at - 4:at - 2] != b"\xff\xfe":
+        return ""
+    return jpeg[at + len(_MARK):at - 2 + int.from_bytes(jpeg[at - 2:at], "big")].decode("utf-8", "replace")
+
+
+def _marked(jpeg: bytes, origin: str) -> bytes:
+    note = _MARK + origin.encode()[:2000]
+    at = 4 + int.from_bytes(jpeg[4:6], "big") if jpeg[2:4] == b"\xff\xe0" else 2  # after the JFIF header
+    return jpeg[:at] + b"\xff\xfe" + (len(note) + 2).to_bytes(2, "big") + note + jpeg[at:]
+
+
+def _kept_path(data_dir: Path, track_id: int, origin: str) -> Path:
+    return data_dir / "covers" / "kept" / f"{track_id}-{'database' if origin.startswith('database') else 'youtube'}.jpg"
+
+
+def kept_cover(data_dir: Path, track_id: int, origin: str) -> bytes | None:
+    """The song's picture from there, if LibSync still has it."""
+    for path in (data_dir / "covers" / f"{track_id}.jpg", _kept_path(data_dir, track_id, origin)):
+        if path.is_file() and _origin_of(jpeg := path.read_bytes()) == origin:
+            return jpeg
+    return None
+
+
+def forget_kept(data_dir: Path, track_id: int) -> None:
+    for origin in ("database", "youtube"):
+        _kept_path(data_dir, track_id, origin).unlink(missing_ok=True)
+
+
+def save_cover(data_dir: Path, track_id: int, jpeg: bytes, origin: str = "") -> str:
+    """origin (cover_origin): an automatic cover."""
     rel = f"covers/{track_id}.jpg"
     path = data_dir / rel
     path.parent.mkdir(parents=True, exist_ok=True)
+    if path.is_file() and (old := _origin_of(before := path.read_bytes())) and old != origin:
+        kept = _kept_path(data_dir, track_id, old)
+        kept.parent.mkdir(exist_ok=True)
+        replay.keep_for_run(kept)
+        kept.write_bytes(before)
+    if origin and _origin_of(jpeg) != origin:
+        jpeg = _marked(jpeg, origin)
     replay.keep_for_run(path)  # a replayed run that is thrown away puts the cover back
     path.write_bytes(jpeg)
     return rel

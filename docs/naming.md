@@ -48,7 +48,7 @@ Code: `metadata/title_parser.py` (rule-based; add real titles to `tests/test_tit
 
 ## Category
 Anime, Game, Music (`Config.categories`). Strong signals win: OP/ED marker, "(Anime Version)", an anime database hit,
-AniList knowing "X OST". Otherwise the playlist's default category replaces the parser's guess. No database search
+AniList knowing "X OST" (the hits only in a search). Otherwise the playlist's default category replaces the parser's guess. No database search
 changes it.
 
 ## A song without a video

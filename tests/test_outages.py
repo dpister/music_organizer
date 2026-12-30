@@ -14,9 +14,9 @@ from sqlmodel import select
 from test_replay import Ctx, _deezer, _found, _jpeg, _song, online  # noqa: F401 - online: a fixture
 
 from music_organizer.config import save_config
-from music_organizer.db.models import Action, AudioFile, Track
+from music_organizer.db.models import Action, AudioFile, Source, Track
 from music_organizer.metadata import anime, fingerprint, http as net, musicdb
-from music_organizer.services import aliases, anime_info, matching, search_log
+from music_organizer.services import aliases, anime_info, matching, search_log, videos
 
 NOTHING = b'{"data": []}'
 DOWN = urllib.error.URLError("no connection")
@@ -179,11 +179,11 @@ def test_an_error_that_is_an_answer_is_not_an_outage(two, session):
     assert _search(session, t.id)[1]["incomplete"] == {}
 
 
-@pytest.mark.parametrize("change", ["approve", "remove_entry", "mark_not_found"])
+@pytest.mark.parametrize("change", ["remove_entry", "mark_not_found"])
 def test_your_decision_about_the_entry_ends_it(two, session, change, monkeypatch):
     monkeypatch.setattr(matching, "redetect_cover", lambda *a, **k: "youtube")
     t = _matched(session, incomplete={"open": ["entry"], "log": []})
-    getattr(matching, change)(*([t] if change == "approve" else [session, t]))
+    getattr(matching, change)(session, t)
     assert t.incomplete == {}
 
 
@@ -382,6 +382,77 @@ def test_a_missing_latin_name_and_cover_as_reasons(two, session, japanese):
     assert _why(session, japanese.id) == {
         "Artist": ["No name in Latin letters: MusicBrainz did not respond"],
         "Cover": ["Couldn't be loaded: Cover images did not respond"]}
+
+
+# ---------------- a video YouTube never said anything about ----------------
+
+@pytest.fixture
+def unread(two, session, monkeypatch):
+    """A song from a file with a link to its video, imported while YouTube didn't respond: (the song, what YouTube says
+    now, the videos asked about)."""
+    t = _song(session, title="Track 07", artist="", video="")
+    t.file_tags = {"title": "Track 07"}
+    session.add(t)
+    session.commit()
+    says, asked = {"now": None}, []
+
+    def read_video(url, cfg):
+        asked.append(url)
+        net.note_result("youtube", "" if says["now"] else "no connection")
+        return says["now"] or (None, "", "")
+    monkeypatch.setattr(videos, "read_video", read_video)
+    return t, says, asked
+
+
+def _video(session, t):
+    session.expire_all()
+    return session.get(Source, session.get(Track, t.id).preferred_source_id)
+
+
+def test_a_search_reads_a_video_that_was_never_read(two, session, unread):
+    t, says, asked = unread
+    says["now"] = ({"title": "LiSA - Gurenge", "channel": "LiSA", "duration": 236, "formats": [1]}, "", "")
+    two["deezer"] = _found()
+    _before, after, _message = _search(session, t.id)
+    assert (after["title"], after["artist"], after["db_status"], after["incomplete"]) == ("Gurenge", "LiSA", "matched", {})
+    assert _video(session, t).title == "LiSA - Gurenge" and len(asked) == 1  # (kept when the song runs again)
+    _search(session, t.id)
+    assert len(asked) == 1
+
+
+def test_youtube_is_still_silent(two, session, unread):
+    from music_organizer.app import app, search_needs
+    from music_organizer.config import load_config
+    t, _says, asked = unread
+    two["deezer"] = _found("Track 07", "Somebody")
+    _before, after, message = _search(session, t.id)
+    assert after["title"] == "Track 07" and "video" in after["incomplete"]["open"] and "Incomplete: 1 " in message
+    assert search_log.message(after["incomplete"]) == "Incomplete search: YouTube did not respond"
+    assert "Searched with the names in the file, not the video's: YouTube did not respond" in _why(session, t.id)["Title"]
+    assert "youtube" in search_needs([session.get(Track, t.id)], load_config())
+    with TestClient(app) as client:
+        assert "The video&#39;s title" in client.get(f"/tracks/{t.id}").text
+    _search(session, t.id)
+    assert len(asked) == 2  # asked again by the next search
+
+
+def test_a_match_with_the_files_names_stays_incomplete(two, session, unread):
+    t, _says, _asked = unread
+    t.title, t.artist, t.file_tags = "Gurenge", "LiSA", {"title": "Gurenge", "artist": "LiSA", "duration": 236}
+    session.add(t)
+    session.commit()
+    two["deezer"] = _found()
+    _before, after, _message = _search(session, t.id)
+    assert after["db_status"] == "matched" and after["incomplete"]["open"] == ["video"]
+
+
+def test_a_video_that_turns_out_to_be_gone_is_not_asked_again(two, session, unread):
+    t, says, asked = unread
+    says["now"] = (None, "gone", "Video unavailable")
+    _before, after, _message = _search(session, t.id)
+    assert after["title"] == "Track 07" and after["incomplete"] == {} and _video(session, t).video_state == "gone"
+    _search(session, t.id)
+    assert len(asked) == 1
 
 
 # ---------------- what the pages show ----------------

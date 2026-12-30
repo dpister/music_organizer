@@ -149,6 +149,8 @@ class Launcher:
         self.done = threading.Event()    # the server has ended for good
         self.quitting = False            # Quit is under way: the window may close
         self.finishing = False           # the window was closed while a job runs: quit when it is done
+        self._told = ""                  # the question of a job you were told about (outages.question)
+        self._tray_lent = False          # the tray icon shows beside the window, for that notification
         self._last_job = ""              # its label, for the notification when it is done
         self._lock_file = None
         self._listener: Listener | None = None
@@ -328,12 +330,14 @@ class Launcher:
         return "LibSync" + (f": {job_text(job)}" if job else "")[:120]
 
     def _watch(self) -> None:
-        """While the tray icon shows: keep its tooltip current; when finishing and the job is done: quit."""
+        """Tell you when a job asks something. While the tray icon shows: keep its tooltip current; when finishing and
+        the job is done: quit."""
         while not self.done.wait(WATCH_EVERY):
-            if not self.tray.visible:
-                continue
             status = health()
             if status is None:
+                continue
+            self._tell(status.get("question"))
+            if not self.tray.visible:
                 continue
             job = status.get("job")
             if job:
@@ -344,6 +348,28 @@ class Launcher:
                 self.ui.notify(self.tray, "LibSync finished its work and closed.",
                                f"Done: {self._last_job}" if self._last_job else "Done")
                 self.request_quit()
+
+    def _tell(self, question: dict | None) -> None:
+        """A job asks what to do about a silent service: a sound, a notification and a flashing taskbar button; the
+        window never jumps to the front by itself. A click on the notification opens it."""
+        if question is None:
+            if self._tray_lent:
+                self._tray_lent = False
+                if self.window is not None and not self.finishing:
+                    self.tray.hide()
+            return
+        if question["id"] == self._told:
+            return
+        self._told = question["id"]
+        self.ui.beep()
+        if self.window is not None and self.window.in_front():
+            return  # you see the question
+        if not self.tray.visible:  # Windows shows notifications only for a visible icon
+            self.tray.show("LibSync")
+            self._tray_lent = True
+        self.ui.notify(self.tray, question["text"], question["title"], silent=True)
+        if self.window is not None:
+            self.window.flash()
 
     # ---- run ----
 

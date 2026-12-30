@@ -59,7 +59,8 @@ you keep in *Delete Song* is untracked afterwards.
 | Maybe you already have it | A song with the same title, version and a shared artist; importing makes a second song. |
 
 Importing puts a song into the ticked playlists and the one typed in (created if needed); a video also into the
-playlist it is in on YouTube. With nothing ticked or typed, importing files asks first.
+playlist it is in on YouTube. "May be in the library twice" (`untracked.same_names`) is said by the search that follows,
+when the songs have their names. With nothing ticked or typed, importing files asks first.
 
 ## Deleting (`app.job_delete_untracked`, asks first)
 - **A video:** removed from its YouTube playlists ([youtube-account.md](youtube-account.md)); the video itself and any
@@ -74,7 +75,8 @@ playlist it is in on YouTube. With nothing ticked or typed, importing files asks
   renamed and tagged in place.
 - **The file names its video** (`SOURCE_ID`, a YouTube address in a comment, or yt-dlp's `Title [id]` if YouTube
   confirms the id): the song of that video, names and cover as from a playlist. Video gone or YouTube unreachable: the
-  link is kept, names from the tags. Only an id in the file's name and YouTube doesn't respond: not imported
+  link is kept, names from the tags; not reached: the next search reads the video first
+  ([matching.md](matching.md#order-of-a-search)). Only an id in the file's name and YouTube doesn't respond: not imported
   (`VideoNotChecked`, listed as failed), as it may be no id ("[Remastered2]"). Also goes into playlists whose YouTube playlist has the video.
 - **No Video:** names from title, artist, album, genre tags, else the file name ("Artist - Title"); year and embedded
   picture kept; Video "No Video" (*Find another source* can find one). The tags stay in `Track.file_tags`

@@ -23,7 +23,7 @@ def wait_for(cond, timeout: float = 8.0) -> None:
 class FakeServer:
     def __init__(self):
         self.running = False
-        self.job = None
+        self.job = self.question = None
         self.starts = []
         self.paths = []
         self._exits: queue.Queue = queue.Queue()
@@ -35,7 +35,7 @@ class FakeServer:
         return FakeChild(self)
 
     def health(self):
-        return {"app": "LibSync", "pid": len(self.starts), "job": self.job} if self.running else None
+        return {"app": "LibSync", "pid": len(self.starts), "job": self.job, "question": self.question} if self.running else None
 
     def end(self, code: int) -> None:
         self.running = False
@@ -72,6 +72,8 @@ class FakeWindow:
         self.confirm_answer = False
         self.asked = None
         self.fail = False
+        self.front = False
+        self.flashed = 0
 
     def run(self):  # blocks like pywebview until the window is gone
         if self.fail:
@@ -83,6 +85,12 @@ class FakeWindow:
 
     def show(self):
         self.visible = True
+
+    def in_front(self):
+        return self.front
+
+    def flash(self):
+        self.flashed += 1
 
     def hide(self):
         self.visible = False
@@ -131,6 +139,7 @@ class FakeUI:
         self.webview2 = True
         self.answer = False
         self.questions, self.messages, self.notes = [], [], []
+        self.beeps = 0
         self.Window = FakeWindow
         self.Tray = FakeTray
 
@@ -144,7 +153,10 @@ class FakeUI:
     def message(self, text):
         self.messages.append(text)
 
-    def notify(self, tray, text, title=""):
+    def beep(self):
+        self.beeps += 1
+
+    def notify(self, tray, text, title="", silent=False):
         self.notes.append((title, text))
 
 
@@ -200,6 +212,25 @@ def test_closing_during_a_job_can_finish_in_the_background(setup):
     server.job = None  # done: LibSync quits by itself
     finished(t, result)
     assert ui.notes == [("Done: Check 40 songs", "LibSync finished its work and closed.")] and owner.tray.stopped
+
+
+def test_a_job_that_asks_something_is_announced(setup):
+    server, ui, _opened = setup
+    owner, t, _result = start(ui)
+    wait_for(lambda: owner.window and owner.window.loaded)
+    server.question = {"id": "a", "title": "YouTube does not respond", "text": "Download 9 songs: what should LibSync do?"}
+    wait_for(lambda: owner.window.flashed)
+    time.sleep(0.2)
+    assert ui.notes == [("YouTube does not respond", "Download 9 songs: what should LibSync do?")]  # once per question
+    assert ui.beeps == 1 and owner.tray.visible  # (Windows needs the icon for a notification)
+    server.question = None
+    wait_for(lambda: not owner.tray.visible)
+    owner.window.front = True  # you see the question in the window: only the sound
+    server.question = {"id": "b", "title": "t", "text": "x"}
+    wait_for(lambda: ui.beeps == 2)
+    assert len(ui.notes) == owner.window.flashed == 1 and not owner.tray.visible
+    owner.window.user_closes()
+    t.join(8)
 
 
 def test_tray_open_brings_the_window_back(setup):

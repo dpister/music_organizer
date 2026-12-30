@@ -4,7 +4,6 @@
 {% set cover_url = '/covers/' ~ r.t.id ~ '?v=' ~ (r.t.updated_at.timestamp()|int) %}
 {% set t = r.t %}
 {% set matched = t.db_status == 'matched' and not t.db_dirty %}
-{% set entry = has_entry(t) %}
 <div class="steps">
   {% if r.video_queued %}<span class="step wait">Checking…</span>
   {% elif r.local_only %}<span class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only</span>
@@ -16,21 +15,21 @@
   {% else %}<span class="step todo" title="No source linked yet">No Video</span>{% endif %}
 
   {% if r.db_queued %}<span class="step wait">Searching…</span>
-  {% elif t.user_approved and not entry %}<span class="step ok alt" title="No database entry; approved by you">DB approved</span>
+  {% elif t.user_approved %}<span class="step ok alt" title="You are done searching (approved by you)">DB approved</span>
   {% elif t.incomplete %}<a class="step todo" href="/tracks/{{ t.id }}#search-logs" title="{{ incomplete_message(t.incomplete) }}. Click for the search logs">Incomplete</a>
   {% elif t.db_dirty or not t.db_status or t.db_status == 'unavailable' %}<span class="step todo" title="{{ 'Name changed since the last search' if t.db_dirty and t.db_status else 'Not searched yet' }}">Search DB</span>
   {% elif matched and t.db_url %}<a class="step ok" href="{{ t.db_url }}" target="_blank" rel="noopener" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}. Click to open the entry">Database</a>
   {% elif matched %}<span class="step ok" title="Found in {{ t.db_source }}{% if t.db_note %}. {{ t.db_note }}{% endif %}">Database</span>
-  {% elif t.user_approved %}<span class="step ok alt" title="Approved by you">DB approved</span>
   {% elif t.db_status == 'doubt' and t.db_url %}<a class="step todo" href="{{ t.db_url }}" target="_blank" rel="noopener" title="{{ t.db_note }} Click to open the entry">Unsure DB</a>
   {% elif t.db_status == 'doubt' %}<span class="step todo" title="{{ t.db_note }}">Unsure DB</span>
   {% else %}<span class="step todo" title="{{ t.db_note }}">Not in DB</span>{% endif %}
 
-  {% set data_note = t.data_note or 'Not judged yet: search the databases' %}
+  {% set open_fields = unverified(t) %}
   {% if r.db_queued %}<span class="step wait">Searching…</span>
-  {% elif t.data_status == 'confident' %}<span class="step ok" title="{{ data_note }}">Data</span>
-  {% elif t.data_approved or t.user_approved %}<span class="step ok alt" title="Approved by you. {{ data_note }}">Data</span>
-  {% else %}<span class="step todo" title="{{ data_note }}">Unsure Data</span>{% endif %}
+  {% elif not open_fields %}<span class="step ok" title="Every field is verified">Data</span>
+  {% elif t.data_approved %}<span class="step ok alt" title="Approved by you">Data</span>
+  {% else %}<span class="step todo" title="{{ open_fields|join('
+') }}">Unsure Data</span>{% endif %}
 
   {% if r.cover_queued %}<span class="step wait">Loading…</span>
   {% elif t.cover_path and t.cover_source == 'database' %}<a class="step ok" href="{{ cover_url }}" target="_blank" title="Official cover from {{ t.db_source or 'a database' }}. Click to view it">Cover</a>

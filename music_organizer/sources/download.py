@@ -12,7 +12,7 @@ from music_organizer import procs, recycle
 from music_organizer.config import Config, get_data_dir, local_dir
 from music_organizer.db.models import AudioFile, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
-from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
+from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
 from music_organizer.services import history, jobs
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
@@ -147,7 +147,8 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
 
     if not track.cover_path:
         if img:
-            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img))
+            track.cover_path = save_cover(get_data_dir(), track.id, normalize_cover(img),
+                                          cover_origin("youtube", youtube_thumbnail_urls(src.external_id)))
             track.cover_source = "youtube"
             session.add(track)
 

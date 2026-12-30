@@ -17,7 +17,7 @@ from music_organizer.config import Config
 from music_organizer.db.models import Track
 from music_organizer.metadata import anime, http, musicdb, romaji
 from music_organizer.metadata.artists import join_artists, split_artists
-from music_organizer.services import aliases
+from music_organizer.services import aliases, automatic
 from music_organizer.services.edits import set_field
 
 ORIGIN = "database"  # fills from databases don't count as "changed since the last check"
@@ -26,6 +26,8 @@ _SOUNDTRACK = re.compile(r"\b(?:o\.?s\.?t\.?|(?:original\s+)?(?:motion\s+picture
 
 
 def _set(session: Session, track: Track, field: str, value: str) -> bool:
+    if value and track.is_locked(field):
+        automatic.found(track, field, value)
     return bool(value) and not track.is_locked(field) and set_field(session, track, field, value, origin=ORIGIN)
 
 
@@ -48,6 +50,7 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
                  candidate: musicdb.DbCandidate | None = None) -> list[str]:
     """Fill in / clean series and Info for an anime song. Returns the changed fields."""
     if not cfg.anime_lookup or track.category != "Anime":
+        _judge(track, cfg, candidate=candidate)
         return []
     before = {f: getattr(track, f) for f in ("series", "theme", "title", "artist")}
     kind, number, known_season, is_ost = anime.parse_theme_label(track.theme)
@@ -130,7 +133,33 @@ def enrich_anime(session: Session, track: Track, cfg: Config, src=None,
     named_season = aliases.season_of_name(session, video_series) if video_series else None
     season = anime.season_from(entry_season, known_season, named_season, asked_season)
     _set(session, track, "theme", anime.theme_label(kind, number, season, is_ost))
+    _judge(track, cfg, found, bool(series_id))
     return [f for f, v in before.items() if getattr(track, f) != v]
+
+
+def _judge(track: Track, cfg: Config, found=None, known: bool = False,
+           candidate: musicdb.DbCandidate | None = None) -> None:
+    """Which of series and Info no database confirmed (Track.data_open, services/verified.py). found: the anime song
+    database's entry; known: AniList knows the anime."""
+    from music_organizer.services.matching import THEME_SOURCES  # noqa: PLC0415 - (it imports this module)
+    out = {f: why for f, why in (track.data_open or {}).items() if f not in ("series", "theme")}
+    if track.category == "Anime":
+        if cfg.anime_lookup:
+            listed = found is not None or track.name_source in THEME_SOURCES
+            known = known or found is not None and romaji.same_name(found.series, track.series, 85)
+            kind = anime.parse_theme_label(track.theme)[0]
+            if track.series and not known:
+                out["series"] = "no anime database knows it"
+            if track.theme and kind and not listed:  # (the databases list openings, endings and insert songs only)
+                out["theme"] = "no anime database lists this song"
+            elif track.theme and not kind and not known:
+                out["theme"] = "no anime database knows the series"
+    else:
+        why = "no game database is asked yet" if track.category == "Game" else "only the series of anime songs is looked up"
+        # (a song from a file has its album as the series)
+        album = candidate is not None and candidate.album and romaji.same_name(candidate.album, track.series, 85)
+        out |= {f: why for f in ("series", "theme") if getattr(track, f) and not album}
+    track.data_open = out
 
 
 def _video_series(session: Session, track: Track, cfg: Config, src) -> str:

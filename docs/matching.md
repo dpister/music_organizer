@@ -11,13 +11,16 @@ per session and again when another song's artist changes (`matching._artist_inde
 A song's names are **trusted** only when:
 - a database entry agrees on title, artist, version **and** length, **and** [fits the video](#fits-the-video); or
 - the audio fingerprint identifies the recording; or
-- you approve (*Approve without DB Entry*, *Use found DB Entry*, *Approve Data*).
+- you approve (*Use found DB Entry*, *Approve Data*) or lock it. Field by field: [states.md](states.md#data).
 
 *Add own DB Entry* is not trusted blindly ([actions.md](actions.md#add-own-db-entry)). Deliberately strict: fewer
 wrong green songs, more to approve.
 
 ## Order of a search
 `app.run_check` → `job_check_db` → `check_track`. DB-approved songs are not searched.
+0. **Read the video** (`videos.read_never_read`), only if YouTube never said anything about it (a link from a file's tags,
+   imported while YouTube didn't respond: [sync.md](sync.md#importing-files)). No answer: searched with the file's tags,
+   [Incomplete](states.md#incomplete).
 1. **Start from the video** (`naming.start_from_video`): automatic fields back to parser + anime theme lookup. Names an
    earlier match wrote are never their own evidence; a video naming no artist gives an empty artist. Databases
    unreachable: nothing changes ([what counts](states.md#database)); a match with AnisongDB unreachable: the earlier
@@ -42,7 +45,7 @@ Steps 3–6 accept only an entry that fits the video; otherwise it is a doubt an
 - Doubt the video contradicts (another artist or title: a cover?): video's names.
 - No match: video's names, anime info still filled in. If the anime database has title and artist swapped, those are
   used and the music databases searched once more ("Chitty Chitty Bang Bang - QUEENDOM" → "Chiki Chiki Banban").
-- *Mark wrong DB Entry* sets "Not in DB" and puts the names back to the video (`app.reject_entry`).
+- *Mark wrong DB Entry* sets "Search DB" and puts the names back to the video (`app.reject_entry`).
 
 ## Fits the video
 `matching.entry_fits` / `data_conflicts`. An entry found by name must not contradict the video:

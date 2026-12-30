@@ -6,7 +6,7 @@ from sqlmodel import Session
 from music_organizer.db.models import EDITABLE_FIELDS, Track, utcnow
 from music_organizer.metadata.artists import normalize_artist_field
 from music_organizer.metadata.title_parser import VARIANT_LABELS, VARIANTS
-from music_organizer.services import aliases, history
+from music_organizer.services import aliases, automatic, history
 
 
 # Fields that decide which database entry a song matches.
@@ -45,11 +45,11 @@ def set_field(session: Session, track: Track, field: str, value: str, origin: st
     if field not in EDITABLE_FIELDS:
         raise EditError(f"Field '{field}' is not editable")
     value = _normalize(field, value)
-    automatic = origin != "manual"
-    if automatic and not force and track.is_locked(field):
+    if origin != "manual" and not force and track.is_locked(field):
         return False
     old, old_mark = getattr(track, field), history.field_mark(track, field)
     if origin == "manual":
+        automatic.before_edit(track, field)
         current = [f for f in (track.locked_fields or []) if f != field]
         track.locked_fields = [*current, field] if lock else current
         hinted = [f for f in (track.hinted_fields or []) if f != field]

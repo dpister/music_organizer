@@ -28,7 +28,7 @@ def client(env):
 
 def test_health(client):
     import os
-    assert client.get("/app/health").json() == {"app": "LibSync", "pid": os.getpid(), "job": None}
+    assert client.get("/app/health").json() == {"app": "LibSync", "pid": os.getpid(), "job": None, "question": None}
     started, gate = threading.Event(), threading.Event()
 
     def work(ctx):

@@ -17,9 +17,9 @@ from sqlmodel import Session, select
 from music_organizer.config import Config, get_data_dir, load_config
 from music_organizer.db.models import Source, Track, utcnow
 from music_organizer.metadata import musicdb
-from music_organizer.metadata.covers import fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
+from music_organizer.metadata.covers import cover_origin, fetch_image, kept_cover, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
-from music_organizer.services import aliases, anime_info, replay, search_log
+from music_organizer.services import aliases, anime_info, automatic, replay, search_log, verified
 from music_organizer.services.edits import set_field
 from music_organizer.metadata import fingerprint, http, romaji, vocadb, voices
 from music_organizer.metadata.anime import clean_series_name
@@ -407,7 +407,7 @@ def _same_recording(session: Session, a: musicdb.DbCandidate, b: musicdb.DbCandi
 
 def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _retry: bool = False,
                 own: musicdb.DbCandidate | None = None, log: http.AskLog | None = None,
-                had_entry: bool = False) -> str:
+                had_entry: bool = False, was_open: dict | None = None) -> str:
     """Returns the new db_status. accept: the id of a doubtful entry you chose to use anyway ("Use found DB Entry").
     own: the one entry to judge ("Add own DB Entry", or the entry of "Use found DB Entry" read by its id): nothing
     else is searched. It is a match only if it passes the same checks as a found entry (names, version, length,
@@ -421,6 +421,7 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
     src = names_source(session, track)  # "the video" of the rules: the song's own, also after a replacement
     # (a song imported from a file: the file's own length)
     yt_duration = src.duration if src and src.duration else (track.file_tags or {}).get("duration")
+    was_open = track.data_open if was_open is None else was_open
     title_names, artist_names, queries = _search_queries(session, track)
     rejected = set(track.db_rejected or [])
     result: musicdb.MatchResult | None = None
@@ -622,19 +623,19 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             if result and result.status == "matched":
                 break
 
-    entry_open = searching and not (result and result.status == "matched") and bool(log.silent("names", "entry"))
+    entry_open = searching and not (result and result.status == "matched") and bool(log.silent("video", "names", "entry"))
     if entry_open and had_entry:
         log.open = ["entry"]
         track.db_status = "unavailable"
         return track.db_status
 
     track.db_checked_at = utcnow()
-    track.db_dirty = track.db_stale = track.db_reset = False
+    track.db_dirty = track.db_stale = False
     if result and result.status == "matched":
         track.db_status = "matched"
         track.user_approved = False  # "approved without a DB entry" is over: it has one now
         _apply_entry(session, track, cfg, src, result, via_text)
-        judge_data(session, track, src, how)
+        judge_data(session, track, src, how, candidate=result.candidate, was_open=was_open)
         log.open = _open_steps(session, track, cfg, log, False, theme_song, result.candidate)
         session.add(track)
         return track.db_status
@@ -675,9 +676,10 @@ def check_track(session: Session, track: Track, cfg: Config, accept: str = "", _
             credit_producer(session, track, src)
             if not _retry and {"title", "artist"} <= set(changed):
                 # the anime database had title and artist the other way round: search the music databases again
-                return check_track(session, track, cfg, accept, _retry=True, own=own, log=log)
+                return check_track(session, track, cfg, accept, _retry=True, own=own, log=log,
+                                   was_open=was_open)
         track.db_dirty = dirty
-        judge_data(session, track, src, how, guessed=guessed)
+        judge_data(session, track, src, how, guessed=guessed, was_open=was_open)
     log.open = _open_steps(session, track, cfg, log, entry_open)
     session.add(track)
     return track.db_status
@@ -762,6 +764,7 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
     artist, _ = finalize(join_artists(db_artists), track.title, "original")
     if artist and artist != track.artist:
         set_field(session, track, "artist", artist, origin="database")
+    automatic.found(track, "artist", artist)
     # Title: an unlocked title is only a guess / search hint, so the database's title replaces it even when it is
     # spelled quite differently. Cleaned like everything else: version info and producer credits are dropped,
     # "feat. X" moves to the artists. Romaji first: a Latin title is not replaced by a Japanese-script one
@@ -771,6 +774,8 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
         # The entry is the original: the kind of edit stays in the title, as a remix keeps its remixer
         kind = edit_kind(track.title) or (edit_kind(src.title) if src is not None else "")
         db_title = f"{db_title} ({kind})" if kind else db_title
+    if db_title and (aliases.is_latin(db_title) or not aliases.is_latin((track.auto_values or {}).get("title") or "")):
+        automatic.found(track, "title", db_title)
     if db_title and db_title != track.title and not track.is_locked("title"):
         if aliases.is_latin(db_title) or not aliases.is_latin(track.title):
             aliases.add(session, aliases.title_kind(track), db_title, [track.title], c.provider, guess=True)
@@ -782,6 +787,8 @@ def _apply_entry(session: Session, track: Track, cfg: Config, src, result: music
             [*split_artists(track.artist), *split_artists(db_featured)])), origin="database")
     if not track.year and c.year:
         set_field(session, track, "year", c.year, origin="database")
+    if c.year:
+        automatic.found(track, "year", c.year)
     if cover and track.cover_source not in OWN_COVERS and c.cover_url:
         with http.step("cover"):
             apply_cover(track, [c.cover_url], "database")
@@ -932,28 +939,53 @@ def unreadable(track: Track, field: str) -> list[str]:
     return [n for n in names if n and romaji.has_japanese(n) and not re.search(r"[A-Za-z]", n)]
 
 
-def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool = False) -> None:
-    """Set data_status / data_note after a database check. An approval stays only while the judgement is the same.
+def judge_data(session: Session, track: Track, src, how: str = "", guessed: bool = False,
+               candidate: musicdb.DbCandidate | None = None, was_open: dict | None = None) -> None:
+    """Set data_status / data_note after a database check, and which of title, artist and year it didn't confirm
+    (Track.data_open; series and Info: anime_info.enrich_anime, before this). An approval stays only while the judgement
+    is the same (was_open: the open fields before the check; None: not kept then, not compared).
     guessed: the names were filled from a doubtful entry (best guess): orange until you approve or correct them."""
     old = (track.data_status, track.data_note)
+    out = {f: why for f, why in (track.data_open or {}).items() if f in ("series", "theme")}
     if guessed:
         track.data_status = "conflict"
         track.data_note = (f"Best guess from an unsure {track.db_source or 'database'} entry: use the entry, "
                            "correct the names, or mark the entry as wrong")
+        out |= dict.fromkeys(("title", "artist", "year"), f"best guess from an unsure {track.db_source or 'database'} entry")
     elif track.db_status == "matched":
         conflicts = data_conflicts(session, track, src, how) + unreadable_names(track)
         track.data_status = "conflict" if conflicts else "confident"
         track.data_note = "; ".join(conflicts).capitalize() if conflicts else \
             f"Found in {track.db_source or 'a database'} and it fits the video"
+        for text in conflicts:
+            f = _field_of(text)
+            out[f] = f"{out[f]}; {text}" if f in out else text
+        if candidate is not None and candidate.year and track.year != candidate.year \
+                and (track.is_hinted("year") or track.file_tags):
+            out["year"] = f"the entry says {candidate.year}"
+        elif candidate is not None and not candidate.year and track.is_hinted("year"):
+            out["year"] = "the entry has no year"
     elif track.db_status == "unavailable":
         return
     else:
         track.data_status, track.data_note = "unverified", "No database confirmed these names"
         if track.category == "Anime" and track.series_id and not names_verified(track):
             track.data_note += "; the anime was looked up with them"
-    if (track.data_status, track.data_note) != old:
+        out |= dict.fromkeys(("title", "artist", "year"), "no database entry confirms it")
+    track.data_open = {f: why for f, why in out.items() if f in ("title", "artist") or getattr(track, f)}
+    for f in ("title", "artist", "series", "theme", "year"):  # a hint the search confirmed is what it found
+        if track.is_hinted(f) and f not in track.data_open:
+            automatic.found(track, f, getattr(track, f))
+    if (track.data_status, track.data_note) != old or was_open is not None and was_open != track.data_open:
         track.data_approved = False
     session.add(track)
+
+
+def _field_of(conflict: str) -> str:
+    """Which field a sentence of data_conflicts / unreadable_names is about."""
+    if conflict.startswith(("the video title doesn't", "the title")):
+        return "title"
+    return "series" if conflict.startswith(("the video names the series", "the series")) else "artist"
 
 
 # Cover sources you chose: your upload, no cover. Nothing automatic replaces them.
@@ -962,14 +994,18 @@ OWN_COVERS = ("manual", "none")
 
 
 def apply_cover(track: Track, urls: list[str], source: str) -> bool:
-    img = fetch_image(urls)
-    if not img:
-        return False
-    try:
-        jpeg = normalize_cover(img)
-    except Exception:  # noqa: BLE001
-        return False
-    track.cover_path = save_cover(get_data_dir(), track.id, jpeg)
+    """The first of these images that can be loaded becomes the cover (kept from before: not loaded again)."""
+    origin = cover_origin(source, urls)
+    jpeg = kept_cover(get_data_dir(), track.id, origin)
+    if jpeg is None:
+        img = fetch_image(urls)
+        if not img:
+            return False
+        try:
+            jpeg = normalize_cover(img)
+        except Exception:  # noqa: BLE001
+            return False
+    track.cover_path = save_cover(get_data_dir(), track.id, jpeg, origin)
     track.cover_source = source
     track.updated_at = utcnow()
     return True
@@ -1010,16 +1046,16 @@ def cover_not_automatic(track: Track, src: Source | None) -> bool:
 # ---------------- manual decisions (pipeline menus) ----------------
 
 def approve(track: Track) -> None:
-    """"Approve without DB Entry": no database entry is needed (app.approve_song removes an entry the song still
-    has first). A search does nothing while the approval stands."""
-    track.db_note = "No database entry needed (approved by you)"
+    """"Approve DB": you are done searching. Nothing else changes (names, entry, search logs); a search does nothing
+    while the approval stands."""
     track.user_approved = True
-    track.incomplete = {}
 
 
 def unapprove(track: Track) -> None:
     """"Remove DB approval": the Database state is what the last check said again."""
     track.user_approved = False
+    if track.db_note == "No database entry needed (approved by you)":  # (what an approval wrote there before)
+        track.db_note = ""
 
 
 def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
@@ -1028,13 +1064,17 @@ def _no_entry(session: Session, track: Track, status: str, note: str) -> None:
     track.db_status, track.db_source, track.db_id, track.db_url, track.db_cover_url = status, "", "", "", ""
     track.db_note = note
     track.db_checked_at, track.db_dirty = (utcnow() if status else None), False
-    track.db_edited = track.db_stale = track.db_reset = False
+    track.db_edited = track.db_stale = False
     track.incomplete = {}
     track.user_approved = False
     track.data_status, track.data_note, track.data_approved = ("unverified", "No database confirmed these names",
                                                                False) if status else ("", "", False)
+    # Nothing confirms the names any more (without a status: "not searched yet", verified._open)
+    track.data_open = dict.fromkeys(verified.FIELDS, "not searched since you marked the entry as wrong") if status else {}
     if track.cover_source == "database":
         redetect_cover(session, track)  # the cover belonged to the entry
+        if track.cover_source == "database":  # no thumbnail, or it couldn't be loaded now
+            track.cover_path, track.cover_source = None, ""
     session.add(track)
 
 
@@ -1051,11 +1091,13 @@ def has_entry(track: Track) -> bool:
 
 
 def mark_not_found(session: Session, track: Track) -> None:
-    """"Mark wrong DB Entry": the found entry is wrong: forget it (and never match it again), back to Review."""
+    """"Mark wrong DB Entry": the found entry is wrong: forget it and never match it again. The next search may find
+    another one: "Search DB"."""
     wrong = track.db_id or (track.db_source if track.db_source in ANIME_SONG_SOURCES else "")
     if wrong:
         track.db_rejected = sorted({*(track.db_rejected or []), wrong})
     _no_entry(session, track, "not_found", "Marked as wrong by you" if wrong else "No database entry")
+    track.db_dirty = track.db_stale = True
 
 
 def remove_entry(session: Session, track: Track) -> None:

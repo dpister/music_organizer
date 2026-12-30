@@ -16,7 +16,7 @@ instance; stopping takes seconds, even during a job; no console window ever flas
   checkpoint (a closed library is one file). Handles the Ctrl+Break uvicorn re-raises, so cleanup runs.
 - **Subprocesses** only via `procs.run` / `procs.popen` (`CREATE_NO_WINDOW`).
 - Routes: `POST /app/quit` (exit 0), `POST /app/restart` ("Restarting…" page polls `GET /app/health` and returns to the
-  page), `GET /app/health` (`{app, version, pid, job}`).
+  page), `GET /app/health` (`{app, pid, job, question}`).
 
 ## One instance
 Lock `local_dir()\launcher.lock`. A second start talks to the running launcher (`multiprocessing.connection`, random
@@ -31,7 +31,10 @@ key, address in `launcher.json`): it brings the window back, also while the serv
 - **Closing:** no job → quit. A job runs → asks in the page (`<dialog>`, answer via `pywebview.api.close_choice`; a native
   box if the page can't): *Finish in the background* (window hidden, tray icon "LibSync is finishing: …", quits when
   done) or *Stop it and quit*.
-- Tray (`pystray`, menu Open LibSync · Quit LibSync) only while there is no window.
+- Tray (`pystray`, menu Open LibSync · Quit LibSync) only while there is no window. Exception: a job's open question
+  ([outages.md](outages.md)), as Windows shows notifications only for a visible icon.
+- **A job asks something** (`launcher._tell`, `question` of `/app/health`): `desktop.beep`; unless you are in the window,
+  also a notification (a click opens LibSync) and a flashing taskbar button.
 - **Fallback** (`open_in = "tab"`, Settings → "Open LibSync in", or no WebView2): a browser tab; the tray icon shows all
   the time and LibSync runs until Quit. `--no-window` opens a tab, `--no-browser` nothing (tests).
 - Quit / Restart: navbar top right; they ask only while a job runs. Ctrl+C once is enough.

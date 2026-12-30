@@ -28,6 +28,7 @@ from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Redirect
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from markupsafe import Markup
+from sqlalchemy.orm import object_session
 from sqlmodel import Session, func, select
 
 from music_organizer import install, procs, recycle, server
@@ -41,14 +42,14 @@ from music_organizer.db.models import EDITABLE_FIELDS, Action, Alias, AudioFile,
 from music_organizer.db import session as db_session
 from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
-from music_organizer.importers.files import AlreadyThere, import_file
+from music_organizer.importers.files import AlreadyThere, asks_youtube, import_file
 from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
 from music_organizer.metadata.covers import normalize_cover, save_cover
-from music_organizer.metadata import answers, http, musicdb
+from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import duplicates, history, jobs, library_dir, replay, search, search_log, tools, untracked, videos
+from music_organizer.services import automatic, duplicates, history, jobs, library_dir, outages, replay, search, search_log, tools, untracked, verified, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
@@ -138,7 +139,7 @@ ACTIONS = {
     "db_accept": ("check", "Use found DB Entry"),
     "db_search": ("search", "Search DB"),
     "db_own": ("plus", "Add own DB Entry"),
-    "db_approve": ("circle-check", "Approve without DB Entry"),
+    "db_approve": ("circle-check", "Approve DB"),
     "db_unapprove": ("x", "Remove DB approval"),
     "db_remove": ("minus", "Remove DB Entry"),
     "db_wrong": ("ban", "Mark wrong DB Entry"),
@@ -209,6 +210,11 @@ ACTIONS = {
     "history_undo": ("undo-2", "Undo"),
     "history_redo": ("redo-2", "Redo"),
     "history_undo_all": ("undo-2", "Undo for all"),
+    "outage_wait": ("clock", "Wait"),
+    "outage_continue": ("arrow-right", "Continue without"),
+    "outage_stop": ("x", "Stop"),
+    "outage_open": ("triangle-alert", "Decide"),
+    "outage_change": ("rotate-cw", "Change"),
 }
 history.NAMES.update({k: name for k, (_icon, name) in ACTIONS.items()})
 # What the confirmation window (templates/base.html) says before an action deletes something:
@@ -491,7 +497,9 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             has_entry=has_entry, running_job=jobs.running_label, can_restart=server.under_launcher,
+                             outage=outages.state, silent_services=lambda: silent_services(),
+                             search_needs=lambda t, c: " ".join(search_needs([t], c)),
+                             has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
                              asset_version=int((HERE / "static" / "style.css").stat().st_mtime))
 
@@ -529,6 +537,13 @@ def ago(when: datetime) -> str:
             return f"{n} {unit}{'' if n == 1 else 's'} ago"
     return "just now"
 
+
+def silent_services() -> dict[str, str]:
+    """The services that didn't respond a moment ago, in words: a search of one song that needs one asks first
+    (templates/base.html, data-asks)."""
+    return {s: f"{search_log.service_name(s)} did not respond "
+               + (f"{int(ago_ // 60)} minute{'' if ago_ < 120 else 's'} ago" if ago_ >= 60 else "a moment ago")
+            for s, ago_ in http.recently_silent().items()}
 
 
 
@@ -633,7 +648,40 @@ def request_export() -> None:
         jobs.submit("export", "Export playlists", job_export)
 
 
+def search_needs(tracks: list[Track], c: Config) -> list[str]:
+    """The services a database search of these songs asks for sure, or nearly (outages.songs, the "Search anyway?"
+    question). The others show up when a song needs them."""
+    if not c.music_db_lookup:
+        return []
+    needs = ["deezer", "itunes", "musicbrainz", "images"]
+    if c.acoustid_api_key.strip():
+        needs.append("acoustid")
+    if c.anime_lookup and any(t.category == "Anime" for t in tracks):
+        needs += ["anisongdb", "anilist"]
+    if any((artists := split_artists(t.artist)) and all(map(voices.is_voice, artists)) for t in tracks):
+        needs.append("vocadb")
+    if any((s := object_session(t)) is not None and videos.never_read(s, t) for t in tracks):
+        needs.append("youtube")
+    return needs
+
+
+def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config):
+    """outages.songs for a job that searches: a song that is Incomplete is searched again when the service is back."""
+    needs: list[str] = []
+    if len(track_ids) > 1:
+        with _session() as s:
+            needs = search_needs(list(s.exec(select(Track).where(Track.id.in_(track_ids)))), c)
+
+    def incomplete(tid: int) -> bool:
+        with _session() as s:
+            track = s.get(Track, tid)
+            return track is not None and bool(track.incomplete)
+    return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete)
+
+
 def job_import(ctx: jobs.JobContext, url: str, name: str) -> str:
+    if not outages.ready(ctx, outages.PLAYLIST, ["youtube"]):
+        return "Nothing was imported."
     with _session() as s:
         r = import_playlist(s, cfg(), url, name, progress=ctx.progress)
     msg = (f"'{r.playlist_name}': {r.new_tracks} new, {r.existing_tracks} already known, "
@@ -727,19 +775,24 @@ def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
     return msg + account_note
 
 
-def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[int]) -> str:
+def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[int], needs: list[str]) -> str:
     """Import [(name, its own playlists, do)] one by one; do(session, config, report, default category) makes the
-    song. Each goes into its own playlists and the chosen ones; so does a song the library already has."""
-    c, report, there, twins, failed, done = cfg(), ImportReport(), [], [], [], 0
-    for i, (name, own_playlists, do) in enumerate(things, start=1):
-        ctx.progress(i - 1, len(things), name)
+    song. Each goes into its own playlists and the chosen ones; so does a song the library already has.
+    needs: the services asked for sure (outages.songs)."""
+    c, report, there, twins, failed, done = cfg(), ImportReport(), [], [], {}, 0
+    for before, i in outages.songs(ctx, range(len(things)), outages.IMPORT, needs, again=lambda i: i in failed):
+        name, own_playlists, do = things[i]
+        failed.pop(i, None)
+        ctx.progress(before, len(things), name)
         with _session() as s:
             into = [p for pid in dict.fromkeys([*own_playlists, *playlist_ids]) if (p := s.get(Playlist, pid))]
             try:
                 try:
                     track = do(s, c, report, next((p.default_category for p in into if p.default_category), ""))
                     done += 1
-                    twin = untracked.same_names(s, track) if track.id in report.new_track_ids else None
+                    searched_next = c.music_db_lookup and track.id not in report.restored_ids  # (compared then)
+                    twin = untracked.same_names(s, track) \
+                        if track.id in report.new_track_ids and not searched_next else None
                     if twin is not None:
                         twins.append(f"{twin.artist} - {twin.title}".strip(" -"))
                 except AlreadyThere as e:
@@ -753,7 +806,7 @@ def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[in
             except Exception as e:  # noqa: BLE001 - the others go on
                 s.rollback()
                 logging.getLogger("libsync").warning("Import of %s failed", name, exc_info=True)
-                failed.append(f"{name}: {str(e)[:120]}")
+                failed[i] = f"{name}: {str(e)[:120]}"
     ctx.progress(len(things), len(things), "")
     with _session() as s:  # (a song whose import failed half-way was rolled back)
         known = set(s.exec(select(Track.id)))
@@ -762,10 +815,14 @@ def _import_all(ctx: jobs.JobContext, things: list[tuple], playlist_ids: list[in
     if there:
         msg += f" {len(there)} already in the library with an audio file (not imported again): {', '.join(there[:8])}."
     if twins:
-        msg += f" {len(twins)} may be in the library twice now (the same names): {', '.join(twins[:8])}."
+        msg += " " + _twice(twins)
     if failed:
-        msg += " Failed: " + " | ".join(failed[:8])
+        msg += " Failed: " + " | ".join(list(failed.values())[:8])
     return msg + after_import(report)
+
+
+def _twice(names: list[str]) -> str:
+    return f"{len(names)} may be in the library twice now (the same names): {', '.join(names[:8])}."
 
 
 def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids: list[int]) -> str:
@@ -788,7 +845,7 @@ def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids:
             first = (video or file).row
             things.append((first.title or first.key, list(video.row.playlist_ids) if video else [], do))
             files += [file.row.id] if file else []
-    msg = _import_all(ctx, things, playlist_ids)
+    msg = _import_all(ctx, things, playlist_ids, ["youtube"] if files else [])
     with _session() as s:  # an imported file leaves the list (it has its new name and place)
         c = cfg()
         waiting = {item.row.id for item in untracked.listed(s, c, names=False)}
@@ -849,11 +906,12 @@ def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) 
     folder = _batch_dir(batch)
     try:
         things = []
-        for path in sorted(p for p in folder.glob("*/*") if p.is_file()):
+        paths = sorted(p for p in folder.glob("*/*") if p.is_file())
+        for path in paths:
             def do(s, c, report, category, path=path):
                 return import_file(s, c, path, report, category)
             things.append((path.name, [], do))
-        return _import_all(ctx, things, playlist_ids)
+        return _import_all(ctx, things, playlist_ids, ["youtube"] if any(map(asks_youtube, paths)) else [])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -862,8 +920,7 @@ def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) 
 OFFLINE_COLUMNS = ("db_status", "db_note", "db_dirty", "db_stale", "db_checked_at")
 
 
-def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musicdb.DbCandidate | None = None,
-              yours: bool = True) -> str:
+def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musicdb.DbCandidate | None = None) -> str:
     """One database search of one song, with everything that goes with it: the names start from the video, and a
     database cover leaves with its entry. (The History: the action it is part of.) Returns the db_status."""
     had_entry = has_entry(track)
@@ -871,11 +928,12 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     # Start from what the video says (hints and locked fields stay), never from the last answer.
     log = http.AskLog()
     with http.asking(log):
+        videos.read_never_read(s, track, c, log)
         with http.step("names"):
-            before = start_from_video(s, track, c)
+            before = start_from_video(s, track, c, lookup=True)
         with http.step("entry"):
             status = check_track(s, track, c, accept=chosen, own=entry, log=log, had_entry=had_entry)
-    if yours and chosen and status == "matched" and track.db_id == chosen:
+    if chosen and status == "matched" and track.db_id == chosen:
         track.data_approved = True  # you chose this entry: its names are yours too
     if status == "unavailable":
         # databases unreachable, or one of them and the others have no match for a song with an entry: the song stays
@@ -898,8 +956,9 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     if "cover" in log.open and track.cover_path and track.cover_source == "database" and \
             (columns["cover_source"], columns["db_cover_url"]) == ("database", track.db_cover_url):
         log.open.remove("cover")  # it has this very cover since the last search
-    if yours or "entry" not in (columns["incomplete"] or {}).get("open", []):  # (Automatic Data searches no entry)
-        track.incomplete = search_log.pack(log, log.open, names_verified(track))
+    if log.silent("video"):  # also with an entry: the video might have said something else
+        log.open.insert(0, "video")
+    track.incomplete = search_log.pack(log, log.open, names_verified(track))
     if status != "unavailable":
         track.db_edited = False  # your hints and locks have been searched with
     return status
@@ -911,6 +970,8 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
     own: "<entry id>|<store country>" of the entry you gave ("Add own DB Entry"): only that entry is judged.
     by: you | auto (LibSync searched on its own: after an import), for the History.
     fresh: the databases are asked again, not answered from the kept answers (Search DB of one song)."""
+    if fresh:
+        http.lift_pauses()  # you want to know now: a service that failed a moment ago is asked too
     with answers.fresh() if fresh else contextlib.nullcontext():
         return _job_check_db(ctx, track_ids, accept, own, by)
 
@@ -920,13 +981,11 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
         return "Database search is turned off in Settings."
-    counts: dict[str, int] = {}
-    unread: list[str] = []
-    incomplete = 0
+    results: dict[int, tuple[str, list[str], bool]] = {}  # (by song: one can be searched twice, outages.songs)
 
     def check(s: Session, track: Track) -> tuple[str, list[str], bool]:
-        if track.user_approved and not own:
-            # "Approve without DB Entry": no entry is wanted, a search does nothing (your own entry would)
+        if track.user_approved and not own and not accept:
+            # "Approve DB": you are done searching (your own entry, or using the found one, would still count)
             track.db_edited = False
             return "approved", [], False
         not_read: list[str] = []
@@ -935,17 +994,21 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
         sync_track_file(s, track, c)
         return status, not_read, bool(status and track.incomplete)
 
-    for i, tid in enumerate(track_ids, start=1):
+    for done, tid in _searched_songs(ctx, track_ids, c):
         with jobs.track_scope("check", tid, ctx):
-            result = for_song(ctx, i - 1, len(track_ids), tid, check,
+            result = for_song(ctx, done, len(track_ids), tid, check,
                               lambda t: f"{t.artist} - {t.title}".strip(" -"))
-        if result is None:
-            continue
-        status, not_read, open_ = result
-        unread += not_read
-        incomplete += open_
-        if status:
-            counts[status] = counts.get(status, 0) + 1
+        if result is not None:
+            results[tid] = result
+    twins = []
+    if by == "auto":  # new songs: only now they have their names
+        with _session() as s:
+            for tid in track_ids:
+                if (track := s.get(Track, tid)) is not None and untracked.same_names(s, track) is not None:
+                    twins.append(f"{track.artist} - {track.title}".strip(" -"))
+    counts = Counter(status for status, _unread, _open in results.values() if status)
+    unread = [text for _status, not_read, _open in results.values() for text in not_read]
+    incomplete = sum(open_ for _status, _unread, open_ in results.values())
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
@@ -954,9 +1017,10 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found"
-            + (f", {counts['approved']} skipped (approved without DB entry)" if counts.get("approved") else "")
+            + (f", {counts['approved']} skipped (DB approved)" if counts.get("approved") else "")
             + (f". Incomplete: {incomplete} (a service did not respond, search again later)" if incomplete else "")
-            + (f". {unread_note}" if unread else "."))
+            + (f". {unread_note}" if unread else ".")
+            + (" " + _twice(twins) if twins else ""))
 
 
 def _fetch_own_entry(track: Track) -> musicdb.DbCandidate | None:
@@ -983,6 +1047,7 @@ def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unre
         track.user_approved = False
         track.db_rejected = [x for x in (track.db_rejected or []) if x != entry.id]
     elif chosen:
+        track.user_approved = False
         try:  # exactly that entry, read by its id (a new search might not find it again)
             entry = _fetch_own_entry(track)
         except Exception:  # noqa: BLE001 - unreachable: the search below may still find it
@@ -993,87 +1058,37 @@ def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unre
 def job_covers(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Automatic Cover" for several songs."""
     c, batch = cfg(), history.new_batch()
-    done = 0
+    got: dict[int, bool] = {}
 
     def cover(s: Session, track: Track) -> bool:
         with history.action(s, track, "cover_auto", batch=batch):
-            got = redetect_cover(s, track, force=True) != "none"
+            found = redetect_cover(s, track, force=True) != "none"
         sync_track_file(s, track, c)
-        return got
+        return found
 
-    for i, tid in enumerate(track_ids, start=1):
+    for done, tid in outages.songs(ctx, track_ids, outages.COVERS, ["images"]):
         with jobs.track_scope("covers", tid, ctx):
-            done += bool(for_song(ctx, i - 1, len(track_ids), tid, cover))
+            got[tid] = bool(for_song(ctx, done, len(track_ids), tid, cover))
     ctx.progress(len(track_ids), len(track_ids), "")
-    return f"{done} of {len(track_ids)} songs got their cover."
+    return f"{sum(got.values())} of {len(track_ids)} songs got their cover."
 
 
 def data_not_automatic(track: Track) -> bool:
-    """"Automatic Data" would change something: a field is your hint, or the song has an entry whose names were
-    changed since (a field reset to the video, a lock). A year you gave stays where no entry has one."""
-    hints = {f for f in track.hinted_fields or [] if track.is_hinted(f)}
-    if track.db_id:
-        return bool(hints) or track.db_reset or (track.db_dirty and not track.db_stale)
-    return bool(hints - {"year"})
+    """"Automatic Data" would change something: a field is your hint. A year you gave stays where no entry has one."""
+    return bool(_not_automatic(track))
 
 
-def fill_data(s: Session, track: Track, c: Config) -> str:
-    """"Automatic Data": the names as the app itself would write them. With a database entry: the
-    entry's names (the entry is read again by its id; nothing is searched). Without one: what an import of the
-    video gives. Your hints are overwritten, locked fields stay; a year you gave stays without an entry (only an
-    entry has one). Returns '' or why nothing was done."""
-    entry = None
-    if track.db_id:
-        try:
-            entry = _fetch_own_entry(track)
-        except Exception as e:  # noqa: BLE001
-            return f"{track.title}: the database entry couldn't be read ({str(e)[:80]})"
-        if entry is None:
-            return f"{track.title}: {track.db_source or 'the database'} no longer has the entry"
-    names_before = {f: getattr(track, f) for f in NAME_FIELDS}
-    edited = track.db_edited
-    year_hint = track.is_hinted("year")
-    if year_hint and entry is not None:
-        track.year = ""  # the entry's year, if it has one
-    track.hinted_fields = ["year"] if year_hint and entry is None else []
-    track.db_edited = False
-    if entry is not None:
-        note, matched = track.db_note, track.db_status == "matched"
-        status = run_check(s, track, c, track.db_id if matched else "", entry, yours=False)
-        if matched and status == "matched":
-            track.db_note = note  # the same entry as before: how it was found still holds
-    else:
-        start_from_video(s, track, c, force=True)
-        if any(getattr(track, f) != names_before[f] for f in NAME_FIELDS):
-            track.data_approved = False  # the approval was for other names
-        if edited and track.db_status == "not_found" and not track.db_stale:
-            track.db_dirty = False  # "Search DB" was for your hint or lock; the names are what the last search used again
-    s.add(track)
-    return ""
+def _not_automatic(track: Track) -> list[str]:
+    return [f for f in track.hinted_fields or [] if track.is_hinted(f) and (f != "year" or track.db_id)]
 
 
-def job_fill_data(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    c, batch = cfg(), history.new_batch()
-    problems = []
-
-    def fill(s: Session, track: Track) -> str:
-        with history.action(s, track, "data_auto", batch=batch):
-            problem = fill_data(s, track, c)
-        if problem:
-            s.rollback()
-            return problem
-        sync_track_file(s, track, c)
-        return ""
-
-    for i, tid in enumerate(track_ids, start=1):
-        with jobs.track_scope("check", tid, ctx):
-            problem = for_song(ctx, i - 1, len(track_ids), tid, fill)
-        if problem:
-            problems.append(problem)
-    ctx.progress(len(track_ids), len(track_ids), "")
-    request_export()
-    return (f"Filled in the data of {len(track_ids) - len(problems)} songs automatically."
-            + (" Not done: " + " | ".join(problems[:5]) if problems else ""))
+def fill_data(s: Session, track: Track) -> None:
+    """"Automatic Data": your hints make way for the automatic values (naming.reset_field): the last search's, else what
+    the video says. Locked fields stay; a year you gave stays without an entry (only an entry has one). Nothing is
+    asked online."""
+    changed = [reset_field(s, track, f, cfg()) for f in _not_automatic(track)]
+    if any(changed):
+        track.data_approved = False  # the approval was for other names
 
 
 def job_rename_all(ctx: jobs.JobContext) -> str:
@@ -1102,8 +1117,7 @@ def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Check Video": ask YouTube about each song's sources (one call each). A video that is gone and was never seen
     alive gets its details from the Wayback Machine, and the song its names from them."""
     c = cfg()
-    counts: dict[str, int] = {}
-    no_answer = 0
+    results: dict[int, tuple[list[str], int]] = {}  # (by song: one can be asked about twice, outages.songs)
 
     def check(s: Session, track: Track) -> tuple[list[str], int, str]:
         """(labels to count, sources YouTube gave no answer about, the title found in the Wayback Machine)"""
@@ -1129,24 +1143,24 @@ def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             if c.music_db_lookup:
                 run_check(s, track, c)  # names from the recovered title, then the databases
             else:
-                start_from_video(s, track, c)
+                start_from_video(s, track, c, lookup=True)
         sync_track_file(s, track, c)
 
-    for i, tid in enumerate(track_ids, start=1):
+    for done, tid in outages.songs(ctx, track_ids, outages.VIDEOS, ["youtube"]):
         with jobs.track_scope("videos", tid, ctx):
-            result = for_song(ctx, i - 1, len(track_ids), tid, check)  # YouTube, the Wayback Machine: replay units
+            result = for_song(ctx, done, len(track_ids), tid, check)  # YouTube, the Wayback Machine: replay units
             if result is None:
                 continue
             labels, silent, recovered = result
-            no_answer += silent
-            for label in labels:
-                counts[label] = counts.get(label, 0) + 1
+            results[tid] = labels, silent
             if recovered:
-                for_song(ctx, i - 1, len(track_ids), tid, names,
+                for_song(ctx, done, len(track_ids), tid, names,
                          lambda _t: f"{recovered}: searching the databases for its names…")
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    msg = f"Checked {len(track_ids)} songs: " + ", ".join(f"{n} {label}" for label, n in sorted(counts.items()))
+    counts = Counter(label for labels, _silent in results.values() for label in labels)
+    no_answer = sum(silent for _labels, silent in results.values())
+    msg = f"Checked {len(results)} songs: " + ", ".join(f"{n} {label}" for label, n in sorted(counts.items()))
     if no_answer:
         msg += f". YouTube gave no answer for {no_answer} (try again later)"
     return msg + "."
@@ -1160,7 +1174,8 @@ def job_find_sources(ctx: jobs.JobContext, track_ids: list[int], more: bool = Fa
     other source to show yet. Nothing is chosen: the sources wait for you in the song's source window, and
     job_compare_sources gets them ready. more ("Find more sources"): also for a song that has some; they stay."""
     c = cfg()
-    results, ready, handed_on = [], [], False
+    results: dict[int, str] = {}
+    ready, handed_on, limit = [], False, ""
 
     def find(s: Session, track: Track) -> tuple[str, str, bool]:
         """(the song's title, what was found in words, whether it has sources to show)"""
@@ -1174,27 +1189,27 @@ def job_find_sources(ctx: jobs.JobContext, track_ids: list[int], more: bool = Fa
         s.commit()
         return track.title, what, bool(videos.alternatives(s, track))
 
-    for i, tid in enumerate(track_ids, start=1):
+    for done, tid in outages.songs(ctx, track_ids, outages.SOURCES, ["youtube"]):
         with jobs.track_scope("videos", tid, ctx):
             try:
-                result = for_song(ctx, i - 1, len(track_ids), tid, find)  # the YouTube search: a replay unit
+                result = for_song(ctx, done, len(track_ids), tid, find)  # the YouTube search: a replay unit
             except http.LimitReached:
-                results.append("YouTube's daily budget is used up: try again tomorrow")
-                break
+                limit = "YouTube's daily budget is used up: try again tomorrow"
+                continue
             if result is None:
                 continue
             title, what, has_sources = result
             _found_note[tid] = what
-            if has_sources:
+            if has_sources and tid not in ready:
                 ready.append(tid)
-            if i == len(track_ids) and ready:  # (before this song's "videos" mark ends: its window knows it goes on)
+            if done == len(track_ids) - 1 and ready:  # (before this song's "videos" mark ends: its window knows it goes on)
                 _compare_sources(ready)
                 handed_on = True
-            results.append(f"{title}: {what}")
+            results[tid] = f"{title}: {what}"
     if ready and not handed_on:
         _compare_sources(ready)
     ctx.progress(len(track_ids), len(track_ids), "")
-    return " | ".join(results[:8])
+    return " | ".join([*list(results.values())[:8], *([limit] if limit else [])])
 
 
 def _compare_sources(track_ids: list[int]) -> None:
@@ -1253,13 +1268,14 @@ def job_compare_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False) -> str:
     """again: "Re-download", also songs with a file (it goes to the History, for Undo)."""
     c = cfg()
-    ok, failed = 0, []
-    for i, tid in enumerate(track_ids, start=1):
+    ok, failed = 0, {}
+    for done, tid in outages.songs(ctx, track_ids, outages.DOWNLOAD, ["youtube"], again=lambda tid: tid in failed):
+        failed.pop(tid, None)
         with _session() as s, jobs.track_scope("download", tid, ctx):
             track = s.get(Track, tid)
             if track is None:  # deleted while the job waited
                 continue
-            ctx.progress(i - 1, len(track_ids), f"{track.artist} - {track.title}")
+            ctx.progress(done, len(track_ids), f"{track.artist} - {track.title}")
             try:
                 with history.action(s, track, "download"):
                     download_track(s, track, c, force=again, to_bin=True)
@@ -1268,13 +1284,13 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False
                 s.commit()
                 ok += 1
             except Exception as e:  # noqa: BLE001
-                failed.append(f"{track.title}: {str(e)[:120]}")
+                failed[tid] = f"{track.title}: {str(e)[:120]}"
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     check_duplicates()
     msg = f"Downloaded {ok}/{len(track_ids)}."
     if failed:
-        msg += " Failed: " + " | ".join(failed[:8])
+        msg += " Failed: " + " | ".join(list(failed.values())[:8])
     return msg
 
 
@@ -1340,7 +1356,7 @@ def _lists_with(playlists: dict[int, Playlist], places: dict[str, list[int]]) ->
 
 def _db_label(track: Track) -> str:
     """The Database part's state label as a key of FILTERS ("" for Database)."""
-    if track.user_approved and not has_entry(track):
+    if track.user_approved:
         return "dbapproved"
     if track.incomplete:
         return "incomplete"
@@ -1348,7 +1364,13 @@ def _db_label(track: Track) -> str:
         return "search"
     if track.db_status == "matched":
         return ""
-    return "dbapproved" if track.user_approved else "unsure" if track.db_status == "doubt" else "notindb"
+    return "unsure" if track.db_status == "doubt" else "notindb"
+
+
+def can_approve_db(track: Track) -> bool:
+    """"Approve DB" is for songs you could still search for: Search DB, Not in DB, Incomplete. An entry that was found is
+    used, removed or marked as wrong instead."""
+    return _db_label(track) in ("search", "notindb", "incomplete")
 
 
 def _cover_label(track: Track) -> str:
@@ -1590,7 +1612,8 @@ def labels_found(session: Session, c: Config) -> dict[str, list[list[str]]]:
 
 
 def _names_from_video(session: Session, track: Track) -> None:
-    """Automatic names back to what the video says (hints and locked fields stay)."""
+    """Automatic names back to what the video says (hints and locked fields stay). Nothing is looked up: that is what
+    Search DB is for."""
     start_from_video(session, track, cfg())
 
 
@@ -1598,6 +1621,7 @@ def _forget_year(session: Session, track: Track) -> None:
     """The year only ever comes from a database entry (or from you): it leaves with the entry."""
     if track.year and not track.is_locked("year") and not track.is_hinted("year"):
         set_field(session, track, "year", "", origin="reset")
+    automatic.found(track, "year", "")
 
 
 def reject_entry(session: Session, track: Track) -> None:
@@ -1646,16 +1670,15 @@ def sync_files_later(tracks: list) -> None:
 
 
 def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> str:
-    """Bulk "Remove DB Entry" (remove), "Mark wrong DB Entry" (wrong) and "Approve without DB Entry" (approve):
-    the names go back to what the video says, which may ask the anime databases."""
+    """Bulk "Remove DB Entry" (remove) and "Mark wrong DB Entry" (wrong): the names go back to what the video says. A
+    job: the files are written again, and a thumbnail LibSync doesn't have any more is loaded."""
     c, done, batch = cfg(), 0, history.new_batch()
 
     def change(s: Session, track: Track) -> bool:
-        if how != "approve" and not has_entry(track):
+        if not has_entry(track):
             return False
-        with history.action(s, track, {"remove": "db_remove", "wrong": "db_wrong", "approve": "db_approve"}[how],
-                            batch=batch):
-            {"remove": drop_entry, "wrong": reject_entry, "approve": approve_song}[how](s, track)
+        with history.action(s, track, {"remove": "db_remove", "wrong": "db_wrong"}[how], batch=batch):
+            {"remove": drop_entry, "wrong": reject_entry}[how](s, track)
             s.add(track)
         sync_track_file(s, track, c)  # names, and a database cover that left
         return True
@@ -1665,16 +1688,8 @@ def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> st
             done += bool(for_song(ctx, i - 1, len(track_ids), tid, change))
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    what = {"remove": "DB entry removed", "wrong": "DB entry marked as wrong", "approve": "Approved without DB entry"}[how]
+    what = {"remove": "DB entry removed", "wrong": "DB entry marked as wrong"}[how]
     return f"{what}: {_songs(done)}."
-
-
-def approve_song(session: Session, track: Track) -> None:
-    """"Approve without DB Entry": an entry the song has is removed first, like "Remove DB Entry"."""
-    if has_entry(track):
-        drop_entry(session, track)
-    approve(track)
-    session.add(track)
 
 
 def reset_song(session: Session, track: Track) -> None:
@@ -1692,7 +1707,7 @@ def reset_song(session: Session, track: Track) -> None:
 
 
 def job_reset(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    """"Reset Song". In the background: the video's names may need the anime databases."""
+    """"Reset Song" for several songs."""
     c, batch = cfg(), history.new_batch()
 
     def reset(s: Session, track: Track) -> None:
@@ -1993,19 +2008,18 @@ def local_only_on_youtube(on: bool, actions: dict[int, int]) -> None:
 
 
 SONG_ACTIONS: dict[str, SongAction] = {
-    "db_search": SongAction(when=lambda t: not t.user_approved, job=_search),  # approved without DB entry: no search
+    "db_search": SongAction(when=lambda t: not t.user_approved, job=_search),  # DB approved: no search
     "db_accept": SongAction(when=lambda t: t.db_status == "doubt" and bool(t.db_id),
                             job=_job("check", "Use the found DB entry of {}", job_check_db, True)),
     "db_own": SongAction(one=True, job=lambda ts, text: submit_own_entry(ts[0], text)),
-    "db_approve": SongAction(when=lambda t: not t.user_approved, change=_do(approve_song),
-                             many=_entries_job("approve", "Approve {} without DB entry")),
+    "db_approve": SongAction(when=can_approve_db, change=_do(lambda _s, t: approve(t))),
     "db_unapprove": SongAction(when=lambda t: t.user_approved, change=_do(lambda _s, t: unapprove(t))),
     "db_remove": SongAction(when=has_entry, change=_do(drop_entry),
                             many=_entries_job("remove", "Remove the DB entries of {}")),
     "db_wrong": SongAction(when=has_entry, change=_do(reject_entry),
                            many=_entries_job("wrong", "Mark the DB entries of {} as wrong")),
     "db_forget": SongAction(when=lambda t: bool(t.db_rejected), change=_do(forget_wrong_entries)),
-    "data_auto": SongAction(when=data_not_automatic, job=_job("check", "Automatic data of {}", job_fill_data)),
+    "data_auto": SongAction(when=data_not_automatic, change=_do(fill_data)),
     "data_approve": SongAction(when=lambda t: t.data_conflict, change=_set("data_approved", True)),
     "data_unapprove": SongAction(when=lambda t: t.data_approved, change=_set("data_approved", False)),
     "cover_auto": SongAction(view=lambda r: cover_not_automatic(r["t"], r["src"]),
@@ -2193,7 +2207,7 @@ def save_cell(request: Request, track_id: int, field: str, session: SessionDep, 
 
 
 def apply_mark(session: Session, track: Track, field: str, value: str, mark: str) -> None:
-    """mark: hint (💡) | lock (🔒) | reset (🗑: forget hint/lock, back to the video's value as on import)."""
+    """mark: hint (💡) | lock (🔒) | reset (🗑: forget hint/lock, back to the automatic value)."""
     if mark == "reset":
         reset_field(session, track, field, cfg())
     else:
@@ -2214,8 +2228,7 @@ def job_reset_fields(ctx: jobs.JobContext, track_ids: list[int], field_names: li
             for_song(ctx, i - 1, len(track_ids), tid, reset)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    return (f"Reset {', '.join(field_names)} of {len(track_ids)} songs to what their videos say. "
-            "Search the databases to find their names again.")
+    return f"Reset {', '.join(field_names)} of {_songs(len(track_ids))} to the automatic value."
 
 
 @app.post("/tracks/bulk")
@@ -2363,7 +2376,11 @@ def entry_preview(track_id: int, session: SessionDep, entry: str):
 def mark_reviewed(track_id: int, session: SessionDep, value: Annotated[bool, Form()] = True):
     track = session.get(Track, track_id) or _404()
     with history.action(session, track, "db_approve" if value else "db_unapprove"):
-        approve_song(session, track) if value else unapprove(track)
+        if not value:
+            unapprove(track)
+        elif can_approve_db(track):
+            approve(track)
+        session.add(track)
         session.add(track)
     after_track_change(session, track)
     return _back(track_id)
@@ -2591,8 +2608,8 @@ def file_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False
 def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool = False,
                    join: dict[int, int] | None = None) -> str:
     """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own)."""
-    c, failed = cfg(), []
-    for i, tid in enumerate(track_ids, start=1):
+    c, failed, filed = cfg(), [], set()
+    for done, tid in _searched_songs(ctx, track_ids, c):
         origin = "you" if join else "auto"
 
         def lookup(s: Session, track: Track) -> int | None:
@@ -2602,9 +2619,10 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
             return rec.row.id if rec.row is not None else (join or {}).get(tid) or 0
 
         with jobs.track_scope("check", tid, ctx):
-            entry = for_song(ctx, i - 1, len(track_ids), tid, lookup)  # online: no write lock meanwhile
-            if entry is None:
+            entry = for_song(ctx, done, len(track_ids), tid, lookup)  # online: no write lock meanwhile
+            if entry is None or tid in filed:  # (searched again: it has its file)
                 continue
+            filed.add(tid)
             with _session() as s:  # the file (a download): the same History entry
                 track = s.get(Track, tid)
                 if track is None:
@@ -3227,18 +3245,33 @@ def stop_job(request: Request, job_id: int, session: SessionDep):
     return jobs_panel(request, session)
 
 
+@app.get("/outage/{job_id}", response_class=HTMLResponse)
+def outage_window(request: Request, job_id: int):
+    """What the outage window shows; empty: the job has nothing to decide any more."""
+    now = outages.state(job_id)
+    return render(request, "_outage.html", o=now) if now else HTMLResponse("")
+
+
+@app.post("/outage/{job_id}")
+def outage_answer(job_id: int, choice: Annotated[str, Form()]):
+    """Your answer in the outage window: wait | continue | stop."""
+    outages.answer(job_id, choice)
+    return Response(status_code=204)
+
+
 # ---------------- the app itself: health, Quit, Restart ----------------
 
 @app.get("/app/health")
 def app_health():
-    """For the launcher (is LibSync running? is a job running: closing the window, the tray's tooltip) and the
+    """For the launcher (is LibSync running? is a job running: closing the window, the tray's tooltip; does a job ask
+    what to do about a silent service: the notification) and the
     Restart page (is the new server up?). Opens the database only while a job runs."""
     job = None
     if (now := jobs.running()) is not None:
         with _session() as s:
             row = s.get(Job, now[0])
         job = {"label": now[1], "progress": row.progress if row else 0, "total": row.total if row else 0}
-    return {"app": "LibSync", "pid": os.getpid(), "job": job}
+    return {"app": "LibSync", "pid": os.getpid(), "job": job, "question": outages.question()}
 
 
 def _restart_into(request: Request, back: str = "/") -> HTMLResponse:

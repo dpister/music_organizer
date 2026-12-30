@@ -226,7 +226,7 @@ def test_missing_and_differs(env, session):
     b.db_status, b.db_id, b.db_source, b.data_status, b.theme = "matched", "deezer:1", "Deezer", "confident", "OP"
     assert duplicates.issues(session, env, b) == ["no cover"]
     assert duplicates.differs(a, b) == [("Info", "none", "OP"), ("DB entry", "none", "Deezer: Paradisus-Paradoxum · MYTH & ROID")]
-    a.user_approved = True  # approved without an entry: nothing missing in the database, nor in the Data
+    a.user_approved = a.data_approved = True  # nothing missing in the database, nor in the Data
     assert duplicates.issues(session, env, a) == ["no cover"]
     session.rollback()
 
@@ -315,7 +315,7 @@ def test_merge_takes_the_db_entry(env, session):
         this_way = dups[dups.index(f'action="/tracks/{keep.id}/merge/{other.id}"'):]
         changes = json.loads(html.unescape(re.search(r'data-confirm-changes="([^"]*)"', this_way).group(1)))
         entry = next(row for row in changes["rows"] if row[0] == "DB entry")
-        assert entry[2] == "approved without DB entry" and entry[3] == entry[1] != entry[2]
+        assert entry[2] == "DB approved" and entry[3] == entry[1] != entry[2]
         client.post(f"/tracks/{keep.id}/merge/{other.id}", data={})
         jobs.wait_idle()
     session.expire_all()

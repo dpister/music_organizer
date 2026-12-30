@@ -60,7 +60,7 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 **What Undo can't take back:** sources an action found stay the song's sources (unused). Import, Merge, Delete Song and
 the deletion of untracked songs have no Undo.
 
-**An automatic search undone** (Search DB, Use found DB Entry, Automatic Data, the lookup after a new
+**An automatic search undone** (Search DB, Use found DB Entry, the lookup after a new
 video, Check Video's recovery): the next search may find the same entry again. The page says so
 and names the two ways to keep it: *Mark wrong DB Entry*, or lock the names (`app.UNDO_SEARCH_NOTE`, a `banner warn`).
 

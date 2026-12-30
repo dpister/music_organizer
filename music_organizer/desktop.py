@@ -137,19 +137,34 @@ def set_relaunch(hwnd: int) -> None:
 
 
 NIIF_USER = 0x4  # the notification shows the tray icon (pystray sends none)
+NIIF_NOSOUND = 0x10  # beep() is the sound, also where Windows holds notifications back (a game in full screen)
 
 
-def notify(tray: Tray, text: str, title: str = "") -> None:
-    """A Windows notification from the tray icon. The header already says "LibSync" (register_app)."""
+def notify(tray: Tray, text: str, title: str = "", silent: bool = False) -> None:
+    """A Windows notification from the tray icon (silent: beep() is its sound). The header already says "LibSync" (register_app)."""
     try:
         from pystray._util import win32  # noqa: PLC0415
         tray.icon._message(win32.NIM_MODIFY, win32.NIF_INFO, szInfo=text[:255], szInfoTitle=title[:63],
-                           dwInfoFlags=NIIF_USER)
+                           dwInfoFlags=NIIF_USER | (NIIF_NOSOUND if silent else 0))
     except Exception:  # noqa: BLE001 - another platform, or pystray changed: its plain notification
         try:
             tray.icon.notify(text, title or "LibSync")
         except Exception:  # noqa: BLE001 - a notification is a nicety
             pass
+
+
+def beep() -> None:
+    """Windows' own "Exclamation" sound (as you set it; none if you turned it off)."""
+    try:
+        import winsound  # noqa: PLC0415
+        winsound.PlaySound("SystemExclamation", winsound.SND_ALIAS | winsound.SND_ASYNC)
+    except (ImportError, RuntimeError):  # not Windows, or no sound device
+        pass
+
+
+class _FlashInfo(ctypes.Structure):
+    _fields_ = [("size", ctypes.c_uint), ("hwnd", ctypes.c_void_p), ("flags", ctypes.c_uint), ("count", ctypes.c_uint),
+                ("timeout", ctypes.c_uint)]
 
 
 def _fit(g: dict, screens: list) -> dict:
@@ -258,6 +273,26 @@ class Window:
         except Exception:  # noqa: BLE001
             pass
 
+    def _hwnd(self) -> int:
+        return int(self.w.native.Handle.ToInt64())
+
+    def in_front(self) -> bool:
+        """You are working in the window (it isn't minimized, hidden or behind another one)."""
+        try:
+            user32 = ctypes.windll.user32
+            user32.GetForegroundWindow.restype = ctypes.c_void_p
+            return user32.GetForegroundWindow() == self._hwnd()
+        except Exception:  # noqa: BLE001 - then you are told
+            return False
+
+    def flash(self) -> None:
+        """The taskbar button flashes until you open the window."""
+        try:
+            info = _FlashInfo(ctypes.sizeof(_FlashInfo), self._hwnd(), 0x3 | 0xC, 0, 0)  # FLASHW_ALL | FLASHW_TIMERNOFG
+            ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+        except Exception:  # noqa: BLE001 - there is the notification
+            log.exception("Could not flash the taskbar button")
+
     def hide(self) -> None:
         self.w.hide()
 
@@ -294,8 +329,24 @@ class Tray:
             pystray.MenuItem("Open LibSync", lambda _icon, _item: launcher.open_window(), default=True),
             pystray.MenuItem("Quit LibSync", lambda _icon, _item: launcher.request_quit()),
         ))
+        self._open_on_click(launcher)
         self.icon.run_detached(setup=lambda _icon: None)  # not shown yet
         self._stopped = False
+
+    def _open_on_click(self, launcher: Launcher) -> None:
+        """A click on a notification opens LibSync (pystray only knows clicks on the icon)."""
+        try:
+            from pystray._util import win32  # noqa: PLC0415
+            handlers = self.icon._message_handlers
+            before = handlers[win32.WM_NOTIFY]
+
+            def on_notify(wparam, lparam):
+                if lparam == win32.WM_USER + 5:  # NIN_BALLOONUSERCLICK
+                    return launcher.open_window()
+                return before(wparam, lparam)
+            handlers[win32.WM_NOTIFY] = on_notify
+        except Exception:  # noqa: BLE001 - another platform, or pystray changed: only the icon opens it
+            log.warning("A click on a notification won't open LibSync", exc_info=True)
 
     @property
     def visible(self) -> bool:

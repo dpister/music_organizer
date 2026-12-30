@@ -102,6 +102,18 @@
         if (by) by.click(); else form.requestSubmit();  // a click: htmx then sends the button's name and value too
       });
     }, true);
+    // A search of one song (data-asks="deezer itunes …": the services it needs) while one of them didn't respond a moment
+    // ago (.silent-services in _jobs.html) asks first. Before the listener that shows the question.
+    document.addEventListener("click", e => {
+      const el = e.target.closest("button[data-asks]");
+      if (!el) return;
+      const silent = JSON.parse(document.querySelector(".jobs .silent-services")?.dataset.silent || "{}");
+      const known = el.dataset.asks.split(" ").filter(s => silent[s]).map(s => silent[s] + ".");
+      if (!known.length) { delete el.dataset.confirm; return; }
+      Object.assign(el.dataset, {confirm: "Search anyway?", confirmText: known.join(" "), confirmAdds: "",
+        confirmOk: "Search anyway", confirmNote: "They are asked again. If they still don't respond, the search is incomplete."
+          .replace("They are", known.length > 1 ? "They are" : "It is").replace("they still don't", known.length > 1 ? "they still don't" : "it still doesn't")});
+    }, true);
     document.addEventListener("click", e => {
       const el = e.target.closest("button[type=button][data-confirm], input[type=checkbox][data-confirm]");
       if (!el) return;
@@ -304,7 +316,7 @@
     {% endif %}
     {% block content %}{% endblock %}
   </main>
-  <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s" hx-swap="innerHTML"></aside>
+  <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s, refresh" hx-swap="innerHTML"></aside>
   <dialog id="confirm-dialog" class="dialog">
     <h3 data-part="title"></h3>
     <p data-part="text"></p>
@@ -327,6 +339,7 @@
       </div>
     </form>
   </dialog>
+  <dialog id="outage-dialog" class="dialog"></dialog>
   <dialog id="picker-dialog" class="dialog"><div id="picker-body"></div></dialog>
   <dialog id="message-dialog" class="dialog">
     <form method="dialog" class="stack">
@@ -344,6 +357,49 @@
     </div>
   </dialog>
   <script>
+    // The outage window: a job asks what to do about a service that doesn't respond (docs/outages.md). It opens with
+    // the jobs panel (every 2 s), once per question; closed, "Decide" in the panel opens it again.
+    (() => {
+      const dialog = document.getElementById("outage-dialog"), panel = document.querySelector("aside.jobs");
+      let clock = null;
+      const show = async job => {
+        const html = await (await fetch(`/outage/${job}`, {cache: "no-store"})).text();
+        if (!html.trim()) return;
+        dialog.innerHTML = html;
+        const box = dialog.querySelector(".outagechoices"), left = dialog.querySelector("[data-part=left]");
+        dialog.dataset.question = box.dataset.question;
+        const end = Date.now() + 1000 * box.dataset.seconds;
+        const tick = () => {
+          const s = Math.max(0, Math.round((end - Date.now()) / 1000));
+          if (left) left.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        };
+        clearInterval(clock); tick(); clock = setInterval(tick, 500);
+        if (!dialog.open) dialog.showModal();
+      };
+      dialog.addEventListener("click", async e => {
+        const button = e.target.closest("[data-answer]");
+        if (!button) return;
+        const job = button.closest("[data-job]").dataset.job;
+        dialog.close();
+        await fetch(`/outage/${job}`, {method: "POST", body: new URLSearchParams({choice: button.dataset.answer})});
+        htmx.trigger(panel, "refresh");
+      });
+      dialog.addEventListener("close", () => {
+        clearInterval(clock);
+        if (dialog.dataset.question) sessionStorage.setItem("outageSeen", dialog.dataset.question);
+      });
+      panel.addEventListener("click", e => {
+        const button = e.target.closest("[data-outage]");
+        if (button) show(button.dataset.outage);
+      });
+      document.body.addEventListener("htmx:afterSwap", e => {
+        if (e.target !== panel) return;
+        const open = panel.querySelector('.outageline:not([data-question=""])');
+        if (open && !dialog.open && sessionStorage.getItem("outageSeen") !== open.dataset.question) show(open.dataset.job);
+        // answered elsewhere, or the service responds again
+        if (dialog.open && dialog.dataset.question && open?.dataset.question !== dialog.dataset.question) dialog.close();
+      });
+    })();
     // The app window (pywebview) asks this when you close it while a job runs. The answer goes back to the launcher.
     window.libsyncAskClose = text => {
       const dialog = document.getElementById("close-dialog");
