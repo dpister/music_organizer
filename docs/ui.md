@@ -24,7 +24,7 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   `ask_playlist` / `ask_playlist_box`, `ask_delete_song`; a missing answer means LibSync only, keep everything.
   Database actions, field reset, Mark wrong source and Forget don't ask: they can be taken back.
 - **Options that act on YouTube are always shown.** Without a working sign-in they are greyed out with the reason
-  (`app.youtube_access`, `yt` in every template: `yt.why`, `yt.for_playlist(pl)` for a playlist of another channel, `yt.why_none(lists)` / `yt.left_out(lists)` for several; the latter is a line of its own, `.leftout`: `confirm_option(..., left=...)` / `confirm(..., left=...)`):
+  (`app.youtube_access`, `yt` in every template: `yt.why`, `yt.for_playlist(pl)` for a playlist of another channel, `yt.why_none(lists)` / `yt.left_out(lists)` for several; the latter is a yellow line of its own with a triangle, `.leftout`: `confirm_option(..., left=...)` / `confirm(..., left=...)`):
   tick boxes via `confirm_option(..., why_not=...)` (dimmed, the reason after it; an unticked one also
   struck through), buttons
   `disabled` with "Not possible now: ..." on hover, and a line on the page where a whole list depends on it.

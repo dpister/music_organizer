@@ -57,7 +57,7 @@
     <button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/local" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ local_help }}">{{ L.video_local }}</button>
     <button type="button" class="primary" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/youtube" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ youtube_help }}"{% if no_swap %} disabled{% endif %}>{{ L.video_youtube }}</button>
   </div>
-  {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ swap.left }}</p>{% endif %}
+  {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ icon('triangle-alert') }}<span>{{ swap.left }}</span></p>{% endif %}
   {% if more > 0 %}<p class="muted small">{{ more }} more found.</p>{% endif %}
 
   {% elif searching %}
@@ -78,7 +78,7 @@
       <button name="where" value="local" title="{{ local_help }}">{{ L.video_local }}</button>
       <button name="where" value="youtube" class="primary" title="{{ youtube_help }}"{% if no_swap %} disabled{% endif %}>{{ L.video_youtube }}</button>
     </div>
-    {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ swap.left }}</p>{% endif %}
+    {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ icon('triangle-alert') }}<span>{{ swap.left }}</span></p>{% endif %}
   </form>
   {% endif %}
   {% if error %}<div class="banner bad small">{{ error }}</div>{% endif %}

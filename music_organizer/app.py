@@ -2070,7 +2070,7 @@ def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the son
     possible, "left": the playlists it leaves alone (not_changed), "ask": the confirmation, only if there are some}."""
     mine, theirs = yt.split(playlists)
     off = yt.why_none(playlists) if playlists else "none of its YouTube playlists has an old video of the song"
-    text = f"On YouTube, {this} takes the place of the old one in {_quoted([pl.name for pl in mine])}, and the old one is removed from it."
+    text = f"On YouTube, {this} takes the place of the old one in {_quoted([pl.name for pl in mine])}, and the old one is removed from {'it' if len(mine) == 1 else 'them'}."
     left = "" if off else not_changed(theirs)
     undo = "Undo in the History can take it back on YouTube too"
     return {"off": off, "left": left, "tip": f"{text} {left} {undo}".replace("  ", " "),

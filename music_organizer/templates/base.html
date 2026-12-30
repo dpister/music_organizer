@@ -29,12 +29,20 @@
                           ok: el.dataset.confirmOk || "Delete", options: JSON.parse(el.dataset.confirmOptions || "[]"),
                           adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null"),
                           changes: JSON.parse(el.dataset.confirmChanges || "null")});
+    // what an action leaves alone: a triangle and yellow text, a line each
+    const leftOut = text => (text || "").split("\n").filter(Boolean).map(line => {
+      const el = Object.assign(document.createElement("span"), {className: "leftout"});
+      el.append(document.getElementById("leftout-icon").content.cloneNode(true),
+                Object.assign(document.createElement("span"), {textContent: line}));
+      return el;
+    });
     function confirmFirst(asks, go) {
       const dialog = document.getElementById("confirm-dialog"), list = dialog.querySelector("[data-part=options]");
-      for (const part of ["title", "text", "left", "note", "ok"]) {
+      for (const part of ["title", "text", "note", "ok"]) {
         const el = dialog.querySelector("[data-part=" + part + "]");
         el.textContent = asks[part] || ""; el.hidden = !asks[part];
       }
+      dialog.querySelector("[data-part=left]").replaceChildren(...leftOut(asks.left));
       list.replaceChildren(...asks.options.map(o => {
         const label = document.createElement("label"), box = document.createElement("input");
         Object.assign(box, {type: "checkbox", name: o.name, checked: o.ticked, disabled: !!o.why_not});
@@ -42,7 +50,7 @@
         // that stays ticked isn't
         const text = document.createElement("span");
         text.textContent = o.label;
-        if (o.left) text.append(Object.assign(document.createElement("span"), {className: "leftout", textContent: o.left}));
+        text.append(...leftOut(o.left));
         label.append(box, text, o.why_not ? ` (${o.why_not})` : "");
         label.classList.toggle("muted", !!o.why_not);
         label.classList.toggle("off", !!o.why_not);
@@ -320,11 +328,12 @@
     {% block content %}{% endblock %}
   </main>
   <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s, refresh" hx-swap="innerHTML"></aside>
+  <template id="leftout-icon">{{ icon('triangle-alert') }}</template>
   <dialog id="confirm-dialog" class="dialog">
     <h3 data-part="title"></h3>
     <p data-part="text"></p>
     <div class="options" data-part="options"></div>
-    <p class="leftout" data-part="left"></p>
+    <div data-part="left"></div>
     <table class="changes" data-part="changes" hidden></table>
     <p class="muted small" data-part="note"></p>
     <div class="row end">
