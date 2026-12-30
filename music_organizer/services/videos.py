@@ -97,7 +97,7 @@ def read_never_read(session: Session, track: Track, cfg: Config, log: http.AskLo
     except http.ProviderDown as e:  # today's budget is used up
         log.note("youtube", http.error_words("youtube", e), "video")
         return
-    answered = info is not None or state or reason
+    answered = info is not None or state
     log.note("youtube", "" if answered else error or "an answer LibSync can't read", "video")
     if info:
         snapshot_source(src, info)

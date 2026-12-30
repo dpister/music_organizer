@@ -14,6 +14,8 @@ Decided only in `ytdlp.classify_error` / `read_video` (import, *Check Video*, do
 *warns* about an unplayable video when formats are optional: the warnings are judged too.
 - gone: private, removed, terminated, copyright claim, "video unavailable", deleted. blocked: country / copyright
   block. members: members-only / Premium. age: "confirm your age".
+- "This video is unavailable", with no reason: YouTube's whole answer for an id without a video, deleted long ago or never
+  one (tried 2026-12-30; the answers are the same). A known video or a link: gone. An id only in a file's name: no link.
 - "Try again later", "not a bot", 429, timeouts, no formats, network errors are **not an answer**: nothing changes.
   A video is never marked dead because YouTube was busy.
 - A flat playlist listing shows only deleted / private / members-only (`entry_is_dead`), never blocks or age limits.

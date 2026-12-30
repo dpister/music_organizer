@@ -1054,8 +1054,6 @@ def approve(track: Track) -> None:
 def unapprove(track: Track) -> None:
     """"Remove DB approval": the Database state is what the last check said again."""
     track.user_approved = False
-    if track.db_note == "No database entry needed (approved by you)":  # (what an approval wrote there before)
-        track.db_note = ""
 
 
 def _no_entry(session: Session, track: Track, status: str, note: str) -> None:

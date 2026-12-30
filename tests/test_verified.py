@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import sqlite3
 from dataclasses import replace
 
 import pytest
@@ -286,26 +285,7 @@ def test_the_entrys_cover_leaves_with_it_also_offline(env, session, monkeypatch)
     assert (t.cover_path, t.cover_source) == (None, "")
 
 
-# ---------------- old approvals, the file's tag ----------------
-
-def test_old_approvals_approve_both(tmp_path, monkeypatch):
-    from music_organizer.db import session as db_session
-    monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path))
-    con = sqlite3.connect(tmp_path / "library.db")
-    con.execute("CREATE TABLE track (id INTEGER PRIMARY KEY, title VARCHAR NOT NULL, user_approved BOOLEAN, data_approved BOOLEAN)")
-    con.execute("INSERT INTO track VALUES (1, 'A', 1, 0), (2, 'B', 0, 0)")
-    con.commit()
-    con.close()
-    read = "SELECT data_approved FROM track ORDER BY id"
-    db_session.reset_engine()
-    with db_session.get_engine().begin() as conn:
-        assert conn.exec_driver_sql(read).scalars().all() == [1, 0]
-        conn.exec_driver_sql("UPDATE track SET data_approved = 0")
-    db_session.reset_engine()
-    with db_session.get_engine().connect() as conn:
-        assert conn.exec_driver_sql(read).scalars().all() == [0, 0]  # only once
-    db_session.reset_engine()
-
+# ---------------- the file's tag ----------------
 
 def _through_the_tag(session, t, change=lambda info: None):
     from types import SimpleNamespace
@@ -324,8 +304,6 @@ def test_the_files_tag_keeps_it(env, session):
     new = _through_the_tag(session, t)
     assert (new.user_approved, new.data_approved, new.data_open) == (True, False, t.data_open)
     assert new.auto_values["artist"] == "LiSA" and new.auto_values["edited"] == ["artist"]
-    old = _through_the_tag(session, t, lambda info: info.pop("db_only"))  # written before "Approve DB"
-    assert old.user_approved and old.data_approved
 
     def spoil(info):
         info["song"]["auto_values"] = {"artist": 5, "edited": ["x", "title"], "z": "q"}

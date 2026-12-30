@@ -77,6 +77,8 @@ and the services asked; `{}`: complete.
 - Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
   section, there only while the song is incomplete. It lists the unverified fields with the reason
   (`search_log.unverified_fields`; not the ones you locked) and the services asked, step by step in the order asked.
+- Only a search records this: a cover that couldn't be loaded at an import, a download or by *Automatic Cover* doesn't make
+  a song Incomplete.
 - Searching again within 10 minutes of a failure asks "Search anyway?" ([outages.md](outages.md#timers)).
 - "Didn't respond" (`http.is_outage`): timeout, no connection, 5xx, 429, paused, budget used up; also an answer a music
   database lookup can't read. 404 / 400 are answers.
@@ -105,8 +107,6 @@ reason, listed in the Data menu and on the song page).
   `anime_info._judge`), with `data_status` / `data_note` for the judgement of the names (`data_conflicts`). `None`: searched
   before 2026-12-30; then only `data_status` counts, until the next search.
 - A Data approval survives a search only if the judgement comes out exactly the same.
-- Songs approved before "Approve DB" (it was "Approve without DB Entry" and covered the names) have both approvals: set once in
-  the database (`db/session.py`), and for a file's tag without `db_only` (`file_info`).
 
 ## Cover
 | Label | `cover_source` | Meaning |

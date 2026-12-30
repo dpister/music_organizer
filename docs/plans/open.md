@@ -10,7 +10,8 @@ don't write, the open code review points; after the full library import).
 - **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
   conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
   allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
-- **Service outages:** what is left: [incomplete-searches.md](incomplete-searches.md).
+- **Waiting overnight** ([outages.md](../outages.md#sleep)): not yet tried whether the computer really stays awake while a
+  job waits for a service.
 
 ## Searches
 - **A service that always fails** (it changed its API: no outage) looks like an outage that never ends: bulk jobs keep
@@ -23,8 +24,6 @@ don't write, the open code review points; after the full library import).
 ## Videos
 - **No file, no sound check:** a candidate source of a song with a MusicBrainz recording could be checked through
   AcoustID.
-- **"This video is unavailable"** (YouTube's words for an id without a video, seen 2026-12-28) doesn't mark a known video
-  as gone (`ytdlp.classify_error` knows only "Video unavailable"): decide whether it should.
 - **Better audio:** offer "Download again" when a replacement has clearly better audio (`Source.best_abr` is stored).
 - **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.
 

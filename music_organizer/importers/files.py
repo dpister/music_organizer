@@ -166,7 +166,7 @@ def _song_of_video(session: Session, cfg: Config, video_id: str, report: ImportR
             entry, state, reason = read_video(watch_url(video_id), cfg)
         except http.ProviderDown:  # today's budget is used up
             entry, state, reason = None, "", ""
-        if entry is None and not state and not reason and not sure:
+        if entry is None and not state and not sure:
             raise VideoNotChecked(video_id)
     if not entry or not entry.get("title") or entry.get("id") != video_id:
         return None, state, reason

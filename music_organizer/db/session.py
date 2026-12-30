@@ -70,9 +70,6 @@ def _add_missing_columns(engine: Engine) -> set[tuple[str, str]]:
                     ddl += " DEFAULT '" + default.replace("'", "''") + "'"
                 conn.exec_driver_sql(ddl)
                 added.add((table.name, col.name))
-        if ("track", "data_open") in added and ("track", "user_approved") not in added:
-            # "Approve without DB Entry" approved the names too, "Approve DB" doesn't: those songs keep both
-            conn.exec_driver_sql("UPDATE track SET data_approved = 1 WHERE user_approved = 1")
     return added
 
 

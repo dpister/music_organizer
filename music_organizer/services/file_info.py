@@ -4,7 +4,6 @@ deleted and is imported again from its file is the song it was.
 {"v": 1,
  "audio": "youtube:<id>",      the source the sound came from, if it isn't the song's video (SOURCE_ID)
  "sources": [{"id": ..., "title", "channel", "length", "origin", "replacement", "state", "reason", "url"}],
- "db_only": true,              "Approve DB" without "Approve Data" (before it was kept, approving the DB approved both)
  "song": {...}}                the columns in KEPT that aren't empty: Info, hints, locks, approvals, database entry
 
 `pack` writes it (library.tag_data_for), `unpack` reads it, `restore_sources` / `restore_song` apply it (importers/files.py).
@@ -55,8 +54,6 @@ def pack(session: Session, track: Track, video: Source | None, f: AudioFile | No
     if sources:
         info["sources"] = sources
     info["song"] = {k: v for k in KEPT if (v := getattr(track, k))}
-    if track.user_approved and not track.data_approved:
-        info["db_only"] = True
     return json.dumps(info, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
 
@@ -70,7 +67,6 @@ def unpack(text: str) -> dict[str, Any]:
         return {}
     sources, song = info.get("sources"), info.get("song")
     return {"audio": _text(info.get("audio")), "song": song if isinstance(song, dict) else {},
-            "db_only": info.get("db_only") is True,
             "sources": [u for u in (sources if isinstance(sources, list) else [])
                         if isinstance(u, dict) and _ID.fullmatch(_text(u.get("id")))]}
 
@@ -137,8 +133,6 @@ def restore_song(track: Track, info: dict[str, Any], tags: Any) -> bool:
         setattr(track, name, value)
     if track.db_status == "unavailable":
         track.db_status = ""
-    if track.user_approved and not info["db_only"]:
-        track.data_approved = True
     track.title, track.artist, track.series = tags.title or track.title, tags.artist, tags.album
     track.category, track.variant = tags.genre or track.category, tags.variant or track.variant
     track.year = tags.year

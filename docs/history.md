@@ -35,7 +35,7 @@ with history.action(session, track, "db_wrong"):
 | `file` | the `AudioFile` row | exists, which source |
 | `source:<id>` | one of the song's sources (the whole row) | its marks: wrong, suggestion, replacement, origin, song |
 | `playlist:<id>` | in the playlist, at which position | in it or not |
-| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_reset`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
+| `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
 
 `state` alone makes no entry and never blocks an Undo. A YouTube title change of a source, a reorder of a playlist and
 a file renamed after a name change don't count as changes of the part.

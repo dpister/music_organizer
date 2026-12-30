@@ -146,6 +146,11 @@ def _asking_youtube() -> Iterator[None]:
     http.note_result("youtube")
 
 
+# YouTube's whole answer for an id without a video: deleted long ago, or never one (both tried 2026-12-30). Only at the
+# end: "... unavailable on this device" says something else.
+_NO_SUCH_VIDEO = re.compile(r"\bthis video is unavailable\.?\s*$", re.IGNORECASE)
+
+
 def classify_error(message: str) -> tuple[str, str]:
     """(video state, reason) of a yt-dlp error about one video. State "" with reason "": not an answer about the
     video (try again later); the source's state stays as it was."""
@@ -159,7 +164,7 @@ def classify_error(message: str) -> tuple[str, str]:
             # yt-dlp adds how to pass cookies: not part of YouTube's answer
             reason = reason.split(" Use --cookies")[0].split(" Use --cookies-from-browser")[0].strip()
             return state, reason[:300]
-    return "", ""
+    return ("gone", "This video is unavailable") if _NO_SUCH_VIDEO.search(message) else ("", "")
 
 
 def entry_is_dead(entry: dict[str, Any]) -> tuple[bool, str]:
@@ -242,9 +247,9 @@ class _CollectingLogger(_QuietLogger):
 
 def read_video(url: str, cfg: Config) -> tuple[dict[str, Any] | None, str, str]:
     """Ask YouTube about one video without downloading it: (info or None, video state, reason).
-    info is None when the video can't be played (state says why) or YouTube gave no answer about the video (state
-    ""; with a reason: YouTube only called it unavailable, not why). An 18+ video is asked again with the cookies from Settings, if there are any: then it is fine ("")
-    when the account may see it."""
+    info is None when the video can't be played (state says why) or YouTube gave no answer about the video (state "").
+    An 18+ video is asked again with the cookies from Settings, if there are any: then it is fine ("") when the account
+    may see it."""
     info, state, reason = _read_video(url, cfg, cookies=False)
     if state == "age" and has_cookies(cfg):
         signed_in = _read_video(url, cfg, cookies=True)
@@ -268,24 +273,18 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
                 info = ydl.extract_info(url, download=False) or {}
     except yt_dlp.utils.DownloadError as e:
         state, reason = classify_error(str(e))
-        return None, state, reason or _called_unavailable([str(e)])
+        return None, state, reason
     if not info.get("formats"):  # a stub ("youtube video #<id>"): the reason is in the warnings
+        silent = no_answer(" ".join(log.messages))
         for message in log.messages:
             state, reason = classify_error(message)
-            if state:
+            if state and not (silent and _NO_SUCH_VIDEO.search(message)):  # (it may only be busy)
                 return (info if state == "age" else None), state, reason
         if not info.get("duration"):
-            if silent := no_answer(" ".join(log.messages)):
+            if silent:
                 http.note_result("youtube", silent)
-            return None, "", _called_unavailable(log.messages)  # nothing known about the video
+            return None, "", ""  # nothing known about the video
     return info, info_state(info), ""
-
-
-def _called_unavailable(messages: list[str]) -> str:
-    """YouTube's "This video is unavailable": what it says of an id that is no video. Not enough to mark a known
-    video as gone, but an answer. "" if it says nothing like it, or to try again later."""
-    text = " ".join(messages)
-    return "This video is unavailable" if "video is unavailable" in text.lower() and not no_answer(text) else ""
 
 
 def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:

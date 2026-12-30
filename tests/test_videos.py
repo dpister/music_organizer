@@ -706,11 +706,30 @@ def test_reset_song_goes_back_to_the_imported_video(env, session, monkeypatch):
     assert session.get(history.Action, last.action_id).key == "reset_song" and last.new_value.endswith("(youtube:dead1)")
 
 
-@pytest.mark.parametrize("messages, reason", [
-    (["[youtube] This video is unavailable", "No video formats found!", "Requested format is not available"],
-     "This video is unavailable"),  # (YouTube about the id "Remastered2", 2026-12-28)
-    (["[youtube] This video is unavailable", "try again later"], ""), (["No video formats found!"], ""), ([], "")])
-def test_an_id_youtube_calls_unavailable(messages, reason):
-    from music_organizer.sources.ytdlp import _called_unavailable
-    assert _called_unavailable(messages) == reason
-    assert all(classify_error(m)[0] == "" for m in messages)  # never enough to mark a known video as gone
+@pytest.mark.parametrize("messages, state", [
+    (["[youtube] This video is unavailable", "No video formats found!", "Requested format is not available"], "gone"),
+    (["[youtube] This video is unavailable", "try again later"], ""),
+    (["[youtube] This video is unavailable on this device"], ""), (["No video formats found!"], ""), ([], "")])
+def test_a_video_youtube_only_calls_unavailable_is_gone(env, session, monkeypatch, messages, state):
+    """All it says of an id without a video: deleted long ago, or never one (2026-12-30)."""
+    import yt_dlp
+
+    class Stub:
+        def __init__(self, opts):
+            self.log = opts["logger"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def extract_info(self, url, download):
+            for m in messages:
+                self.log.warning(m)
+            return {"id": "gone1", "title": "youtube video #gone1"}
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", Stub)
+    src = Source(track_id=1, external_id="gone1", url="https://www.youtube.com/watch?v=gone1", title="Song")
+    assert videos.check_video(session, src, env) == (state or None)
+    assert (src.video_state, src.alive, src.title) == (state, not state, "Song")
+    assert src.unavailable_reason == ("This video is unavailable" if state else "")

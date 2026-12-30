@@ -164,7 +164,7 @@ def test_an_id_in_the_file_name_waits_for_youtube(env, session, tmp_path, monkey
     assert "Imported 0 of 1" in message and "YouTube did not respond" in message
     assert not session.exec(select(Track)).all()
     # "[Remastered2]": YouTube responds that there is no such video, without saying why
-    monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "", "This video is unavailable"))
+    monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "gone", "This video is unavailable"))
     t = files.import_file(session, env, make_mp3(tmp_path / "LiSA - Gurenge [Remastered2].mp3"), ImportReport())
     assert (t.title, t.preferred_source_id) == ("Gurenge", None)
     monkeypatch.setattr(files, "read_video", lambda url, cfg: (None, "", ""))
