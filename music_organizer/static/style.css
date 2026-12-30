@@ -353,6 +353,10 @@ table.dups .issues { color: var(--warn); margin-top: 4px; }
 #confirm-dialog table.changes td.changed { color: var(--accent); font-weight: 600; }
 table.history details.merged { margin-top: 4px; }
 .duphint { display: block; width: fit-content; font-size: 12px; color: var(--warn); }
+/* what an action leaves alone (playlists of another channel): its own line, set apart from the other small text */
+.leftout { display: block; margin: 12px 0; padding: 6px 10px; border-left: 3px solid var(--warn); border-radius: 0 6px 6px 0; background: var(--review-row); font-size: 13px; line-height: 1.45; white-space: pre-line; }
+#confirm-dialog .options .leftout { margin: 6px 0 2px; }
+#confirm-dialog .options label:has(.leftout) { align-items: flex-start; }
 #confirm-dialog .options { margin: 12px 0; }
 #confirm-dialog .options label { display: flex; align-items: center; gap: 8px; padding: 4px 0; cursor: pointer; }
 #confirm-dialog .options label.muted { cursor: default; }

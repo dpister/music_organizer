@@ -250,12 +250,14 @@ CONFIRMS = {
 
 
 def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete", options: list[dict] = (),
-                  one: tuple | None = None, changes: dict | None = None) -> Markup:
+                  one: tuple | None = None, changes: dict | None = None, left: str = "") -> Markup:
     """The attributes that make a form or button ask first (the confirmation window in templates/base.html).
-    options: tick boxes in that window (confirm_option); the answers are sent along. one: the same five for a single
-    selected song (the Actions box). changes: a table of what changes under the tick boxes, {"cols": [the two
+    options: tick boxes in that window (confirm_option); the answers are sent along. one: the same five, and left, for a
+    single selected song (the Actions box). left: what isn't changed, set apart (YouTubeAccess.left_out). changes: a table of what changes under the tick boxes, {"cols": [the two
     columns], "rows": [[what, first, second, after, {tick box: after when ticked} or None]]}."""
     attrs = Markup('data-confirm="{}" data-confirm-text="{}" data-confirm-note="{}" data-confirm-ok="{}"').format(title, text, note, ok)
+    if left:
+        attrs += Markup(' data-confirm-left="{}"').format(left)
     if options:
         attrs += Markup(' data-confirm-options="{}"').format(json.dumps(list(options)))
     if changes:
@@ -264,7 +266,7 @@ def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete"
 
 
 def _question(texts: tuple) -> dict:
-    return dict(zip(("title", "text", "note", "ok", "options"), texts))
+    return dict(zip(("title", "text", "note", "ok", "options", "left"), texts))
 
 
 SIGN_IN_FIRST = "sign in to YouTube first: Settings, This computer"
@@ -300,14 +302,16 @@ class YouTubeAccess:
             return self.why
         return ANOTHER_CHANNEL if len(playlists) == 1 else "they aren't playlists of the channel you signed in with"
 
-    def left_out(self, playlists: list[Playlist] | None, but: str = "not") -> str:
-        """What a tick box adds when only some of the playlists can be changed. None: selected songs, any playlist."""
+    def left_out(self, playlists: list[Playlist] | None, kept: bool = False) -> str:
+        """The line of a confirmation when only some of the playlists can be changed. None: selected songs, any playlist.
+        kept: the tick box is about keeping the video."""
         if self.why or not self.foreign:
             return ""
         if playlists is None:
-            return f" ({but} playlists that don't belong to your channel)"
+            return ("Always kept in playlists that don't belong to your channel." if kept else
+                    "Playlists that don't belong to your channel aren't changed.")
         mine, theirs = self.split(playlists)
-        return f" ({but} {_quoted(theirs)}: {_not_yours(theirs)})" if mine and theirs else ""
+        return not_changed(theirs, "Always kept in" if kept else "Not changed:") if mine else ""
 
 
 ANOTHER_CHANNEL = "it isn't a playlist of the channel you signed in with"
@@ -321,6 +325,11 @@ def _quoted(names: list[str], most: int = 3) -> str:
 
 def _not_yours(names: list[str]) -> str:
     return "it doesn't belong to your channel" if len(names) == 1 else "they don't belong to your channel"
+
+
+def not_changed(names: list[str], how: str = "Not changed:") -> str:
+    """The playlists of another channel an action leaves alone, for its confirmation ("" if none)."""
+    return f"{how} {_quoted(names)}. {_not_yours(names).capitalize()}." if names else ""
 
 
 def left_alone(names: list[str]) -> str:
@@ -343,9 +352,10 @@ def youtube_access(c: Config) -> YouTubeAccess:
     return YouTubeAccess("", frozenset(who.get("foreign") or ()))
 
 
-def confirm_option(name: str, label: str, ticked: bool = False, why_not: str = "") -> dict:
-    """A tick box of the confirmation window, sent as name=true/false. why_not: it can't be changed, and why."""
-    return {"name": name, "label": label, "ticked": ticked, "why_not": why_not}
+def confirm_option(name: str, label: str, ticked: bool = False, why_not: str = "", left: str = "") -> dict:
+    """A tick box of the confirmation window, sent as name=true/false. why_not: it can't be changed, and why. left: a
+    line of its own under it, what it leaves alone (YouTubeAccess.left_out)."""
+    return {"name": name, "label": label, "ticked": ticked, "why_not": why_not, "left": "" if why_not else left}
 
 
 def playlist_question(pl: Playlist, what: str, add: bool, yt: YouTubeAccess, r: dict | None = None,
@@ -422,10 +432,10 @@ def ask_local_only(yt: YouTubeAccess, on: bool, r: dict | None = None) -> Markup
             return (f"Mark {'the selected songs' if many else 'this song'} as local only?",
                     f"{what} {'stay' if many else 'stays'} in your library and in the LibSync playlists, without needing a video.",
                     "A video that stays in a YouTube playlist is listed on the Import page.", N_LOCAL_ONLY[on],
-                    [confirm_option("youtube", f"Also remove {it} from your YouTube playlist{s}{names}{left}", why_not=why)])
+                    [confirm_option("youtube", f"Also remove {it} from your YouTube playlist{s}{names}", why_not=why, left=left)])
         return (f"Remove the local only mark{'s' if many else ''}?", f"{what} {'need' if many else 'needs'} a video again.", "",
                 N_LOCAL_ONLY[on],
-                [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end){left}", why_not=why)])
+                [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end)", why_not=why, left=left)])
     attrs = confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
     return attrs if on else attrs + Markup(" data-confirm-adds")
 
@@ -443,9 +453,8 @@ def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
         if r is None or r["on_youtube"]:
             lists = "s" if many or (r and len(r["on_youtube"]) > 1) else ""
             on = r["on_lists"] if r else None
-            left = yt.left_out(on, "always kept in")
-            options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}{left}", True,
-                                          yt.why_none(on or [])))
+            options.append(confirm_option("keep_video", f"Keep the video{s} in your YouTube playlist{lists}", True,
+                                          yt.why_none(on or []), yt.left_out(on, kept=True)))
         note = (f"What you keep is listed under Untracked songs on the Import page. {'Deleted audio files go' if many else 'A deleted audio file goes'} "
                 "to the Recycle Bin; there is no undo on YouTube.") if options else ""
         text = (f"They leave the library and their playlists. {its} names, hints, history and covers are lost." if many else
@@ -515,8 +524,7 @@ def _merge_ask(session: Session, k: dict, o: dict, kn: str, on: str, yt: YouTube
                         "can't go in" if not plan and not foreign else
                         "it isn't a playlist of the channel you signed in with" if not plan else "")
     label = f"Also on YouTube: the video of {kn} in every YouTube playlist either song is in"
-    options.append(confirm_option("youtube", label + (f" (not {_quoted(foreign)}: {_not_yours(foreign)})" if plan and foreign
-                                                      else ""), why_not=why_yt))
+    options.append(confirm_option("youtube", label, why_not=why_yt, left=not_changed(foreign)))
     # the names stay this song's, its DB entry too; what it has none of comes from the other one
     filled = {duplicates.COMPARED[f] for f in duplicates.filled_names(keep, other)} | ({"DB entry"} if "database" in taken else set())
     rows = [[what, a, b, a if what in filled else b] for what, a, b in duplicates.differs(other, keep)]
@@ -2059,15 +2067,14 @@ def _not_swapped(old_in: list[Playlist]) -> str:
 
 def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the song's video") -> dict:
     """What Replace Video on YouTube says. playlists: those with an old video of the song. {"tip", "off": why it isn't
-    possible, "left": the names of the playlists it leaves alone, "ask": the confirmation, only if there are some}."""
+    possible, "left": the playlists it leaves alone (not_changed), "ask": the confirmation, only if there are some}."""
     mine, theirs = yt.split(playlists)
     off = yt.why_none(playlists) if playlists else "none of its YouTube playlists has an old video of the song"
     text = f"On YouTube, {this} takes the place of the old one in {_quoted([pl.name for pl in mine])}, and the old one is removed from it."
-    left = f"{_quoted(theirs)} {'stays' if len(theirs) == 1 else 'stay'} as {'it is' if len(theirs) == 1 else 'they are'}: {_not_yours(theirs)}." \
-        if theirs and not off else ""
+    left = "" if off else not_changed(theirs)
     undo = "Undo in the History can take it back on YouTube too"
     return {"off": off, "left": left, "tip": f"{text} {left} {undo}".replace("  ", " "),
-            "ask": confirm_attrs("Replace the video on YouTube?", text, f"{left} {undo}.", "Replace Video") + Markup(" data-confirm-adds")
+            "ask": confirm_attrs("Replace the video on YouTube?", text, f"{undo}.", "Replace Video", left=left) + Markup(" data-confirm-adds")
             if left else ""}
 
 
@@ -2535,8 +2542,8 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
         lists = {p.id: p for p in s.exec(select(Playlist).where(Playlist.id.in_(of)))}
     mine = yt.split(list(lists.values()))[0]
     n = sum(pid in {p.id for p in mine} for pid in of) if mine else len(of)
-    option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)"
-                            + yt.left_out(list(lists.values())), why_not=yt.why_none(list(lists.values())))
+    option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
+                            why_not=yt.why_none(list(lists.values())), left=yt.left_out(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
                          "LibSync goes back to how the song was before.",
                          "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. YouTube "

@@ -83,9 +83,10 @@
     const one = (r, many) => r.length === 1 ? `“${r[0].dataset.name}”` : `${r.length} ${many}`, are = r => r.length === 1 ? 'is' : 'are';
     const names = [...new Set(videos.map(r => r.dataset.playlists))], dead = videos.filter(r => r.hasAttribute('data-dead'));
     const text = [], note = [], theirs = [...new Set(videos.filter(r => r.dataset.theirs).map(r => r.dataset.theirs))];
-    if (theirs.length === 1) note.push(`Not removed from ${theirs[0]}, which ${videos.some(r => r.hasAttribute('data-several')) ? "don't" : "doesn't"} belong to your channel.`);
-    else if (theirs.length) note.push("Not removed from playlists that don't belong to your channel.");
-    if (locked.length) note.push(`${one(locked, 'videos')} ${locked.length === 1 ? 'stays: it is' : 'stay: they are'} only in playlists that don't belong to your channel.`);
+    const left = [];  // set apart: what stays as it is
+    if (theirs.length === 1) left.push(`Not removed from ${theirs[0]}. ${videos.some(r => r.hasAttribute('data-several')) ? "They don't" : "It doesn't"} belong to your channel.`);
+    else if (theirs.length) left.push("Not removed from playlists that don't belong to your channel.");
+    if (locked.length) left.push(`${one(locked, 'videos')} ${locked.length === 1 ? 'stays: it is' : 'stay: they are'} only in playlists that don't belong to your channel.`);
     if (videos.length) {
       text.push(`${one(videos, 'videos')} ${are(videos)} removed from ${names.length === 1 ? names[0] : 'your playlists'} on YouTube.`);
       note.push('There is no undo on YouTube: you would have to add ' + (videos.length === 1 ? 'the video' : 'the videos') + ' to the playlist again there.');
@@ -97,7 +98,7 @@
     }
     if (rows.some(r => r.hasAttribute('data-insong'))) note.push('Songs that are in your library stay there.');
     Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this audio file?') : `Delete ${rows.length} songs?`,
-      confirmText: text.join(' '), confirmNote: note.join(' '), confirmOk: 'Delete'});
+      confirmText: text.join(' '), confirmNote: note.join(' '), confirmLeft: left.join('\n'), confirmOk: 'Delete'});
   }
   // Files imported into no playlist: ask first. (A video goes into its YouTube playlist, a missing file to its song.)
   // On window: before the confirmation window's own listener, which reads data-confirm.
@@ -111,7 +112,7 @@
     if (chosen || !+n) { delete form.dataset.confirm; return; }
     Object.assign(form.dataset, {confirm: 'Import without a playlist?', confirmOk: 'Import',
       confirmText: `${n === 1 || n === '1' ? 'The song is' : n + ' songs are'} added to the library, but to no playlist.`,
-      confirmNote: 'You can add songs to playlists later in the Library.'});
+      confirmNote: 'You can add songs to playlists later in the Library.', confirmLeft: ''});
   }, true);
   // The list is replaced when a check is done: what you ticked or typed in it meanwhile stays.
   (() => {

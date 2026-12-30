@@ -17,20 +17,21 @@
     //   data-confirm="Title?" data-confirm-text="…" data-confirm-note="…" data-confirm-ok="Delete playlist"
     // on a form or one of its buttons, on a type="button" (htmx or onclick), or on a tick box (asked when it is
     // unticked; with data-confirm-tick='{"title", "text", "note", "ok", "options"}' also when it is ticked).
-    // data-confirm-options='[{"name", "label", "ticked", "why_not"}]': tick boxes in the window. The answers go along
+    // data-confirm-options='[{"name", "label", "ticked", "why_not", "left"}]': tick boxes in the window.
+    // data-confirm-left: what isn't changed, set apart. The answers go along
     // as name=true/false: in the form, or with the element's htmx request (el._options). data-confirm-adds: nothing is
     // removed, so the button isn't red. data-confirm-one='{"title", …}' ("one" in data-confirm-tick): what it says
     // instead when a single song of the library is selected. data-confirm-changes='{"cols": [a, b], "rows": [[what,
     // a's, b's, after, {tick box: after when ticked} or null]]}': a table of what changes, under the tick boxes.
     // Both listeners run before htmx and before any other script of the page (capture).
     const words = q => q.one && document.querySelectorAll(".sel:checked").length === 1 ? {...q, ...q.one} : q;
-    const asked = el => words({title: el.dataset.confirm, text: el.dataset.confirmText, note: el.dataset.confirmNote,
+    const asked = el => words({title: el.dataset.confirm, text: el.dataset.confirmText, note: el.dataset.confirmNote, left: el.dataset.confirmLeft,
                           ok: el.dataset.confirmOk || "Delete", options: JSON.parse(el.dataset.confirmOptions || "[]"),
                           adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null"),
                           changes: JSON.parse(el.dataset.confirmChanges || "null")});
     function confirmFirst(asks, go) {
       const dialog = document.getElementById("confirm-dialog"), list = dialog.querySelector("[data-part=options]");
-      for (const part of ["title", "text", "note", "ok"]) {
+      for (const part of ["title", "text", "left", "note", "ok"]) {
         const el = dialog.querySelector("[data-part=" + part + "]");
         el.textContent = asks[part] || ""; el.hidden = !asks[part];
       }
@@ -41,6 +42,7 @@
         // that stays ticked isn't
         const text = document.createElement("span");
         text.textContent = o.label;
+        if (o.left) text.append(Object.assign(document.createElement("span"), {className: "leftout", textContent: o.left}));
         label.append(box, text, o.why_not ? ` (${o.why_not})` : "");
         label.classList.toggle("muted", !!o.why_not);
         label.classList.toggle("off", !!o.why_not);
@@ -322,6 +324,7 @@
     <h3 data-part="title"></h3>
     <p data-part="text"></p>
     <div class="options" data-part="options"></div>
+    <p class="leftout" data-part="left"></p>
     <table class="changes" data-part="changes" hidden></table>
     <p class="muted small" data-part="note"></p>
     <div class="row end">

@@ -58,7 +58,7 @@ LEFT = "Not changed, because it doesn't belong to your channel: “Theirs”."
 def test_local_only_and_back(session, two):
     t, _mine, _theirs, yt = two
     with TestClient(app) as client:
-        assert "it doesn't belong to your channel)" in text(client, f"/tracks/{t.id}/row")
+        assert "It doesn't belong to your channel." in text(client, f"/tracks/{t.id}/row")
         client.post(f"/tracks/{t.id}/act/local_only", data={"youtube": "true"})
         jobs.wait_idle()
         assert (yt.videos("PL1"), yt.videos("PL2")) == ([], [A])
@@ -70,7 +70,7 @@ def test_delete_song(session, two, bulk):
     t, _mine, theirs, yt = two
     drop = {"keep_file": "true", "keep_video": "false"}
     with TestClient(app) as client:
-        assert "always kept in" in text(client, f"/tracks/{t.id}") and "always kept in playlists" in text(client, "/")
+        assert "Always kept in" in text(client, f"/tracks/{t.id}") and "Always kept in playlists" in text(client, "/")
         client.post(*(("/tracks/bulk",) if bulk else (f"/tracks/{t.id}/delete",)),
                     data=drop | ({"action": "song_delete", "ids": [t.id]} if bulk else {}))
         jobs.wait_idle()
@@ -84,8 +84,8 @@ def test_replace_video(env, session, two, bulk):
     t, _mine, _theirs, yt = two
     other_video(session, t)
     with TestClient(app) as client:
-        assert "“Theirs” stays as it is: it doesn't belong to your channel." in text(client, f"/tracks/{t.id}")
-        assert "Playlists that don't belong to your channel stay as they are." in text(client, "/")
+        assert "Not changed: “Theirs”. It doesn't belong to your channel." in text(client, f"/tracks/{t.id}")
+        assert "Playlists that don't belong to your channel aren't changed." in text(client, "/")
         if bulk:
             client.post("/tracks/bulk", data={"action": "video_youtube", "ids": [t.id]})
             jobs.wait_idle()
@@ -140,7 +140,7 @@ def test_delete_an_untracked_video(session, two):
     own, others = listed_in(session, mine.id, key="yyyyyyyyyy8"), listed_in(session, theirs.id, key="xxxxxxxxxx7")
     with TestClient(app) as client:
         page = text(client, "/import/untracked")
-        assert page.count('data-off="it isn') == 1 and "(not “Theirs”: it doesn't belong to your channel)" in page
+        assert page.count('data-off="it isn') == 1 and "Not changed: “Theirs”. It doesn't belong to your channel." in page
         client.post("/import/untracked/delete", data={"ids": [both, own, others]})
         jobs.wait_idle()
         page = text(client, "/jobs")
@@ -192,6 +192,6 @@ def test_many_playlists_are_cut_short(env, session, two):
     listed_in(session, mine.id, theirs.id, *(pl.id for pl in more))
     access = app_module.youtube_access(load_config())
     r = app_module.track_view(session, env, session.get(Track, t.id))
-    assert " and 2 more: they don't belong to your channel)" in html.unescape(str(app_module.ask_delete_song(access, r))).encode().decode("unicode_escape", "ignore")
+    assert " and 2 more. They don't belong to your channel." in html.unescape(str(app_module.ask_delete_song(access, r))).encode().decode("unicode_escape", "ignore")
     with TestClient(app) as client:
         assert 'data-playlists="“Mine”" data-theirs="“Theirs”, “Mix 1”, “Mix 2” and 2 more" data-several' in text(client, "/import/untracked")
