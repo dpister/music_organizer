@@ -17,7 +17,7 @@ What they should look like: [naming.md](naming.md). How a search finds them: [ma
 - Hints and locks count as "what the video says" when the Data is judged and when an entry must
   [fit the video](matching.md#fits-the-video).
 - Editing title, artist, series or version: Database → Search DB (`db_dirty`; the entry stays until the next search) and
-  the song joins *Search DB for edited songs* (`db_edited`). Hints/locks on title, artist, series, Info or version count.
+  the song is in the filter *Unsearched hints / locks* (`db_edited`) until its next search. Hints/locks on title, artist, series, Info or version count.
 - A song without a video starts from its file's tags (`Track.file_tags`, `naming.detect_tags`): [naming.md](naming.md#a-song-without-a-video).
 - Category source (`category_source`): detected | guess | playlist | manual. A playlist's default category is applied
   (as you type) only to songs whose category is a guess (`naming.apply_playlist_category`).

@@ -72,9 +72,9 @@
       <button type="button" hx-post="/tracks/{{ t.id }}/act/db_own" data-ask="{{ N.db_own }}" data-ask-text="{{ OWN_ENTRY_HELP }}" data-ask-placeholder="https://www.deezer.com/track/…" data-ask-ok="{{ N.db_own }}" {{ swap_row|safe }} title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
       {% if t.user_approved %}{{ act(t.id, 'db_unapprove', L.db_unapprove, 'Take back your approval: the song can be searched again') }}
       {% elif can_approve_db(t) %}{{ act(t.id, 'db_approve', L.db_approve, 'You are done searching: the label turns green and searches skip the song until you remove the approval. Nothing else changes; the names keep their own approval') }}{% endif %}
-      {% if has_entry %}{{ act(t.id, 'db_remove', L.db_remove, 'Take the entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again') }}
+      {% if has_entry %}{% if detail %}{{ act(t.id, 'db_remove', L.db_remove, 'Take the entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again') }}{% endif %}
       {{ act(t.id, 'db_wrong', L.db_wrong, 'The found entry is wrong: it is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail') }}{% endif %}
-      {% if t.db_rejected %}{{ act(t.id, 'db_forget', L.db_forget, t.db_rejected|length ~ ' marked as wrong: ' ~ t.db_rejected|join(', ') ~ '. They may be found again at the next search') }}{% endif %}
+      {% if t.db_rejected %}<a class="menu-link" href="{{ '' if detail else '/tracks/' ~ t.id }}#wrong-entries" title="{{ t.db_rejected|length }} marked as wrong: {{ t.db_rejected|join(', ') }}. There you can forget the marks">{{ L.db_wrong_show }}</a>{% endif %}
     </div>
   </details>
   {% endif %}

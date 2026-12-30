@@ -138,7 +138,7 @@ def test_edits_mark_changed_but_database_fills_dont(session, track):
     assert track.db_dirty and track.name_source == "manual"
 
 
-def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
+def test_search_unsearched_hints_and_row_buttons(env, session, track, monkeypatch):
     from fastapi.testclient import TestClient
 
     from music_organizer import app as app_module
@@ -147,9 +147,10 @@ def test_recheck_changed_and_row_buttons(env, session, track, monkeypatch):
     set_field(session, track, "artist", "LiSA", lock=False)  # a hint: an edit by you
     session.commit()
     with TestClient(app_module.app) as client:
-        assert "Search DB for edited songs (1)" in client.get("/").text
-        client.post("/tracks/bulk", data={"action": "recheck-changed"})
-        assert submitted[-1] == ("check", ([track.id],))
+        ids = client.get("/library-state?status=newmarks").json()["ids"]
+        assert ids == [track.id]
+        client.post("/tracks/bulk", data={"action": "db_search", "ids": ids})
+        assert submitted[-1][0] == "check" and submitted[-1][1][0] == ids
         assert "Searching…" in client.post(f"/tracks/{track.id}/act/db_search").text
         assert "Not searched yet" in client.get(f"/tracks/{track.id}").text
 

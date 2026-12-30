@@ -27,8 +27,8 @@ DB approved: skipped. Otherwise:
 
 The History gets one entry for the whole search: the net change, not the reset and refill separately ([history.md](history.md)).
 
-**Search DB for edited songs** runs this for every song hinted or locked since its last search (`db_edited`). No selection.
-Never-searched songs and removed entries are excluded (it would bring a removed entry straight back).
+For every song hinted or locked since its last search: the filter *Unsearched hints / locks*
+([ui.md](ui.md#library-filters)), select all, Search DB.
 
 ### Use found DB Entry (Unsure DB)
 Re-runs the check with `accept=<db_id>`: the entry is read by id (not searched) and counts as a match, even where the
@@ -58,9 +58,10 @@ The label the last search gave is back.
 - Names back to the video; a year the entry gave is removed. The [automatic values](fields.md#automatic-values) of hinted
   and locked fields too.
 - Unsure Data; Data and DB approvals dropped. Automatic cover → thumbnail (none to be had: no cover).
-- `app.reject_entry` (mark) / `drop_entry` (remove). From the selection bar: `app.job_bulk_entries`.
+- `app.reject_entry` (mark) / `drop_entry` (remove). *Mark wrong* from the selection bar: `app.job_bulk_wrong`.
+- *Remove DB Entry* is only on the song page.
 
-### Forget wrong DB Entries
+### Forget wrong DB Entries (song page; the Library links there: *Show wrong DB Entries*)
 List emptied (or one entry, from the song page) → Search DB (the last search left them out). Nothing else.
 
 ## Data

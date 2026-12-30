@@ -144,6 +144,7 @@ ACTIONS = {
     "db_remove": ("minus", "Remove DB Entry"),
     "db_wrong": ("ban", "Mark wrong DB Entry"),
     "db_forget": ("undo-2", "Forget wrong DB Entries"),
+    "db_wrong_show": ("arrow-right", "Show wrong DB Entries"),  # a link to them on the song page
     "data_auto": ("wand-sparkles", "Automatic Data"),
     "data_approve": ("circle-check", "Approve Data"),
     "data_unapprove": ("x", "Remove Data approval"),
@@ -1107,12 +1108,6 @@ def job_rename_all(ctx: jobs.JobContext) -> str:
     return f"Renamed {len(ids)} audio files to the new naming."
 
 
-def changed_track_ids(session: Session) -> list[int]:
-    """Songs you hinted or locked (title, artist, series, Info or variant) since their last database check, or ever
-    if they were never checked (`db_edited`). Not: songs you didn't hint or lock, checked or not."""
-    return list(session.exec(select(Track.id).where(Track.db_edited == True)))  # noqa: E712
-
-
 def job_check_videos(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Check Video": ask YouTube about each song's sources (one call each). A video that is gone and was never seen
     alive gets its details from the Wayback Machine, and the song its names from them."""
@@ -1331,7 +1326,7 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
              else "novideo" if src is None else ("" if cookies or has_file else "age") if age
              else "notinpl" if missing else "stillinpl" if left else "")
     labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track),
-              "dup" if shared["dups"].get(track.id) else ""} - {""}
+              "dup" if shared["dups"].get(track.id) else "", *_mark_labels(track)} - {""}
     # No Cover is fine when you chose it
     needed = (labels & UNRESOLVED) - ({"nocover"} if track.cover_source == "none" else set())
     return {
@@ -1365,6 +1360,13 @@ def _db_label(track: Track) -> str:
     if track.db_status == "matched":
         return ""
     return "unsure" if track.db_status == "doubt" else "notindb"
+
+
+def _mark_labels(track: Track) -> set[str]:
+    """What you hinted and locked, as keys of FILTERS. newmarks: since the last search (`db_edited`); not for a song with
+    an approved DB, which no search would take out of the filter again."""
+    return {"locked" if track.locked_fields else "", "hinted" if any(map(track.is_hinted, track.hinted_fields or [])) else "",
+            "newmarks" if track.db_edited and not track.user_approved else ""}
 
 
 def can_approve_db(track: Track) -> bool:
@@ -1445,8 +1447,12 @@ FILTERS = {
     "Database": {"search": "Search DB", "incomplete": "Incomplete", "unsure": "Unsure DB", "notindb": "Not in DB", "dbapproved": "DB approved"},
     "Data": {"data": "Unsure Data"},
     "Cover": {"nocover": "No Cover", "thumbnail": "Thumbnail", "mycover": "My Cover"},
+    "Hints and locks": {"locked": "Locked", "hinted": "Hinted", "newmarks": "Unsearched hints / locks"},
     "Other": {"dup": "Possible duplicate"},
 }
+FILTER_ICONS = {"locked": ("lock",), "hinted": ("lightbulb",), "newmarks": ("lock", "lightbulb")}  # as the fields show them
+FILTER_TIPS = {"newmarks": "Title, artist, series, Info or version hinted or locked since the song's last search. "
+                           "Select them and use Search DB; a search takes them out of this filter."}
 FILTER_NAMES = {key: name for part in FILTERS.values() for key, name in part.items()}
 # One tick for several state labels (they are listed under it).
 FILTER_GROUPS = {
@@ -1548,10 +1554,11 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
                   quick=[(key, name) for key, (name, _pred) in QUICK_FILTERS.items()], counts=lst.counts,
-                  filters=FILTERS, groups=FILTER_GROUPS, chosen=filter_keys(status),
+                  filters=FILTERS, filter_icons=FILTER_ICONS, filter_tips=FILTER_TIPS,
+                  groups=FILTER_GROUPS, chosen=filter_keys(status),
                   chosen_words=filter_words(filter_keys(status)), found=len(lst.songs), back=urlencode([(k, v) for k, v in parse_qsl(request.url.query) if k != "error"]),
                   labels=labels_found(session, c), sort=sort, dir=dir, error=error,
-                  changed_count=len(changed_track_ids(session)), more=len(lst.songs) > len(rows),
+                  more=len(lst.songs) > len(rows),
                   next_offset=len(rows), query=_library_query(request), since=since, offset=0,
                   nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None,
                   tools=tools.status(c), tool_job=tool_job_running())
@@ -1669,16 +1676,16 @@ def sync_files_later(tracks: list) -> None:
         request_export()
 
 
-def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> str:
-    """Bulk "Remove DB Entry" (remove) and "Mark wrong DB Entry" (wrong): the names go back to what the video says. A
-    job: the files are written again, and a thumbnail LibSync doesn't have any more is loaded."""
+def job_bulk_wrong(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """Bulk "Mark wrong DB Entry": the names go back to what the video says. A job: the files are
+    written again, and a thumbnail LibSync doesn't have any more is loaded."""
     c, done, batch = cfg(), 0, history.new_batch()
 
     def change(s: Session, track: Track) -> bool:
         if not has_entry(track):
             return False
-        with history.action(s, track, {"remove": "db_remove", "wrong": "db_wrong"}[how], batch=batch):
-            {"remove": drop_entry, "wrong": reject_entry}[how](s, track)
+        with history.action(s, track, "db_wrong", batch=batch):
+            reject_entry(s, track)
             s.add(track)
         sync_track_file(s, track, c)  # names, and a database cover that left
         return True
@@ -1688,8 +1695,7 @@ def job_bulk_entries(ctx: jobs.JobContext, track_ids: list[int], how: str) -> st
             done += bool(for_song(ctx, i - 1, len(track_ids), tid, change))
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
-    what = {"remove": "DB entry removed", "wrong": "DB entry marked as wrong"}[how]
-    return f"{what}: {_songs(done)}."
+    return f"DB entry marked as wrong: {_songs(done)}."
 
 
 def reset_song(session: Session, track: Track) -> None:
@@ -1925,10 +1931,6 @@ def _search(tracks: list[Track], _text: str) -> str:
     return ""
 
 
-def _entries_job(how: str, label: str) -> Callable[[list[int]], None]:
-    return lambda ids: jobs.submit_tracks("entry", label.format(_songs(len(ids))), job_bulk_entries, ids, how)
-
-
 def _do(fn: Callable[[Session, Track], Any]) -> Callable[[Session, Track, str], str]:
     """A SongAction.change from a change that has nothing to report."""
     def change(s: Session, t: Track, _text: str) -> str:
@@ -2014,10 +2016,10 @@ SONG_ACTIONS: dict[str, SongAction] = {
     "db_own": SongAction(one=True, job=lambda ts, text: submit_own_entry(ts[0], text)),
     "db_approve": SongAction(when=can_approve_db, change=_do(lambda _s, t: approve(t))),
     "db_unapprove": SongAction(when=lambda t: t.user_approved, change=_do(lambda _s, t: unapprove(t))),
-    "db_remove": SongAction(when=has_entry, change=_do(drop_entry),
-                            many=_entries_job("remove", "Remove the DB entries of {}")),
+    "db_remove": SongAction(when=has_entry, change=_do(drop_entry)),  # song page only
     "db_wrong": SongAction(when=has_entry, change=_do(reject_entry),
-                           many=_entries_job("wrong", "Mark the DB entries of {} as wrong")),
+                           many=lambda ids: jobs.submit_tracks("entry", f"Mark the DB entries of {_songs(len(ids))} as wrong",
+                                                               job_bulk_wrong, ids)),
     "db_forget": SongAction(when=lambda t: bool(t.db_rejected), change=_do(forget_wrong_entries)),
     "data_auto": SongAction(when=data_not_automatic, change=_do(fill_data)),
     "data_approve": SongAction(when=lambda t: t.data_conflict, change=_set("data_approved", True)),
@@ -2130,11 +2132,6 @@ def song_change(track_id: int, key: str, work, batch: str = "") -> Any:
     return replay.unit(run)
 
 
-@app.get("/recheck-button", response_class=HTMLResponse)
-def recheck_button(request: Request, session: SessionDep):
-    return render(request, "_recheck_button.html", changed_count=len(changed_track_ids(session)))
-
-
 @app.post("/tracks/{track_id}/playlist/{playlist_id}")
 def toggle_playlist(track_id: int, playlist_id: int, session: SessionDep, member: Annotated[bool, Form()] = False,
                     youtube: Annotated[bool, Form()] = False):
@@ -2241,7 +2238,7 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
               youtube: Annotated[bool, Form()] = False, keep_file: Annotated[bool, Form()] = True,
               keep_video: Annotated[bool, Form()] = True):
     """Every button in the selection bar posts here with its own `action`: a SONG_ACTIONS key (text: a link you
-    typed) | recheck-changed | song_delete | add-playlist | reset:<field> |
+    typed) | song_delete | add-playlist | reset:<field> |
     set:<field> / setlock:<field> (value_<field>).
     Every button but Delete Song is sent in the background (header X-LibSync-Quiet): the answer is empty, the
     page stays (library.html, data-job)."""
@@ -2257,11 +2254,6 @@ def bulk_edit(request: Request, session: SessionDep, action: Annotated[str, Form
             return RedirectResponse(back_url + ("&" if "?" in back_url else "?") + "error=" + quote(error),
                                     status_code=303)
         return Response(status_code=204) if quiet else RedirectResponse(back_url, status_code=303)
-    if action == "recheck-changed":  # works without a selection
-        changed = changed_track_ids(session)
-        if changed:
-            jobs.submit_tracks("check", f"Search DB for {len(changed)} edited songs", job_check_db, changed)
-        return done()
     tracks = [t for t in (session.get(Track, i) for i in ids) if t]
     if not tracks:
         return done()

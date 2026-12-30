@@ -42,8 +42,8 @@
   {% endfor %}
   {# The state labels to show songs of: applied by its button, or when it closes with other ticks (script below) #}
   {% macro tick(key, name, sub=false) -%}
-  <label class="menu-check{% if sub %} sub{% endif %}{% if not counts[key] %} zero{% endif %}"><input type="checkbox" value="{{ key }}" {% if key in chosen %}checked{% endif %}>
-    {{ name }} <span class="n" data-tab="{{ key }}">{{ counts[key] }}</span></label>
+  <label class="menu-check{% if sub %} sub{% endif %}{% if not counts[key] %} zero{% endif %}"{% if key in filter_tips %} title="{{ filter_tips[key] }}"{% endif %}><input type="checkbox" value="{{ key }}" {% if key in chosen %}checked{% endif %}>
+    {{ name }}{% if key in filter_icons %} <span class="nowrap">{% for i in filter_icons[key] %}{{ icon(i) }}{% endfor %}</span>{% endif %} <span class="n" data-tab="{{ key }}">{{ counts[key] }}</span></label>
   {%- endmacro %}
   <details class="filtermenu" data-url="{{ link(status_='') }}">
     <summary class="tab {% if chosen %}on{% endif %}" title="{{ 'Songs with any of: ' ~ chosen_words|join(', ') if chosen else 'Show the songs with certain state labels' }}">
@@ -162,7 +162,6 @@
   <div class="selhead">
     <strong id="selinfo">Select songs to use these buttons</strong>
     <button type="button" class="ghost" id="selclear" onclick="clearSel()" hidden>Clear selection</button>
-    {% include "_recheck_button.html" %}
     <button type="button" class="ghost" id="seltoggle" data-hide="{{ N.actions_hide }}" data-show="{{ N.actions_show }}"
             ><span class="when-open">{{ I.actions_hide }}</span><span class="when-folded">{{ I.actions_show }}</span></button>
   </div>
@@ -171,7 +170,8 @@
       <legend>Actions</legend>
       {# A menu per state of a song, with the names and order of the row's state menu. data-act: only for some songs
          (app.bulk_actions): it shows for how many, and is left out when for none (greyed out with data-main, as is
-         an empty menu: the buttons of the box itself keep their places); data-one: only for a single song. #}
+         an empty menu: the buttons of the box itself keep their places); data-one: only for a single song.
+         data-href: a link to a section of the song page. #}
       {% set add_help = "Paste the link of a source of this song (YouTube, SoundCloud, Bandcamp). It becomes the song's video" %}
       <input type="hidden" name="text" id="typed_link">
       <div class="row actrow">
@@ -196,9 +196,8 @@
             <button name="action" value="db_own" data-job data-one data-link="https://www.deezer.com/track/…" data-help="{{ OWN_ENTRY_HELP }}" title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
             <button data-act="db_approve" name="action" value="db_approve" data-job title="You are done searching (songs with Search DB, Not in DB or Incomplete): the label turns green and searches skip them until you remove the approval. Nothing else changes; the names keep their own approval.">{{ L.db_approve }} <span class="n"></span></button>
             <button data-act="db_unapprove" name="action" value="db_unapprove" data-job title="Take back '{{ N.db_approve }}': the songs can be searched again">{{ L.db_unapprove }} <span class="n"></span></button>
-            <button data-act="db_remove" name="action" value="db_remove" data-job title="Take the database entry away without marking it as wrong: names back to what the video says (hints and locks stay), database cover back to the thumbnail. The next search may find it again.">{{ L.db_remove }} <span class="n"></span></button>
             <button data-act="db_wrong" name="action" value="db_wrong" data-job title="The found database entry is WRONG. It is never matched again, the names go back to what the video says (hints and locks stay), the database cover back to the thumbnail.">{{ L.db_wrong }} <span class="n"></span></button>
-            <button data-act="db_forget" name="action" value="db_forget" data-job title="Undo '{{ N.db_wrong }}' for the selected songs: entries you marked as wrong may be found again at the next search">{{ L.db_forget }} <span class="n"></span></button>
+            <button type="button" data-act="db_forget" data-one data-href="#wrong-entries" title="The entries you marked as wrong, on the song's page: there you can forget the marks">{{ L.db_wrong_show }} <span class="n"></span></button>
           </div>
         </details>
         <details class="menu statemenu">
@@ -312,10 +311,10 @@
     for (const c of sels()) if (c.checked) for (const key of c.dataset.acts.split(' ')) counts[key] = (counts[key] || 0) + 1;
     bar.querySelectorAll('[data-act]').forEach(b => {
       const none = n > 0 && !counts[b.dataset.act];
-      if (b.hasAttribute('data-main')) b.disabled = none; else b.hidden = none;
+      if (b.hasAttribute('data-main')) b.disabled = none; else b.hidden = none || (n > 1 && b.hasAttribute('data-one'));
       b.querySelector('.n').textContent = n > 1 && !none ? `(${counts[b.dataset.act] || 0})` : '';
     });
-    bar.querySelectorAll('[data-one]').forEach(b => b.hidden = n > 1);
+    bar.querySelectorAll('[data-one]:not([data-act])').forEach(b => b.hidden = n > 1);
     bar.querySelectorAll('.statemenu').forEach(m => {
       const none = !m.querySelector('.menu-list > :not([hidden])');
       m.classList.toggle('off', none);
@@ -470,6 +469,10 @@
     }
     redrawRows(data.getAll('ids').map(Number));
   });
+  // Show wrong DB Entries: that section of the selected song's page
+  bar.querySelectorAll('[data-href]').forEach(btn => btn.addEventListener('click', () => {
+    location.href = `/tracks/${selected()[0]}${btn.dataset.href}`;
+  }));
   // Add own DB Entry, Add source link: one song, one link
   bar.querySelectorAll('[data-link]').forEach(btn => btn.addEventListener('click', e => {
     e.preventDefault();  // the form is sent once the link is given (requestSubmit doesn't click again)

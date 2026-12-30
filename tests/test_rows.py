@@ -286,6 +286,22 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
         assert "Filter: 2 labels" in page and 'summary class="tab on"' in page
 
 
+def test_filters_for_hints_and_locks(env, session):
+    songs = [Track(id=1, title="plain"), Track(id=2, title="locked", locked_fields=["year"]),
+             Track(id=3, title="hinted", hinted_fields=["title"], db_edited=True),
+             Track(id=4, title="both", locked_fields=["title"], hinted_fields=["artist"], db_edited=True),
+             Track(id=5, title="approved", hinted_fields=["title"], db_edited=True, user_approved=True)]
+    session.add_all(songs)
+    session.commit()
+    with TestClient(app) as client:
+        assert set(_state(client, "locked")[0]) == {2, 4} and set(_state(client, "hinted")[0]) == {3, 4, 5}
+        assert set(_state(client, "newmarks")[0]) == {3, 4}  # approved: no search would take it out again
+        page = client.get("/?status=newmarks").text
+        assert "Filter: Unsearched hints / locks" in page
+        option = page.split('value="locked"')[1].split("</label>")[0]
+        assert "Locked" in option and "#lock" in option
+
+
 def test_age_restricted_needs_action_only_while_it_cant_be_downloaded(env, session):
     lib = load_config().library_path
     for i in (1, 2):

@@ -13,7 +13,7 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   acts on (`when`), a change right away (one History entry per song, the file follows), a job, or a job for many
   songs. The row posts `/tracks/{id}/act/<key>` (a typed link as `HX-Prompt`), the song page `/tracks/{id}/do/<key>`
   (`text`), the selection bar `/tracks/bulk` with `action=<key>` (`text`); all three run `app.run_song_action`.
-  Selection-bar specials: `recheck-changed`, `song_delete`, `add-playlist`, `reset:<field>`,
+  Selection-bar specials: `song_delete`, `add-playlist`, `reset:<field>`,
   `set:` / `setlock:<field>`.
 - **Icons:** no emoji or symbol characters. `icon('name')`: a Lucide icon from `static/icons.svg`, in the text colour;
   a new one is added to the sprite as `<symbol id="name">`.
@@ -42,9 +42,11 @@ For the selected songs (`library.html`, `#bulk`):
   many of the selected songs they are (no number for a single one) and are left out of the menus when for none. `/tracks/bulk` runs them
   on those songs only. The box's own buttons keep
   their places: Download (`data-main`) and an empty menu are greyed out.
-- **For a single song only** (`data-one`): Add source link, Add own DB Entry.
+- **For a single song only** (`data-one`): Add source link, Add own DB Entry, Show wrong DB Entries (`data-href`: a link to
+  the song page).
 - **Only in the row's menu or on the song page:** Show alternative sources, Search on YouTube, links
-  (open video / entry, view cover, show file), merging, marks of one source or one wrong entry.
+  (open video / entry, view cover, show file), merging, marks of one source.
+- **Only on the song page:** Remove DB Entry, Forget wrong DB Entries.
 - **The page stays** (`data-job`: sent in the background, all but Delete Song): the songs stay selected, their rows are
   drawn again; an error is shown as a message (422).
 - **Edit data:** a dropdown chooses the field (kept in `sessionStorage`); each field keeps its own typed text.
@@ -57,7 +59,7 @@ Playlists, Sources, duplicates, History). A button that can't be used now stays,
 ## Busy states
 A single song's action runs at once; until it answers, the song's states fade and the action reads "· working…" (a
 reloading button fades the page). Slow ones: putting names back to the video (anime lookups), covers, reading an added
-source. Several songs: long work goes to the jobs panel (`app.job_bulk_entries`, `job_delete`, `job_sync_files`); the
+source. Several songs: long work goes to the jobs panel (`app.job_bulk_wrong`, `job_delete`, `job_sync_files`); the
 change itself is saved at once where it needs nothing online. Song jobs show "Checking…" (Video) or "Searching…" (Database, Data) on their rows
 (`jobs.submit_tracks`), and the song page reloads until they finish.
 
@@ -72,6 +74,8 @@ One at a time (`status=`), narrowed by the playlist and the search. The labels o
   inaccessible* and *No confirmed DB entry* tick several (`FILTER_GROUPS`). Not listed: the plain green labels, a green 18+.
   Applied by *Show songs* or a click outside; Escape discards. The button names one label or group, several as a
   number (all on hover).
+- **Hints and locks** (a part of the Filter dropdown, `app._mark_labels`): *Locked* / *Hinted*: any field. *Unsearched
+  hints / locks*: `db_edited`, not DB approved (no search would take it out again).
 - Links from before the filters (`dead`, `rec`, `nodb`, `check`, `review`) still work.
 
 ## Search boxes (`services/search.py`)

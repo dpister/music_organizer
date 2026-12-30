@@ -48,7 +48,7 @@ The menu still names every playlist mismatch.
 - **Not in DB → Search DB** when a new search could find something (`matching.might_be_found_now`): you hint or lock title,
   artist, series or version; the song is downloaded (with an AcoustID key: the search can listen); another source becomes
   its video (not a replacement); wrong entries are forgotten; an AcoustID key is entered for the first time (downloaded
-  songs). Songs with an entry or DB-approved are not touched; apart from your hints and locks they are not in *Search DB for edited songs*.
+  songs). Songs with an entry or DB-approved are not touched; apart from your hints and locks they are not in the filter *Unsearched hints / locks*.
 - The song page describes the found and each wrong entry ("Title · Artist · Album (2019) · 4:12", `Track.db_previews`,
   kept at each search). An older entry is read once when the page opens (`/tracks/{id}/entry-preview`, one counted call);
   nothing if offline. Anime song database entries have no preview.

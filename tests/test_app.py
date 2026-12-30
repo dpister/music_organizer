@@ -155,7 +155,7 @@ def test_sorting_playlist_ticks_and_live_search(env, session):
     assert members == {(pl2.id, a.id), (pl2.id, b.id)}
 
 
-def test_sort_cycles_back_and_recheck_count_is_live(env, session):
+def test_sort_cycles_back_and_unsearched_hints_count_is_live(env, session):
     t = Track(title="Song")
     session.add(t)
     session.commit()
@@ -166,14 +166,16 @@ def test_sort_cycles_back_and_recheck_count_is_live(env, session):
         html = client.get("/?sort=title&dir=desc").text
         assert '<a href="/?"><span class="thlabel">Title' in html  # third click: normal order again
         assert "<button>Search</button>" not in html and "search-icon" in html
-        assert "Search DB for edited songs" not in client.get("/recheck-button").text  # never checked isn't "changed"
+        def unsearched():
+            return client.get("/library-state").json()["counts"]["newmarks"]
+        assert unsearched() == 0  # never checked isn't an unsearched hint
         client.post(f"/tracks/{t.id}/field/artist", data={"value": "lisa", "mark": "hint"})
-        assert "Search DB for edited songs (1)" in client.get("/recheck-button").text  # your hint is
+        assert unsearched() == 1  # your hint is
         from music_organizer.app import fill_data
         session.expire_all()
         fill_data(session, session.get(Track, t.id))  # "Automatic Data" overwrites the hint
         session.commit()
-        assert "Search DB for edited songs" not in client.get("/recheck-button").text  # the edit is gone
+        assert unsearched() == 0  # the edit is gone
 
 
 def test_playlist_default_category_only_replaces_guesses(env, session):
@@ -442,28 +444,30 @@ def test_an_action_does_the_same_from_the_row_the_song_page_and_the_selection_ba
     assert not history.entries(session, matched_song.id)
 
 
-def test_bulk_remove_db_entry_runs_in_the_jobs_panel(matched_song, session):
+def test_bulk_mark_wrong_db_entry_runs_in_the_jobs_panel(matched_song, session):
     """Many songs can take long (their names may need the anime databases): a job, the page doesn't wait."""
     from music_organizer.db.models import Job
     from music_organizer.services import jobs
     with TestClient(app) as client:
-        r = client.post("/tracks/bulk", data={"action": "db_remove", "ids": [matched_song.id]}, follow_redirects=False)
+        r = client.post("/tracks/bulk", data={"action": "db_wrong", "ids": [matched_song.id]}, follow_redirects=False)
         assert r.status_code == 303
         jobs.wait_idle()
     session.expire_all()
-    assert any(j.label == "Remove the DB entries of 1 song" for j in session.exec(select(Job)))
+    assert any(j.label == "Mark the DB entries of 1 song as wrong" for j in session.exec(select(Job)))
     t, state = _state(session, matched_song.id)
-    assert state[0] == "" and t.title == "gurenge"
+    assert "deezer:1" in t.db_rejected and t.title == "gurenge"
 
 
 def test_mark_wrong_db_entry_is_the_same_plus_the_mark(matched_song, session):
     with TestClient(app) as client:
         row = client.post(f"/tracks/{matched_song.id}/act/db_wrong").text
-        assert step("Search DB") in row and has_action(row, "db_forget")  # the next search may find another
+        assert step("Search DB") in row and has_action(row, "db_wrong_show")  # the next search may find another
+        assert f'href="/tracks/{matched_song.id}#wrong-entries"' in row and not has_action(row, "db_forget")
         page = client.get(f"/tracks/{matched_song.id}").text
         assert "Wrong DB entries" in page and "https://www.deezer.com/track/1" in page and "deezer:7" in page
+        assert 'id="wrong-entries"' in page and 'href="#wrong-entries"' in page
         row = client.post(f"/tracks/{matched_song.id}/act/db_forget").text
-        assert step("Search DB") in row and not has_action(row, "db_forget")
+        assert step("Search DB") in row and not has_action(row, "db_wrong_show")
     t, state = _state(session, matched_song.id)
     assert state == ("not_found", "", False, "unverified", False, "youtube")
     assert t.title == "gurenge" and t.db_rejected == [] and t.db_dirty
@@ -519,11 +523,12 @@ def test_reset_song_is_like_a_fresh_import(matched_song, session):
     assert (t.db_rejected, t.hinted_fields, t.locked_fields, t.year) == ([], [], [], "")
     with TestClient(app) as client:
         html = client.get("/").text
-        for key in ("reset_song", "db_own", "db_remove", "db_forget", "data_unapprove", "data_auto", "db_unapprove"):
+        for key in ("reset_song", "db_own", "db_wrong_show", "data_unapprove", "data_auto", "db_unapprove"):
             assert has_action(html, key), key
         box = html[html.index("<legend>Actions</legend>"):html.index("<legend>Edit data</legend>")]
+        assert not has_action(html, "db_remove") and not has_action(html, "db_forget")  # only on the song page
         order = [action_at(box, key) for key in ("db_accept", "db_search", "db_own", "db_approve", "db_unapprove",
-                                                 "db_remove", "db_wrong", "db_forget", "data_auto", "data_approve",
+                                                 "db_wrong", "db_wrong_show", "data_auto", "data_approve",
                                                  "data_unapprove", "cover_auto", "cover_upload",
                                                  "cover_none", "download", "song_delete")]
         assert order == sorted(order)
@@ -771,7 +776,7 @@ def test_song_page_shows_the_state_with_the_menus_of_the_library(env, session):
     assert box.index("No Video") < box.index("Not in DB") < box.index("Unsure Data") < box.index("No Cover") < box.index(">Audio File</span>")
     # a row replaces itself; on the song page nothing is swapped (the page reloads) and a cover upload returns there
     assert 'hx-target="closest tr"' in row and 'name="back"' in row
-    assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 7
+    assert "closest tr" not in box and 'name="back"' not in box and box.count('hx-swap="none"') >= 6
     assert "closeMenus" in page and "location.reload()" in page
 
 

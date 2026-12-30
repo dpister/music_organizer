@@ -108,7 +108,7 @@
         <button title="{{ OWN_ENTRY_HELP }}">{{ L.db_own }}</button>
       </form>
       {% if t.db_rejected %}
-      <h4 title="Never matched to this song again">Wrong DB entries</h4>
+      <h4 id="wrong-entries" title="Never matched to this song again">Wrong DB entries</h4>
       <ul class="wrongentries">
         {% for e in t.db_rejected %}<li>
           <span>{% if entry_url(e) %}<a href="{{ entry_url(e) }}" target="_blank" rel="noopener">{{ e }}</a>{% else %}{{ e }} (anime song database){% endif %}

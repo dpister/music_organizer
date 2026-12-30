@@ -177,16 +177,14 @@ h3 { margin-top: 24px; }
 .step.ok.alt { border-style: dashed; }
 
 .dbbox { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: var(--panel); }
-.selhead .recheck { margin-left: auto; }
 /* the Library's buttons bar folds up to its first line (script in library.html) */
 /* taller than the window (a small screen): the bar scrolls inside, so its last buttons can be reached */
 .selbar:not(.folded) { max-height: calc(100vh - var(--nav-h) - 20px); overflow-y: auto; }
 .selbar > * { flex: none; }
 .selbar.folded .boxes { display: none; }
 .selbar.folded .when-open, .selbar:not(.folded) .when-folded { display: none !important; }
-#seltoggle { padding: 5px 7px; }
+#seltoggle { padding: 5px 7px; margin-left: auto; }
 #seltoggle span:has(> svg.i) { display: flex; }
-.selhead .recheck button { white-space: nowrap; }
 /* pipeline step menus */
 details.menu { display: inline-block; vertical-align: top; }
 details.menu > summary { list-style: none; cursor: pointer; }
@@ -605,11 +603,10 @@ table.library th.sortable .thlabel { min-width: 0; overflow: hidden; text-overfl
 /* Library: the State pills wrap when the column is narrow, but never more than 3 a line (at least 2 lines) */
 table.library .pipeline { white-space: normal; }
 table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); max-width: calc(3 * 124px + 2 * 4px); }
-/* Selection bar: the recheck button sits on the same middle line as the text left of it */
+/* Selection bar: its buttons sit on the same middle line as the text left of them */
 .selhead { min-height: 32px; }
 @media (max-width: 560px) { .selhead { flex-wrap: wrap; } .selhead #selinfo { white-space: nowrap; } }  /* the fold button stays on the screen */
-.selhead .recheck { display: flex; align-items: center; }
-.selhead .recheck button, .selhead #selclear { margin: 0; }
+.selhead #selclear { margin: 0; }
 .selhead #selinfo { line-height: 1; }
 /* Library: headers start where their cells start */
 .help { margin-top: 14px; font-size: 14px; line-height: 1.45; color: var(--muted); }  /* as the intro of other pages */
@@ -784,7 +781,7 @@ input.combo:focus { cursor: text; }
 .suggest .opt.current { color: var(--accent-hi); font-weight: 600; }
 
 /* song page: the sources (Sources) and the sources found for it (Suggestions) */
-h3[id] { scroll-margin-top: calc(var(--nav-h) + 16px); }  /* a link to #sources doesn't hide the heading under the top bar */
+h3[id], h4[id] { scroll-margin-top: calc(var(--nav-h) + 16px); }  /* a link to #sources doesn't hide the heading under the top bar */
 .srcnote { margin: 4px 0 10px; }
 .srcactions { margin: 0 0 14px; }
 table.sources td { vertical-align: middle; padding-top: 6px; padding-bottom: 6px; }
