@@ -342,8 +342,9 @@ def kept_dir(what: str) -> Path:
 
 
 def _keep_covers(before: dict | None, before_bytes: bytes, after: dict | None) -> None:
-    """Both images of a changed cover are kept by their hash: Undo and redo put them back."""
-    if before is None or after is None or before.get("hash") == after.get("hash"):
+    """Both images of a changed cover are kept by their hash: Undo and redo put them back. (Also when only its source
+    changed: "Keep Thumbnail".)"""
+    if before is None or after is None or same("cover", before, after):
         return
     prune_kept()
     folder = kept_dir("covers")

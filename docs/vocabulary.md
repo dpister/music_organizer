@@ -19,6 +19,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The file of a song on disk | **audio file**; the State part **Audio File** | `AudioFile`, `file` | file (UI, alone) |
 | Who uploaded a source | **channel** | `Source.uploader` (yt-dlp's name) | uploader (UI) |
 | A database search of a song (`app.run_check`) | **search**, *Search DB* | check (`check_track`, `job_check_db`, `db_checked_at`) | check (UI, for a search) |
+| A video YouTube never answered about: it may be gone | **Couldn't verify** (label) | `videos.unchecked` | unchecked, unverified (UI; those are names) |
 | Asking YouTube whether a video is still there | **check**, *Check Video* | `check_video` | |
 | A field you set: kept until a match / reset | **hint** (verb and noun: "hinted") | `hinted_fields` | edited by hand, manual, your edit |
 | A field you set: kept until reset | **lock** (verb and noun: "locked") | `locked_fields` | edited by hand, manual, your edit |
@@ -31,6 +32,11 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The question of a job that changes YouTube when the sign-in has ended | **sign-in window** | `sign_in.ask`, `_sign_in_window.html` | |
 | The services a search asked, on the song page | **search logs** | `http.AskLog`, `search_log` | |
 | A title and artist from a matched entry, or locked | **verified**, unverified | `names_verified`, `search_log.unverified_fields` | |
+| The video's picture as the automatic cover | **Thumbnail** (label) | `cover_source` `youtube` | |
+| The picture inside an imported file | **File Cover** (label) | `cover_source` `file` | |
+| Your own cover: uploaded, or a File Cover or Thumbnail you kept | **My Cover** (label), *Keep File Cover*, *Keep Thumbnail* | `cover_source` `manual` | |
+| No cover could be loaded | **Missing Cover** (label) | no `cover_path`, `cover_source` empty | No Cover |
+| No cover, by your choice | **No Cover** | `cover_source` `none` | Missing Cover |
 | One label of the State column (Video, Search DB, Unsure Data, My Cover…) | **state label** | `.step` | flag |
 | Series, game or album of a song | **series**; headers *Series / Game / Album*, short *Origin* | `series` | (`Source.origin` is where a source came from) |
 | YouTube | **YouTube** | `youtube` | Youtube |

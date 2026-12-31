@@ -18,8 +18,8 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 - **Icons:** no emoji or symbol characters. `icon('name')`: a Lucide icon from `static/icons.svg`, in the text colour;
   a new one is added to the sprite as `<symbol id="name">`.
 - **Confirmations** in the app's own window, never `confirm()`: deleting (songs, playlists, shortcuts, covers), taking
-  songs out of a playlist, adding to a YouTube playlist, Replace Video on YouTube (Actions box), Reset Song, No Cover, and Automatic Cover over an
-  uploaded cover. `{{ C.<key> }}` (`app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on a form, its
+  songs out of a playlist, adding to a YouTube playlist, Replace Video on YouTube (Actions box), Reset Song, No Cover, and Automatic Cover over
+  your own cover. `{{ C.<key> }}` (`app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on a form, its
   button, a `type="button"` or a tick box (asks when unticked). Tick boxes: `confirm(..., options=[confirm_option(...)])`,
   `ask_playlist` / `ask_playlist_box`, `ask_delete_song`; a missing answer means LibSync only, keep everything.
   Database actions, field reset, Mark wrong source and Forget don't ask: they can be taken back.
@@ -66,7 +66,7 @@ change itself is saved at once where it needs nothing online. Song jobs show "Ch
 ## Library filters
 One at a time (`status=`), narrowed by the playlist and the search. The labels of a song: `_light_view` (`labels`).
 - **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video, Incomplete,
-  no confirmed DB entry, Unsure Data, No Cover you didn't choose, Not in playlist, Still in playlist, possible duplicate) ·
+  no confirmed DB entry, Unsure Data, Missing Cover, File Cover, Couldn't verify, Not in playlist, Still in playlist, possible duplicate) ·
   Not downloaded (video not gone).
 - **The number at "Library"** in the navigation bar: songs of the whole library under Unresolved state or Not
   downloaded, each once (`app.library_count`).

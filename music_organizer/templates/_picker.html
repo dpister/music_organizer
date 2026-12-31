@@ -23,7 +23,8 @@
   {% if best %}
   {# the picture, and beside it what it is and the way to the other ones: keeps the window low #}
   <div class="picker-top">
-    <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"></a>
+    <a href="{{ best.url }}" target="_blank" rel="noopener" title="Watch on YouTube"><img src="{{ best.thumbnail_url or 'https://i.ytimg.com/vi/' ~ best.external_id ~ '/hqdefault.jpg' }}" alt="" class="thumb"
+      onerror="this.onerror = null; this.src = '/tracks/{{ t.id }}/picker/{{ best.id }}/thumbnail'"></a>
     <div class="stack tight">
       <a href="{{ best.url }}" target="_blank" rel="noopener"><strong>{{ best.title or best.external_id }}</strong></a>
       <span class="muted small">{{ best.uploader }}{% if best.duration %} · {{ mmss(best.duration) }}{% endif %}{% if more > 0 %} · {{ more }} more found{% endif %}</span>

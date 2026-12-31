@@ -138,6 +138,14 @@ def _services_respond(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_saved_thumbnails(monkeypatch):
+    """The thumbnails of found sources aren't loaded (tests/test_covers_offline.py does, from a fake)."""
+    from music_organizer.services import videos
+    monkeypatch.setattr(videos, "save_thumbnails", lambda session, sources: None)
+    monkeypatch.setattr(videos, "thumbnails_wanted", lambda sources: False)
+
+
+@pytest.fixture(autouse=True)
 def _connected(monkeypatch):
     """There is an internet connection, and nothing is asked to find out. tests/test_connection.py says otherwise."""
     from music_organizer.services import connection

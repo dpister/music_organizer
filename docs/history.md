@@ -30,7 +30,7 @@ with history.action(session, track, "db_wrong"):
 | `entry` | `db_status`, source, id, url, note, cover url, `data_status`, `data_note`, `db_checked_at` | all |
 | `rejected` / `approval` / `data_approval` | wrong DB entries / `user_approved` / `data_approved` | all |
 | `local_only` | marked as local only | all |
-| `cover` | `cover_source`, path, hash of the image | source and image |
+| `cover` | `cover_source`, path, hash of the image (both images are kept, also when only the source changed) | source and image |
 | `video` | `preferred_source_id` | id |
 | `file` | the `AudioFile` row | exists, which source |
 | `source:<id>` | one of the song's sources (the whole row) | its marks: wrong, suggestion, replacement, origin, song |

@@ -1,7 +1,9 @@
 """Consistent cover art: trim letterbox bars, square-crop, normalize to 1000x1000 JPEG."""
 from __future__ import annotations
 
+import hashlib
 import io
+import time
 import urllib.request
 from pathlib import Path
 
@@ -64,6 +66,42 @@ def fetch_image(urls: list[str], timeout: float = 15) -> bytes | None:
         except Exception:
             continue
     return None
+
+
+def source_thumbnails(src) -> list[str]:
+    """The thumbnail of a source (Source), best size first."""
+    urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url] if src.platform == "youtube" else [src.thumbnail_url]
+    return [u for u in urls if u]
+
+
+# The thumbnails of the sources found for a song (services/videos.py), saved as they came: the cover is there at once when
+# you choose one, also without an internet connection. Per computer; the first address names the file.
+
+def _saved_path(urls: list[str]) -> Path:
+    from music_organizer.config import local_dir  # noqa: PLC0415
+    return local_dir() / "cache" / "thumbnails" / f"{hashlib.sha1(next((u for u in urls if u), '').encode()).hexdigest()}.jpg"
+
+
+def saved_thumbnail(urls: list[str]) -> Path | None:
+    path = _saved_path(urls)
+    return path if path.is_file() else None
+
+
+def save_thumbnail(urls: list[str]) -> None:
+    """Load it now, unless it is there."""
+    if saved_thumbnail(urls) or not (img := fetch_image(urls)):
+        return
+    path = _saved_path(urls)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    safe_files.write(path, img)
+
+
+def forget_thumbnails(keep: list[list[str]]) -> None:
+    """Delete the saved ones but these (the addresses of each) and those of the last day (one you chose just now)."""
+    names = {_saved_path(urls).name for urls in keep}
+    for path in _saved_path([]).parent.glob("*.jpg"):
+        if path.name not in names and time.time() - path.stat().st_mtime > 86400:
+            path.unlink(missing_ok=True)
 
 
 # An automatic cover knows where it came from (a JPEG comment): when another one takes its place it is kept, once per

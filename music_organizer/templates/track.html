@@ -21,6 +21,8 @@
     <div class="row">
       {{ do('cover_auto', L.cover_auto, "The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.",
             off='' if 'cover_auto' in acts else 'it is the automatic cover already' if t.cover_path else 'there is no entry and no video to take it from', ask=C.cover_own if t.cover_path and t.cover_source == 'manual' else '') }}
+      {% if 'cover_keep_file' in acts %}{{ do('cover_keep_file', L.cover_keep_file, 'It becomes your own cover: a database search never replaces it') }}{% endif %}
+      {% if 'cover_keep_thumbnail' in acts %}{{ do('cover_keep_thumbnail', L.cover_keep_thumbnail, 'It becomes your own cover: a database search never replaces it') }}{% endif %}
       {{ do('cover_none', L.cover_none, 'No cover at all; a database search never adds one', off='' if 'cover_none' in acts else 'you chose No Cover already', ask=C.cover_none if t.cover_path else '') }}
     </div>
     {% if r.has_file %}<audio controls controlslist="nodownload noplaybackrate" disableremoteplayback preload="metadata" src="/audio/{{ t.id }}"></audio>
@@ -90,7 +92,7 @@
       {% elif t.db_status == 'unavailable' %}<p>The databases couldn't be reached. Search again later.</p>
       {% else %}<p>No matching entry ({{ t.db_note }}). Fix the name or version above and search again, or approve the DB: you are done searching.</p>{% endif %}
       {% if t.db_id and t.db_status in ('matched', 'doubt') %}{{ preview(t.db_id) }}{% endif %}
-      <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'uploaded by you',
+      <p class="muted small">Cover: {{ {'database': 'official cover from ' ~ t.db_source, 'manual': 'your own',
         'youtube': 'YouTube thumbnail', 'file': 'from the imported file'}.get(t.cover_source, 'YouTube thumbnail' if t.cover_path else 'none') }}</p>
       {% set entry = has_entry(t) %}
       <div class="row">

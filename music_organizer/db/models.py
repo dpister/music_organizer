@@ -81,7 +81,7 @@ class Track(SQLModel, table=True):
     data_approved: bool = False  # you said the data is right ("Approve Data")
     # You said the audio file is enough, no video is needed ("Mark as local only"). Counts while the file is there.
     local_only: bool = False
-    cover_source: str = ""  # database | youtube | manual | none (user chose no cover)
+    cover_source: str = ""  # database | youtube (thumbnail) | file (picture of an imported file) | manual | none (you chose No Cover)
     # A song imported from a file without a known video: what the file's tags said (title, artist, album, genre,
     # year, variant, duration). Stands in for the video: names go back to it (naming.detect_tags).
     file_tags: dict = Field(default_factory=dict, sa_column=Column(JSON))

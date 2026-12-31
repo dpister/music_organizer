@@ -10,7 +10,7 @@ from sqlmodel import select
 import music_organizer.app as app_module
 from music_organizer.app import app
 from music_organizer.config import load_config
-from music_organizer.db.models import Action, AudioFile, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import Action, AudioFile, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.services import edits, history, jobs, rows, untracked, videos
 from music_organizer.services.library import audio_file_for, playlists_of, preferred_source
 
@@ -249,6 +249,8 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
         "fine": {}, "gone": {}, "blocked": {}, "novideo": {}, "unsure": {"db_status": "doubt"}, "searched": {"db_dirty": True},
         "notindb": {"db_status": "not_found"}, "data": {"data_status": "conflict"},
         "nocover": {"cover_path": None, "cover_source": ""}, "chosen": {"cover_path": None, "cover_source": "none"},
+        "unchecked": {}, "filecover": {"cover_source": "file"}, "thumbnail": {"cover_source": "youtube"},
+        "kept": {"cover_source": "manual"},
         "notinpl": {}, "stillinpl": {}}.items()}
     session.add_all(songs.values())
     pl = Playlist(name="From YouTube", origin_url="https://www.youtube.com/playlist?list=PL1", video_count=3)
@@ -257,7 +259,8 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
     for name, t in songs.items():
         if name != "novideo":
             state = name if name in ("gone", "blocked") else ""
-            session.add(Source(track_id=t.id, external_id=name, url=f"https://youtu.be/{name}", video_state=state, alive=not state))
+            session.add(Source(track_id=t.id, external_id=name, url=f"https://youtu.be/{name}", video_state=state, alive=not state,
+                               last_checked=None if name == "unchecked" else utcnow()))
     session.add(PlaylistEntry(playlist_id=pl.id, track_id=songs["notinpl"].id, position=0))
     session.add(Untracked(kind="video", key="stillinpl", playlist_ids=[pl.id]))
     session.commit()
@@ -269,12 +272,14 @@ def test_filters_pick_the_songs_with_any_of_the_labels(env, session):
     with TestClient(app) as client:
         assert shown(client, "") == shown(client, "nonsense") == set(ids)
         assert shown(client, "fix") == {"gone", "blocked", "novideo", "unsure", "searched", "notindb", "data", "nocover",
-                                         "notinpl", "stillinpl"}
+                                         "notinpl", "stillinpl", "unchecked", "filecover"}
         assert shown(client, "rec") == {"notinpl", "stillinpl"}  # (a link from before)
         assert shown(client, "unsure") == {"unsure"} and shown(client, "unsure,data") == {"unsure", "data"}
         assert shown(client, "nodb") == {"unsure", "searched", "notindb"}
         assert shown(client, "dead") == {"gone", "blocked", "novideo"}  # (a link from before)
-        assert shown(client, "nocover") == {"nocover", "chosen"}
+        assert shown(client, "nocover") == {"chosen"} and shown(client, "missingcover") == {"nocover"}
+        assert shown(client, "thumbnail") == {"thumbnail"} and shown(client, "mycover") == {"kept"}
+        assert shown(client, "unchecked") == {"unchecked"} and shown(client, "filecover") == {"filecover"}
         counts = _state(client, "unsure,data")[1]
         assert (counts["filter"], counts["nodb"], counts["inaccessible"], counts["notinpl"]) == (2, 3, 2, 1)
         # the button: its plain name, one label or a whole group by name, several as a number; lit when it filters
@@ -338,7 +343,7 @@ def test_local_only_song_needs_no_video(env, session):
             make_mp3(lib / f"{i}.mp3")
         if name in ("gone", "plays"):
             session.add(Source(track_id=i, external_id=f"v{i}", url=f"https://youtu.be/v{i}", alive=name == "plays",
-                               video_state="gone" if name == "gone" else ""))
+                               video_state="gone" if name == "gone" else "", last_checked=utcnow()))
     session.commit()
     with TestClient(app) as client:
         assert sorted(_state(client, "fix")[0]) == [1, 2, 3]
@@ -370,7 +375,7 @@ def test_number_at_library_is_unresolved_or_not_downloaded(env, session, monkeyp
     with TestClient(app) as client:
         assert client.get("/library-state").json()["counts"]["fix"] == app_module.library_count() == 2  # no video
         assert 'title="2 songs with an unresolved state or not downloaded">2<' in client.get("/names").text
-        session.add(Source(track_id=1, external_id="v1", url="https://youtu.be/v1"))
+        session.add(Source(track_id=1, external_id="v1", url="https://youtu.be/v1", last_checked=utcnow()))
         session.commit()  # (its state is fine now, but it isn't downloaded)
         app_module._library_kept = None
         assert client.get("/library-state").json()["counts"]["fix"] == 1 and app_module.library_count() == 2

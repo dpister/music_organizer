@@ -21,7 +21,8 @@ DB approved: skipped. Otherwise:
 3. Data: match → entry's names replace automatic fields, correct hints, judged. Unsure DB + names fit the video → entry's
    names as best guess (`_apply_entry`), Unsure Data. Unsure DB + video contradicts, or Not in DB → video's names (anime info
    still filled in), Unsure Data.
-4. Cover: automatic cover = entry's for Database, else thumbnail.
+4. Cover: automatic cover = entry's for Database, else thumbnail. A song without a cover gets the thumbnail also when the
+   entry has none (not with No Cover).
 5. Audio file renamed and retagged, embedded cover replaced.
 6. Databases unreachable: nothing changes ([what counts](states.md#database)).
 
@@ -57,7 +58,7 @@ The label the last search gave is back.
 - Database: Search DB. *Mark wrong*: also added to `db_rejected`, the next search leaves it out.
 - Names back to the video; a year the entry gave is removed. The [automatic values](fields.md#automatic-values) of hinted
   and locked fields too.
-- Unsure Data; Data and DB approvals dropped. Automatic cover → thumbnail (none to be had: no cover).
+- Unsure Data; Data and DB approvals dropped. Automatic cover → thumbnail (none to be had: Missing Cover).
 - `app.reject_entry` (mark) / `drop_entry` (remove). *Mark wrong* from the selection bar: `app.job_bulk_wrong`.
 - *Remove DB Entry* is only on the song page.
 
@@ -78,9 +79,12 @@ and by every action that removes the entry.
 Only the cover (and the one in the file) changes.
 - **Automatic Cover** (`matching.redetect_cover`): entry's cover while matched, else thumbnail. Nothing searched; a picture
   LibSync still has isn't loaded again ([files.md](files.md#covers)).
-  Offered only while the cover isn't that one (`matching.cover_not_automatic`).
+  Offered only while the cover isn't that one (`matching.cover_not_automatic`). The picture can't be loaded (no internet
+  connection, or cover images don't respond): the cover stays, the message says so; a thumbnail doesn't take the place of an
+  entry's cover that couldn't be loaded.
+- **Keep File Cover / Keep Thumbnail** (`matching.keep_cover`; only on a File Cover / Thumbnail): the same picture as My Cover.
 - **Upload my own Cover:** My Cover (Actions box: one image for all selected).
-- **No Cover** (not where you chose it already). Asks first; Automatic Cover also asks when it would replace an uploaded cover.
+- **No Cover** (not where you chose it already). Asks first; Automatic Cover also asks when it would replace your own cover.
 
 ## Video
 **Mark as local only / Remove local only mark** (`app.mark_local_only`): sets / clears `Track.local_only`. Only for songs with

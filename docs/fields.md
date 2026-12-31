@@ -61,6 +61,6 @@ Only automatic fields. Every change of a field or the cover also renames and ret
 - Version: only from the video or you. Category: only from the video, the playlist default or you. No database changes either.
 - Year: never overwritten; removed only with its entry (*Remove* / *Mark wrong DB Entry*, *Reset Song*).
 - Series and Info: only for the Anime category; the series only in a spelling AniList confirms.
-- A cover you chose (My Cover, No Cover): only *Automatic Cover* and *Reset Song* replace it.
+- A cover you chose (My Cover, also a kept File Cover or Thumbnail; No Cover): only *Automatic Cover* and *Reset Song* replace it.
 - Databases unreachable, or lookups off in config (`music_db_lookup`, `anime_lookup`; not on the Settings page): nothing is searched or changed.
 - Data approval, DB approval, wrong DB entries: never set automatically, only dropped.

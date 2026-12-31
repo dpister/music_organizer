@@ -15,7 +15,7 @@ from music_organizer import app as app_module
 from music_organizer.app import app
 from music_organizer.metadata.covers import save_cover
 from music_organizer.config import get_data_dir, load_config, local_dir, save_config
-from music_organizer.db.models import Action, AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.db.models import Action, AudioFile, ChangeLog, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.services import history
 from music_organizer.importers import files, youtube_playlist
 from music_organizer.importers.youtube_playlist import ImportReport, import_entries
@@ -533,7 +533,7 @@ def gone(session, env, monkeypatch):
     own = session.get(Source, t.preferred_source_id)
     own.alive, own.video_state = False, "gone"
     found = Source(track_id=t.id, external_id=B, url="https://www.youtube.com/watch?v=" + B, title="LiSA - Gurenge (Audio)",
-                   suggested=True, origin="search")
+                   suggested=True, origin="search", last_checked=utcnow())
     session.add(found)
     for vid, title in (("x1", "One - Uno"), ("x2", "Two - Dos")):
         import_entries(session, env, [entry(vid, title)], session.exec(select(Playlist)).one(), fetch_covers=False)

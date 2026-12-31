@@ -45,7 +45,7 @@ from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
 from music_organizer.importers.files import AlreadyThere, asks_youtube, import_file
 from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
-from music_organizer.metadata.covers import normalize_cover, save_cover
+from music_organizer.metadata.covers import normalize_cover, save_cover, saved_thumbnail, source_thumbnails
 from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
@@ -59,7 +59,7 @@ from music_organizer.services.library import (
 )
 from music_organizer.services.matching import (
     approve, check_track, forget_wrong_entries, has_entry, mark_not_found, might_be_found_now, names_verified,
-    cover_not_automatic,
+    cover_not_automatic, is_thumbnail, keep_cover,
     redetect_cover,
     OWN_COVERS, remove_cover, remove_entry, unapprove,
 )
@@ -170,6 +170,8 @@ ACTIONS = {
     "data_unapprove": ("x", "Remove Data approval"),
     "cover_auto": ("wand-sparkles", "Automatic Cover"),
     "cover_upload": ("upload", "Upload my own Cover"),
+    "cover_keep_file": ("circle-check", "Keep File Cover"),
+    "cover_keep_thumbnail": ("circle-check", "Keep Thumbnail"),
     "cover_none": ("image-off", "No Cover"),
     "download": ("download", "Download"),
     "video_check": ("refresh-cw", "Check Video"),
@@ -246,8 +248,8 @@ history.NAMES.update({k: name for k, (_icon, name) in ACTIONS.items()})
 # its own: {{ confirm("Title?", "Text", "Note", "OK") }}.
 CONFIRMS = {
     "cover_none": ("Remove the cover?", "The song gets no cover at all, and a database search never adds one.",
-                   "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove Cover"),
-    "cover_own": ("Replace your own cover?", "The cover you uploaded is deleted.", "", "Replace Cover"),
+                   "Automatic Cover brings back an official cover or the thumbnail, but not your own cover.", "Remove Cover"),
+    "cover_own": ("Replace your own cover?", "The cover you uploaded or kept is deleted.", "", "Replace Cover"),
 }
 
 
@@ -971,8 +973,14 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
     refused: dict[int, str] = {}
     youtube_says = ""  # YouTube can't be asked: it would refuse the other videos too
     left_over = list(row_ids)
+    if len(row_ids) == 1:
+        with _session() as s:
+            row = s.get(Untracked, row_ids[0])
+            video = row is not None and row.kind == "video"
+        if video:
+            connection.require()
     while left_over:
-        row_id, i, no_sign_in = left_over.pop(0), len(row_ids) - len(left_over), False
+        row_id, i, no_sign_in, lost = left_over.pop(0), len(row_ids) - len(left_over), False, ""
         with _session() as s:
             item = next((x for x in untracked.listed(s, c, names=False) if x.row.id == row_id), None)
             if item is None:
@@ -994,14 +1002,25 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
             except youtube_account.AccountError as e:
                 s.rollback()
                 no_sign_in = sign_in.ended(c)
-                if not no_sign_in:
+                if not no_sign_in and len(row_ids) > 1 and not youtube_says and e.passing:
+                    lost = str(e)
+                elif not no_sign_in:
                     youtube_says = youtube_says or str(e)
                     failed.append(name if str(e) == "not tried" else f"{name}: {e}")
             except Exception as e:  # noqa: BLE001 - the others go on
                 s.rollback()
                 logging.getLogger("libsync").warning("%s couldn't be deleted", name, exc_info=True)
                 failed.append(f"{name}: {str(e)[:120]}")
-        if no_sign_in:  # (outside the session)
+        if lost:  # (outside the session)
+            if _no_connection(lost):
+                if not outages.connection_back(ctx, len(left_over) + 1):
+                    break
+                read.clear()  # (what is in the playlists now isn't sure)
+                left_over.insert(0, row_id)
+            else:
+                youtube_says = lost
+                failed.append(f"{name}: {lost}")
+        if no_sign_in:
             if not sign_in.ask(ctx, c):
                 break
             read_owners()  # it may be another channel
@@ -1072,6 +1091,11 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     if "cover" in log.open and track.cover_path and track.cover_source == "database" and \
             (columns["cover_source"], columns["db_cover_url"]) == ("database", track.db_cover_url):
         log.open.remove("cover")  # it has this very cover since the last search
+    if status != "unavailable" and not track.cover_path and track.cover_source != "none" and "cover" not in log.open:
+        with http.asking(log), http.step("cover"):  # nothing brought a cover: the video's thumbnail
+            got = redetect_cover(s, track)
+        if got == "none" and log.silent("cover"):
+            log.open.append("cover")
     if log.silent("video"):  # also with an entry: the video might have said something else
         log.open.insert(0, "video")
     track.incomplete = search_log.pack(log, log.open, names_verified(track))
@@ -1174,19 +1198,23 @@ def _check_one(s: Session, track: Track, c: Config, accept: bool, own: str, unre
 def job_covers(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """"Automatic Cover" for several songs."""
     c, batch = cfg(), history.new_batch()
-    got: dict[int, bool] = {}
+    got: dict[int, str] = {}
 
-    def cover(s: Session, track: Track) -> bool:
+    def cover(s: Session, track: Track) -> str:
         with history.action(s, track, "cover_auto", batch=batch):
-            found = redetect_cover(s, track, force=True) != "none"
+            found = redetect_cover(s, track, force=True)
         sync_track_file(s, track, c)
         return found
 
     for done, tid in outages.songs(ctx, track_ids, outages.COVERS, ["images"], refuse=False):  # (one: its cover may be kept)
         with jobs.track_scope("covers", tid, ctx):
-            got[tid] = bool(for_song(ctx, done, len(track_ids), tid, cover))
+            got[tid] = for_song(ctx, done, len(track_ids), tid, cover) or "none"
     ctx.progress(len(track_ids), len(track_ids), "")
-    return f"{sum(got.values())} of {len(track_ids)} songs got their cover."
+    counts, left = Counter(got.values()), ""
+    if n := counts["failed"]:
+        left = (" No internet connection: " if connection.offline(sure=True) else " Cover images did not respond: ") \
+            + f"{_songs(n)} kept the cover as it was."
+    return f"{len(got) - counts['none'] - counts['failed']} of {len(track_ids)} songs got their cover.{left}"
 
 
 def data_not_automatic(track: Track) -> bool:
@@ -1336,7 +1364,7 @@ def _compare_sources(track_ids: list[int]) -> None:
 
 def job_compare_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     """The sources of the source window, in the background: the audio of the first is fetched so that it can play at
-    once. If the song has a file, they are all fetched and compared with it. No database session is open meanwhile:
+    once, then their thumbnails are saved (the cover of the one you choose; the window itself never waits for them). If the song has a file, they are all fetched and compared with it. No database session is open meanwhile:
     you may choose or skip sources while this runs."""
     c, compared = cfg(), 0
     for i, tid in enumerate(track_ids):
@@ -1362,6 +1390,8 @@ def job_compare_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                         videos.fetch_preview(src, c)
                     except Exception:  # noqa: BLE001 - the window says so
                         logging.getLogger("libsync").info("No preview of %s", src.url, exc_info=True)
+                    with _session() as s:
+                        videos.save_thumbnails(s, [x for x in map(lambda i: s.get(Source, i), ids) if x is not None])
                     with _session() as s:
                         mine = videos.own_sound(s, s.get(Track, tid) or track, c)
                     if mine is None:
@@ -1444,11 +1474,9 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     # The state labels the row shows (keys of FILTERS; "" for the plain green ones): the Video part's first.
     video = ("localonly" if local_only else (src.video_state if src.video_state in DEAD_STATES else "gone") if dead
              else "novideo" if src is None else ("" if cookies or has_file else "age") if age
-             else "notinpl" if missing else "stillinpl" if left else "")
+             else "unchecked" if videos.unchecked(src) else "notinpl" if missing else "stillinpl" if left else "")
     labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track),
               "dup" if shared["dups"].get(track.id) else "", *_mark_labels(track)} - {""}
-    # No Cover is fine when you chose it
-    needed = (labels & UNRESOLVED) - ({"nocover"} if track.cover_source == "none" else set())
     return {
         "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead, "age": age, "cookies": cookies,
         "local_only": local_only, "labels": labels, "missing_lists": missing_lists,
@@ -1457,7 +1485,7 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
         # Downloaded: the real file name. Not yet: the name it *will* get (same template).
         "filename": (Path(f.path).name if has_file else render_relative_path(track, c, c.audio_format).name)
         if filename else "",
-        "unresolved": bool(needed),
+        "unresolved": bool(labels & UNRESOLVED),
         "playlists": [p.name for p in pre.playlists[track.id]],
         "duplicates": [(other, d) for d in shared["dups"].get(track.id, []) if (other := session.get(Track, d.other))],  # (gone: merged meanwhile)
     }
@@ -1498,8 +1526,8 @@ def can_approve_db(track: Track) -> bool:
 def _cover_label(track: Track) -> str:
     """The Cover part's state label as a key of FILTERS ("" for the entry's cover)."""
     if not track.cover_path:
-        return "nocover"
-    return {"database": "", "manual": "mycover"}.get(track.cover_source, "thumbnail")
+        return "nocover" if track.cover_source == "none" else "missingcover"
+    return {"database": "", "manual": "mycover", "file": "filecover"}.get(track.cover_source, "thumbnail")
 
 
 def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Prefetch, shared: dict) -> dict:
@@ -1517,7 +1545,7 @@ def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
         "suggested": pre.alternatives(track, src),
         "search_url": search_url((videos.search_queries(session, track) or [track.title])[0])
         if src is None or not videos.usable(src) else "",
-        "replacement": src is not None and src.replacement,
+        "replacement": src is not None and src.replacement, "unchecked": videos.unchecked(src),
         # ids of the YouTube playlists with one of the song's videos, and of those with the one in use
         "on_lists": _lists_with(pre.all_playlists, places),
         "on_youtube": {pid for ids in places.values() for pid in ids},
@@ -1562,11 +1590,12 @@ QUICK_FILTERS = {
 # The Filter dropdown: part of the song -> state labels (_light_view: "labels").
 FILTERS = {
     "Video": {"gone": "Video gone", "blocked": "Blocked here", "members": "Members only",
-              "age": "18+ (can't download)", "novideo": "No Video", "localonly": "Local only",
+              "age": "18+ (can't download)", "novideo": "No Video", "unchecked": "Couldn't verify", "localonly": "Local only",
               "notinpl": "Not in playlist", "stillinpl": "Still in playlist"},
     "Database": {"search": "Search DB", "unsure": "Unsure DB", "notindb": "Not in DB", "incomplete": "Incomplete", "dbapproved": "DB approved"},
     "Data": {"data": "Unsure Data"},
-    "Cover": {"nocover": "No Cover", "thumbnail": "Thumbnail", "mycover": "My Cover"},
+    "Cover": {"missingcover": "Missing Cover", "filecover": "File Cover", "thumbnail": "Thumbnail", "mycover": "My Cover",
+              "nocover": "No Cover"},
     "Hints and locks": {"locked": "Locked", "hinted": "Hinted", "newmarks": "Unsearched hints / locks"},
     "Other": {"dup": "Possible duplicate"},
 }
@@ -1579,7 +1608,7 @@ FILTER_GROUPS = {
     "inaccessible": ("Video inaccessible", ("gone", "blocked", "members", "age")),
     "nodb": ("No confirmed DB entry", ("search", "unsure", "notindb")),
 }
-UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "incomplete", "unsure", "notindb", "data", "nocover",
+UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "incomplete", "unsure", "notindb", "data", "missingcover", "filecover", "unchecked",
                  "notinpl", "stillinpl", "dup"}
 _OLD_STATUS = {"check": "fix", "review": "fix", "dead": "inaccessible,novideo", "rec": "notinpl,stillinpl,dup"}  # links from before
 
@@ -2092,7 +2121,10 @@ templates.env.globals.update(swap_help=swap_help, quoted=_quoted)
 
 
 def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
-    """"Replace Video on YouTube" for the selected songs (Actions box). Stops when the day's quota is used up."""
+    """"Replace Video on YouTube" for the selected songs (Actions box). Stops when the day's quota is used up, waits for
+    the internet connection."""
+    if len(track_ids) == 1:
+        connection.require()
     batch, done, problems, theirs, access = history.new_batch(), 0, [], [], youtube_access(cfg())
 
     def replace(s: Session, track: Track) -> tuple[str, str | None, list[str]]:
@@ -2106,11 +2138,14 @@ def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     for i, tid in enumerate(track_ids):
         with jobs.track_scope("youtube", tid, ctx):
             result = for_song(ctx, i, len(track_ids), tid, replace)
-            while result is not None and result[1] and sign_in.ended(cfg()):
-                if not sign_in.ask(ctx, cfg(), len(track_ids) - i):
+            while result is not None and result[1]:
+                if sign_in.ended(cfg()):
+                    if not sign_in.ask(ctx, cfg(), len(track_ids) - i):
+                        break
+                    read_owners()  # it may be another channel
+                    access = youtube_access(cfg())
+                elif len(track_ids) == 1 or not _no_connection(result[1]) or not outages.connection_back(ctx, len(track_ids) - i):
                     break
-                read_owners()  # it may be another channel
-                access = youtube_access(cfg())
                 result = for_song(ctx, i, len(track_ids), tid, replace)
         if ctx.status == "cancelled":
             break
@@ -2129,6 +2164,18 @@ def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
         ctx.progress(len(track_ids), len(track_ids), "")
     return (f"Replaced the videos of {done}/{len(track_ids)} songs on YouTube." + left_alone(theirs)
             + (" Not done: " + " | ".join(problems[:8]) if problems else ""))
+
+
+def _no_connection(problem: str) -> bool:
+    """YouTube couldn't be reached (youtube_account's words), because there is no internet connection."""
+    return "can't be reached right now" in problem and connection.offline(sure=True)
+
+
+COVER_NOT_LOADED = "Cover images did not respond. The cover stays as it was."
+
+
+def _automatic_cover(s: Session, track: Track, _text: str) -> str:
+    return {"failed": COVER_NOT_LOADED, "none": "No cover was found. It stays as it was."}.get(redetect_cover(s, track, force=True), "")
 
 
 def mark_local_only(s: Session, track: Track) -> None:
@@ -2183,9 +2230,11 @@ SONG_ACTIONS: dict[str, SongAction] = {
     "data_approve": SongAction(when=lambda t: t.data_conflict, change=_set("data_approved", True)),
     "data_unapprove": SongAction(when=lambda t: t.data_approved, change=_set("data_approved", False)),
     "cover_auto": SongAction(view=lambda r: cover_not_automatic(r["t"], r["src"]),
-                             change=_do(lambda s, t: redetect_cover(s, t, force=True)),
+                             change=_automatic_cover,
                              many=lambda ids: jobs.submit_tracks("covers", f"Covers of {_songs(len(ids))}", job_covers,
                                                                  ids)),
+    "cover_keep_file": SongAction(when=lambda t: bool(t.cover_path) and t.cover_source == "file", change=_do(lambda _s, t: keep_cover(t))),
+    "cover_keep_thumbnail": SongAction(when=is_thumbnail, change=_do(lambda _s, t: keep_cover(t))),
     "cover_none": SongAction(when=lambda t: bool(t.cover_path) or t.cover_source != "none", change=_do(remove_cover)),
     "video_check": SongAction(view=lambda r: r["src"] is not None, job=_job("videos", "Check the videos of {}", job_check_videos)),
     "video_find": SongAction(view=lambda r: (r["src"] is None or r["dead"] or r["age"]) and not r["suggested"],
@@ -2237,6 +2286,8 @@ def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk:
         if asked:
             jobs.submit_tracks("youtube", f"{ACTIONS[key][1]}: {_of(tracks)}, also on YouTube", job_local_only, [t.id for t in tracks], on)
             return ""
+    if key == "video_youtube" and connection.offline(sure=True):
+        return connection.MESSAGE
     batch = history.new_batch() if len(tracks) > 1 else ""
     problems = [song_change(t.id, key, lambda s, track: act.change(s, track, text), batch) for t in tracks]
     if len(tracks) == 1:
@@ -2245,6 +2296,8 @@ def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk:
                 after_track_change(s, track)  # rename / tag the file, re-embed the cover
     else:
         sync_files_later(tracks)
+    if COVER_NOT_LOADED in problems and connection.offline(sure=True):
+        return connection.MESSAGE
     return " | ".join(p for p in problems if p)
 
 
@@ -2708,7 +2761,7 @@ def _use_source(session: Session, track: Track, src: Source, overwrite: bool = F
     if changed or overwrite:  # part of the same History entry: once that is saved
         title = track.title
         history.after_commit(session, lambda: jobs.submit_tracks(
-            "check", f"Look up {title} with its new video", job_after_pick, [track.id], overwrite, join))
+            "check", f"Look up {title} with its new video", job_after_pick, [track.id], overwrite, join, changed))
     after_track_change(session, track)
 
 
@@ -2724,12 +2777,18 @@ def refresh_after_pick(s: Session, track: Track, c: Config, overwrite: bool = Fa
     return file_after_pick(s, track, c, overwrite)
 
 
-def lookup_after_pick(s: Session, track: Track, c: Config) -> None:
-    """refresh_after_pick's names and cover (online: in a replay unit in a job)."""
+def lookup_after_pick(s: Session, track: Track, c: Config, changed: bool = True, offline: bool = False) -> None:
+    """refresh_after_pick's names and cover (online: in a replay unit in a job). changed: it is another video than before: a
+    thumbnail never outlives its video. offline: no internet connection: the search is left for later (Search DB)."""
     if c.music_db_lookup and not track.user_approved:
-        run_check(s, track, c)
-    if not track.cover_path or track.cover_source not in (*OWN_COVERS, "database"):
-        redetect_cover(s, track)
+        if not offline:
+            run_check(s, track, c)
+        elif not has_entry(track) or not getattr(preferred_source(s, track), "replacement", False):  # (it keeps the names)
+            track.db_dirty = track.db_stale = True
+            s.add(track)
+    if track.cover_source not in (*OWN_COVERS, "database") and redetect_cover(s, track) == "none" and changed and is_thumbnail(track):
+        track.cover_path, track.cover_source, track.updated_at = None, "", utcnow()
+        s.add(track)
 
 
 def file_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False) -> str:
@@ -2749,16 +2808,18 @@ def file_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False
 
 
 def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool = False,
-                   join: dict[int, int] | None = None) -> str:
-    """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own)."""
+                   join: dict[int, int] | None = None, changed: bool = True) -> str:
+    """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own).
+    changed: False: only the file is made again (overwrite), the video is the same."""
     c, failed, filed = cfg(), [], set()
+    offline = len(track_ids) == 1 and connection.offline(sure=True)  # (several: outages.songs waits)
     # (offline too: its video was changed already, and the new file may be here from the source window)
     for done, tid in _searched_songs(ctx, track_ids, c, refuse=False):
         origin = "you" if join else "auto"
 
         def lookup(s: Session, track: Track) -> int | None:
             with history.action(s, track, "lookup", join=(join or {}).get(tid), origin=origin) as rec:
-                lookup_after_pick(s, track, c)
+                lookup_after_pick(s, track, c, changed, offline)
             sync_track_file(s, track, c)
             return rec.row.id if rec.row is not None else (join or {}).get(tid) or 0
 
@@ -2778,6 +2839,8 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
     request_export()
     if failed:
         return "The audio file wasn't overwritten, the old one is still there. " + " | ".join(failed[:5])
+    if offline:
+        return "No internet connection: the song has its new video, but the databases weren't searched. Search DB does it later."
     return f"Looked up {len(track_ids)} songs with their new video: database search and cover{' and audio file' if overwrite else ''}."
 
 
@@ -2806,7 +2869,8 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
     searching = "videos" in jobs.pending_for(track.id)
     own = names_source(session, track)
     c = cfg()
-    if others and not searching and videos.comparable(session, track, c) and any(map(videos.uncompared, others)):
+    if others and not searching and (videos.comparable(session, track, c) and any(map(videos.uncompared, others))
+                                     or videos.thumbnails_wanted(others)):
         _compare_sources([track.id])  # sources it already had, a link of yours
     swap_in = [p for p, _old in untracked.replaceable(session, track)]
     swap = swap_help(youtube_access(c), swap_in, "this video")
@@ -2904,6 +2968,8 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
 def _replaced(request: Request, session: Session, track: Track, src: Source, youtube: bool, overwrite: bool) -> HTMLResponse:
     """The answer of the source window's Replace buttons. Done: the page reloads (the song is looked up with its new
     video: job_after_pick). Done, but not everything on YouTube: the song page says what. Not done: the window does."""
+    if youtube and connection.offline(sure=True):
+        return picker_view(request, session, track, connection.MESSAGE, show=src)
     with history.action(session, track, "video_youtube" if youtube else "video_local"):
         done, problem = replace_song(session, track, src, youtube, overwrite)
     session.commit()
@@ -2927,6 +2993,14 @@ def picker_audio(track_id: int, source_id: int, session: SessionDep):
     kind = {".m4a": "audio/mp4", ".mp4": "audio/mp4", ".webm": "audio/webm", ".opus": "audio/ogg",
             ".mp3": "audio/mpeg"}.get(path.suffix.lower(), "application/octet-stream")
     return FileResponse(path, media_type=kind)
+
+
+@app.get("/tracks/{track_id}/picker/{source_id}/thumbnail")
+def picker_thumbnail(track_id: int, source_id: int, session: SessionDep):
+    """The saved picture of a source, only asked for when the window couldn't load it from YouTube."""
+    src = session.get(Source, source_id)
+    path = saved_thumbnail(source_thumbnails(src)) if src is not None and src.track_id == track_id else None
+    return FileResponse(path, media_type="image/jpeg") if path else Response(status_code=404)
 
 
 @app.post("/tracks/{track_id}/picker-link", response_class=HTMLResponse)

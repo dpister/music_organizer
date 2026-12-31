@@ -214,8 +214,10 @@
           <div class="menu-list">
             <button data-act="cover_auto" name="action" value="cover_auto" data-job title="The cover follows the database entry: the official cover while an entry is matched, else the video's thumbnail. Nothing is searched.">{{ L.cover_auto }} <span class="n"></span></button>
             <label class="menu-link" title="One image for every selected song. Your cover is never replaced by a database search.">{{ L.cover_upload }}<input type="file" id="bulkcover" accept="image/*" hidden></label>
-            <button data-act="cover_none" name="action" value="cover_none" data-job {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not covers you uploaded.", "Remove Covers",
-              one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not a cover you uploaded.", "Remove Cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }} <span class="n"></span></button>
+            <button data-act="cover_keep_file" name="action" value="cover_keep_file" data-job title="The picture from the imported file becomes your own cover: a database search never replaces it">{{ L.cover_keep_file }} <span class="n"></span></button>
+            <button data-act="cover_keep_thumbnail" name="action" value="cover_keep_thumbnail" data-job title="The thumbnail becomes your own cover: a database search never replaces it">{{ L.cover_keep_thumbnail }} <span class="n"></span></button>
+            <button data-act="cover_none" name="action" value="cover_none" data-job {{ confirm("Remove the covers?", "The selected songs get no cover at all, and a database search never adds one.", "Automatic Cover brings back official covers and thumbnails, but not your own covers.", "Remove Covers",
+              one=("Remove the cover?", "The selected song gets no cover at all, and a database search never adds one.", "Automatic Cover brings back an official cover or the thumbnail, but not your own cover.", "Remove Cover")) }} title="No cover at all; a database search never adds one">{{ L.cover_none }} <span class="n"></span></button>
           </div>
         </details>
         <details class="menu statemenu">

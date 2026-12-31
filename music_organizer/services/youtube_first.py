@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config
 from music_organizer.db.models import Playlist, Track
 from music_organizer.db.session import get_engine
-from music_organizer.services import history, jobs, sign_in, untracked
+from music_organizer.services import connection, history, jobs, outages, sign_in, untracked
 from music_organizer.sources import youtube_account
 
 
@@ -44,7 +44,10 @@ class YouTubeFirst:
         self.theirs: list[str] = []  # playlists of another channel, left alone
         self.failed: dict[str, list[str]] = {}  # why -> the songs that stay as they are
         self.partly: list[str] = []  # songs YouTube changed only some playlists for
-        self.cancelled = False  # the sign-in ended and you didn't sign in again: the job ends
+        self.cancelled = False  # the sign-in ended and you didn't sign in again, or no internet connection: the job ends
+        self._several = False  # songs
+        self._online = ""  # the _stop that a missing internet connection doesn't explain (looked at once)
+        self._sent: tuple[Step, int | None] | None = None  # a change whose answer got lost, with its position: maybe done
         self._left = 0  # songs not done, with the one under way
         self._started = False
         self._stop = ""  # why YouTube would refuse everything else too
@@ -67,7 +70,9 @@ class YouTubeFirst:
             except Refused as e:
                 self._fail(title, str(e))
                 return False
+        self._sent = None
         if at is not None:
+            self._several = at[1] > 1
             self.ctx.progress(*at, title)
             self._left = at[1] - at[0]
         if steps is None:
@@ -111,6 +116,7 @@ class YouTubeFirst:
 
     def _all_steps(self, steps: list[Step], made: list[dict]) -> tuple[str, list[dict], list[str]]:
         """The song's steps in your playlists. (why YouTube didn't do them, the one it didn't do, playlists left alone).
+        No internet connection: a job of several songs waits, then the steps start over, the playlists read again.
         The sign-in ends in between: you are asked, then the steps start over; what is done already stays as it is."""
         while True:
             mine, theirs = self._mine(steps)
@@ -120,12 +126,30 @@ class YouTubeFirst:
                 return "", [], theirs
             why = self._stop or next((self._refused[x.playlist_id] for x in mine if x.playlist_id in self._refused), "")
             if why:
+                if self._connection_back():
+                    continue
                 return why, [_row(mine[0], None, why)], theirs
             why, undone = self._on_youtube(mine, made)
             if not why:
                 return "", [], theirs
-            if not sign_in.ended(self.cfg) or not self._signed_in_again():
+            if self._connection_back():
+                continue
+            if self.cancelled or not sign_in.ended(self.cfg) or not self._signed_in_again():
                 return why, [undone], theirs
+
+    def _connection_back(self) -> bool:
+        """_stop came from a missing internet connection, and it is back now (outages.connection_back)."""
+        if not self._several or self._stop in ("", self._online, youtube_account.LIMIT_USED_UP) or sign_in.ended(self.cfg):
+            return False
+        if not connection.offline(sure=True):
+            self._online = self._stop
+            return False
+        if not outages.connection_back(self.ctx, self._left):
+            self.cancelled = True
+            return False
+        self._started, self._stop = False, ""
+        self._places.clear()
+        return True
 
     def _signed_in_again(self) -> bool:
         """The sign-in has ended: the sign-in window (services/sign_in.py). It may be another channel now."""
@@ -139,10 +163,12 @@ class YouTubeFirst:
 
     def _start(self) -> None:
         """Before the first change: a new access token (it lasts about an hour, and tells whether the sign-in still
-        works) and whose playlists they are."""
+        works) and whose playlists they are. One song without an internet connection: jobs.JobRefused."""
         if self._started:
             return
         self._started = True
+        if not self._several:
+            connection.require()
         with Session(get_engine()) as s:
             links = list(s.exec(select(Playlist.origin_url).where(Playlist.origin_url != "")))
         while True:
@@ -192,19 +218,26 @@ class YouTubeFirst:
                         position = min((p for v in now.place_of for _id, p in here.get(v, [])), default=None)
                     elif not now.add:
                         position = min((p for _id, p in here.get(now.video_id, [])), default=None)
+                    lost = self._sent is not None and self._sent[0] == now and had == now.add  # done, only its answer got lost
+                    if lost:
+                        position = self._sent[1]
                     with Session(get_engine()) as s:
                         pl = s.get(Playlist, now.playlist_id)
                         if pl is None:
                             continue
+                        self._sent = now, position
                         untracked.change_on_youtube(s, self.cfg, pl, now.video_id, now.add, here, position if now.add else None)
-                    if had != now.add:
+                    self._sent = None
+                    if had != now.add or lost:
                         made.append(_row(now, position))
                         self.added += now.add
                         self.removed += not now.add
         except youtube_account.AccountError as e:
             for pid in ids:
                 self._places.pop(pid, None)  # (what is in them now isn't sure)
-            if not e.refused:
+            if e.refused:
+                self._sent = None
+            else:
                 self._stop = str(e)
                 return str(e), _row(now, None, str(e))
             why = f"{self._names([_row(now, None)])}: {e}"

@@ -24,7 +24,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config, local_dir
 from music_organizer.db.models import AudioFile, Source, Track, Untracked, utcnow
 from music_organizer.importers.youtube_playlist import snapshot_source
-from music_organizer.metadata import archive, http
+from music_organizer.metadata import archive, covers, http
 from music_organizer.metadata.fingerprint import SAME_SOUND, fpcalc_path, raw_fingerprint, similarity
 from music_organizer.metadata.romaji import contained
 from music_organizer.metadata.title_parser import detect_variant
@@ -106,9 +106,16 @@ def read_never_read(session: Session, track: Track, cfg: Config, log: http.AskLo
         session.add(src)
 
 
+def unchecked(src: Source | None) -> bool:
+    """YouTube was never asked about this video, or didn't respond: a link from a file's tags."""
+    return src is not None and src.platform == "youtube" and src.last_checked is None and src.alive and not src.video_state
+
+
 def video_label(src: Source | None) -> str:
     if src is None:
         return "No Video"
+    if unchecked(src):
+        return "Couldn't verify"
     if src.video_state in VIDEO_STATES:
         return VIDEO_STATES[src.video_state]
     return "Video" if src.alive else "Video gone"
@@ -342,6 +349,31 @@ def fetch_preview(src: Source, cfg: Config) -> Path:
 
 
 _fetching: dict[str, threading.Lock] = {}  # one download per source: the window and the comparison share it
+
+
+def without_thumbnail(sources: list[Source]) -> list[Source]:
+    """The sources whose thumbnail isn't saved yet."""
+    return [src for src in sources if src.alive and (urls := covers.source_thumbnails(src)) and covers.saved_thumbnail(urls) is None]
+
+
+_thumbnails_tried: set[int] = set()  # sources (this run of the app): one that has none isn't asked for again and again
+
+
+def thumbnails_wanted(sources: list[Source]) -> bool:
+    """A source found before thumbnails were saved, or while cover images didn't respond."""
+    return any(src.id not in _thumbnails_tried for src in without_thumbnail(sources))
+
+
+def save_thumbnails(session: Session, sources: list[Source]) -> None:
+    """The thumbnails of the sources found for a song, for when you choose one; those of sources no longer suggested go."""
+    wanted = [covers.source_thumbnails(src) for src in without_thumbnail(sources)]
+    suggested = session.exec(select(Source).where(Source.suggested == True, Source.rejected == False)).all()  # noqa: E712
+    keep = [covers.source_thumbnails(src) for src in [*suggested, *sources]]
+    _thumbnails_tried.update(src.id for src in sources)
+    session.rollback()  # (only read: nothing is open while it goes online)
+    for urls in wanted:
+        covers.save_thumbnail(urls)
+    covers.forget_thumbnails(keep)
 
 
 def own_sound(session: Session, track: Track, cfg: Config) -> list[int] | None:

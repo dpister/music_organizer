@@ -665,7 +665,7 @@ def test_playlist_page_shows_states_and_saves_a_dragged_order(env, session):
 
     with TestClient(app) as client:
         page = client.get(f"/playlists/{pl.id}").text
-        for label in ("No Video", "Search DB", "Unsure Data", "No Cover", "Audio File"):  # all five states of a new song
+        for label in ("No Video", "Search DB", "Unsure Data", "Missing Cover", "Audio File"):  # all five states of a new song
             assert f">{label}</span>" in page, label
         assert 'class="grip"' in page and "Move up" not in page
         assert client.post(f"/playlists/{pl.id}/order", data={"ids": [three, one, two]}).status_code == 200

@@ -32,6 +32,8 @@ changes at once.
 - **Half done** (a song in several playlists, or a stopped job): unchanged in LibSync, the message names the playlists, the
   steps are an entry of its History. The same action again does the rest.
 - Meanwhile the song shows *Working…* (Video) and is as before; the song and playlist pages look again until it is done.
+- **No internet connection** ([connection.md](connection.md#jobs)): a change whose answer got lost on the way may be done: it is
+  looked up in the playlist read again, not made twice, and noted in the History (`YouTubeFirst._sent`).
 - **The sign-in has ended:** the [sign-in window](#the-sign-in-window).
 - Not in this order's jobs, but the same order: *Replace Video on YouTube*.
 

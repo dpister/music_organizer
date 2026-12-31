@@ -20,6 +20,7 @@
     {% if r.local_only %}<summary class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.dead %}<summary class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}{% if r.src.title %}. It was: {{ r.src.title }}{% if r.src.uploader %} ({{ r.src.uploader }}){% endif %}{% endif %}">{{ r.video }}{% if r.suggested %} ({{ r.suggested|length }}){% endif %} {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.age %}<summary class="step {{ 'ok' if r.cookies or r.has_file else 'todo' }}" title="{{ 'The video is 18+: it downloads with the YouTube cookies in Settings' if r.cookies else 'The video is 18+: YouTube only plays it to a signed-in, age-verified account. ' ~ ('Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and download Deno') ~ ' in Settings, or use another source' }}">18+ {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.unchecked %}<summary class="step todo" title="YouTube couldn't be asked about this video yet: it may be gone. Check Video asks">Couldn't verify {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.missing and r.src %}<summary class="step todo" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}">Not in playlist {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.left %}<summary class="step todo" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist">Still in playlist {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.src %}<summary class="step ok{% if r.replacement %} alt{% endif %}" title="{{ 'Another source of the same song stands in for the video that is gone (the names stay those of the old one)' if r.replacement else 'The YouTube video is available' }}">Video {{ icon('chevron-down', 'caret') }}</summary>
@@ -44,7 +45,8 @@
   {% endif %}
   {% set matched = t.db_status == 'matched' and not t.db_dirty %}
   {% set has_entry = has_entry(t) %}
-  {% set db_tip = ('Not found by the last search, but something changed since (a download, another video, forgotten wrong entries): it may be found now' if t.db_stale and t.db_dirty
+  {% set db_tip = ('Something changed since the last search (another video): its entry may no longer fit' if t.db_stale and t.db_dirty and has_entry
+                   else 'Not found by the last search, but something changed since (a download, another video, forgotten wrong entries): it may be found now' if t.db_stale and t.db_dirty
                    else 'Name changed since the last search' if t.db_dirty and t.db_status
                    else 'Not searched yet' if not t.db_status
                    else 'Found in ' ~ t.db_source ~ ('. ' ~ t.db_note if t.db_note else '') if matched
@@ -102,14 +104,17 @@
   {% else %}
   <details class="menu">
     {% if t.cover_path and t.cover_source == 'database' %}<summary class="step ok" title="Official cover from {{ t.db_source or 'a database' }}">Cover {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif t.cover_path and t.cover_source == 'manual' %}<summary class="step ok alt" title="Uploaded by you">My Cover {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.cover_path and t.cover_source == 'manual' %}<summary class="step ok alt" title="Your own cover: uploaded or kept by you">My Cover {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif t.cover_path and t.cover_source == 'file' %}<summary class="step todo" title="The picture in the imported file. Keep it, or a matched database entry replaces it">File Cover {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.cover_path %}<summary class="step ok alt" title="The video's thumbnail (automatic: a matched database entry brings its cover)">Thumbnail {{ icon('chevron-down', 'caret') }}</summary>
     {% elif t.cover_source == 'none' %}<summary class="step ok alt" title="No cover, chosen by you">No Cover {{ icon('chevron-down', 'caret') }}</summary>
-    {% else %}<summary class="step todo" title="No Cover">No Cover {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
+    {% else %}<summary class="step todo" title="No cover could be loaded yet">Missing Cover {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if t.cover_path %}<a class="menu-link" href="/covers/{{ t.id }}?v={{ t.updated_at.timestamp()|int }}" target="_blank" rel="noopener">{{ icon('external-link') }} View cover</a>{% endif %}
       {% set own_cover = C.cover_own if t.cover_path and t.cover_source == 'manual' else '' %}
       {% if 'cover_auto' in acts %}{{ act(t.id, 'cover_auto', L.cover_auto, 'The cover follows the database entry: the official cover while an entry is matched, else the video\'s thumbnail. Nothing is searched.', ask=own_cover) }}{% endif %}
+      {% if 'cover_keep_file' in acts %}{{ act(t.id, 'cover_keep_file', L.cover_keep_file, 'It becomes your own cover: a database search never replaces it') }}{% endif %}
+      {% if 'cover_keep_thumbnail' in acts %}{{ act(t.id, 'cover_keep_thumbnail', L.cover_keep_thumbnail, 'It becomes your own cover: a database search never replaces it') }}{% endif %}
       <form method="post" action="/tracks/{{ t.id }}/cover" enctype="multipart/form-data" class="menu-upload">
         {% if not detail %}<input type="hidden" name="back" value="{{ back if back is defined and back else '-' }}">{% endif %}{# no "back": return to the details page #}
         <label class="menu-link" title="Your cover is never replaced by a database search">{{ L.cover_upload }}<input type="file" name="image" accept="image/*" hidden onchange="this.form.submit()"></label>

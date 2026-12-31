@@ -17,7 +17,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config, get_data_dir, load_config
 from music_organizer.db.models import Source, Track, utcnow
 from music_organizer.metadata import musicdb
-from music_organizer.metadata.covers import cover_origin, fetch_image, kept_cover, normalize_cover, save_cover, youtube_thumbnail_urls
+from music_organizer.metadata.covers import cover_origin, fetch_image, kept_cover, normalize_cover, save_cover, saved_thumbnail, source_thumbnails
 from music_organizer.metadata.artists import core_tokens, finalize, join_artists, merge_ampersand_groups, split_artists
 from music_organizer.services import aliases, anime_info, automatic, replay, search_log, verified
 from music_organizer.services.edits import set_field
@@ -998,7 +998,8 @@ def apply_cover(track: Track, urls: list[str], source: str) -> bool:
     origin = cover_origin(source, urls)
     jpeg = kept_cover(get_data_dir(), track.id, origin)
     if jpeg is None:
-        img = fetch_image(urls)
+        saved = saved_thumbnail(urls) if source == "youtube" else None
+        img = saved.read_bytes() if saved else fetch_image(urls)
         if not img:
             return False
         try:
@@ -1011,36 +1012,49 @@ def apply_cover(track: Track, urls: list[str], source: str) -> bool:
     return True
 
 
-def _thumbnails(src: Source) -> list[str]:
-    """The source's thumbnail, best size first."""
-    urls = [*youtube_thumbnail_urls(src.external_id), src.thumbnail_url] if src.platform == "youtube" \
-        else [src.thumbnail_url]
-    return [u for u in urls if u]
-
-
 def redetect_cover(session: Session, track: Track, force: bool = False) -> str:
     """The automatic cover: the matched entry's, else the video's thumbnail. Returns what happened: kept |
-    database | youtube | none. Without force, a cover you chose (OWN_COVERS) is kept."""
+    database | youtube | none (the cover stays as it was). Without force, a cover you chose (OWN_COVERS) is kept.
+    force ("Automatic Cover"): the entry's cover couldn't be loaded because the service didn't respond: "failed", the
+    thumbnail doesn't take its place."""
     if track.cover_source in OWN_COVERS and not force:
         return "kept"
-    result = "none"
-    if track.db_status == "matched" and track.db_cover_url and apply_cover(track, [track.db_cover_url], "database"):
-        result = "database"
-    else:
-        src = preferred_source(session, track)
-        if src is not None and apply_cover(track, _thumbnails(src), "youtube"):
-            result = "youtube"
+    result, log = "none", http.AskLog()
+
+    def failed() -> bool:
+        return force and any(a.error for a in log.asked.values())
+    with http.asking(log):
+        if track.db_status == "matched" and track.db_cover_url and apply_cover(track, [track.db_cover_url], "database"):
+            result = "database"
+        elif failed():
+            return "failed"
+        else:
+            src = preferred_source(session, track)
+            if src is not None and apply_cover(track, source_thumbnails(src), "youtube"):
+                result = "youtube"
+    if result == "none" and failed():
+        return "failed"
     if result == ("database" if track.db_status == "matched" and track.db_cover_url else "youtube"):
         search_log.close(track, "cover")
     session.add(track)
     return result
 
 
+def is_thumbnail(track: Track) -> bool:
+    return bool(track.cover_path) and track.cover_source in ("youtube", "")
+
+
+def keep_cover(track: Track) -> None:
+    """"Keep File Cover" / "Keep Thumbnail": it is your own cover now, no search replaces it."""
+    track.cover_source, track.updated_at = "manual", utcnow()
+    search_log.close(track, "cover")
+
+
 def cover_not_automatic(track: Track, src: Source | None) -> bool:
     """"Automatic Cover" would change something: the cover isn't the one it takes (src: the song's video)."""
     if track.db_status == "matched" and track.db_cover_url:
         return not track.cover_path or track.cover_source != "database"
-    return src is not None and bool(_thumbnails(src)) and (not track.cover_path or track.cover_source != "youtube")
+    return src is not None and bool(source_thumbnails(src)) and (not track.cover_path or track.cover_source != "youtube")
 
 
 # ---------------- manual decisions (pipeline menus) ----------------

@@ -12,7 +12,7 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
 - `again(song)`: a silent service cost it something, it is worth doing again.
 - Used by: searches, new videos, downloads, imports, *Check Video*, *Find another source*, *Automatic Cover*;
   `outages.ready` before a playlist is read. Not: the automatic check of playlists. The other actions ask no service (at most a
-  thumbnail LibSync doesn't have any more).
+  thumbnail LibSync doesn't have any more). Changes on YouTube only ask about the connection (`connection_back`).
 - `Work.offline`: what the job can still do without an internet connection (imports); `refuse=False`: a job of one song
   starts without one ([connection.md](connection.md#jobs)).
 

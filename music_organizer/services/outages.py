@@ -78,6 +78,7 @@ IMPORT = Work(_youtube, {"youtube": "Files with a link to their video get the na
 PLAYLIST = Work(_youtube, {"youtube": "The playlist probably can't be read. Then nothing is imported."})
 VIDEOS = Work(_youtube, {"youtube": "Videos that YouTube doesn't respond about stay as they are."})
 SOURCES = Work(_youtube, {"youtube": "No other sources can be found."})
+ON_YOUTUBE = Work(())  # changes in your YouTube playlists (connection_back)
 COVERS = Work((frozenset({"images"}),), {"images": "The songs keep the cover they have."})
 
 _lock = threading.Lock()
@@ -399,6 +400,19 @@ def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
                 queue = deque(key for key, silent in later if silent & back)
                 later, watch.last_round = [], True
                 watch.left = len(queue)
+    finally:
+        _watches.pop(ctx.job_id, None)
+
+
+def connection_back(ctx: Any, left: int) -> bool:
+    """In a job of several songs that found out by itself that there is no internet connection (it changes your YouTube
+    playlists): the outage window, then it waits. False: it stops; ctx says so. left: songs not done."""
+    watch = getattr(ctx, "offline_watch", None) or Watch(ctx, ON_YOUTUBE, (), jobs.label_of(ctx.job_id))
+    ctx.offline_watch = watch  # (gone again: no new window)
+    watch.left = left
+    _watches[ctx.job_id] = watch
+    try:
+        return watch.decide({OFFLINE: ""})
     finally:
         _watches.pop(ctx.job_id, None)
 

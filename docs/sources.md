@@ -86,6 +86,9 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
   window open or not; with a file it is compared, then the others. Without a file the others are fetched when shown.
   A source that couldn't be compared says why (`Source.sound_note`, not its video's reason) and is tried again the
   next time the window opens; an 18+ source is compared like any other.
+- **Pictures** load straight from YouTube. After the first preview the same job saves the thumbnails of all found sources
+  (`videos.save_thumbnails`, `local_dir()\cache\thumbnails`): the cover of the one you choose, and the window's picture only
+  if YouTube's doesn't load. One of a source no longer suggested is deleted after a day.
 - No sources yet: YouTube is searched first; the window can be closed meanwhile. Nothing found: YouTube search in the
   browser and a field for a link.
 - **Keep my file / Overwrite it with the source's audio** (only with a file; default keep) applies to both Replace
@@ -106,13 +109,16 @@ is gone: the same window, without a preview).
   source is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Search DB).
 - Other found sources are discarded; wrong sources kept.
 - Then as an import (`app.refresh_after_pick`): the song is searched (names from its own video) and the automatic
-  cover follows (entry's, else the new thumbnail). Own covers stay. This lookup is part of the same History entry:
+  cover follows (entry's, else the new thumbnail; none to be had: the old video's goes, Missing Cover). Own covers stay. This lookup is part of the same History entry:
   **Undo** brings back the previous source, names, entry, cover, file and the discarded sources ([history.md](history.md)).
 - **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; m4a/opus only
   when the preview is that stream, else *Download*). With a file: kept, unless *Overwrite*: the new file is made first,
   the old one is kept on this computer for the Undo (`local_dir()\history\files`, 30 days); on failure the old file
   stays and the jobs panel says why.
 - `AudioFile.source_id` remembers which source the sound came from (*Your file* under Sources; no percentage for the one in use).
+- **No internet connection:** the video changes, the file is made if its audio is already here, the cover comes from the saved
+  thumbnail. The search is left for later: *Search DB*, not Incomplete (`app.lookup_after_pick`). *Replace Video on YouTube*
+  is refused.
 - A source of another song is refused; an unplayable one says why.
 
 ## Wrong sources

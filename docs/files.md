@@ -55,4 +55,4 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
 `<library>\.libsync\covers\<song id>.jpg`: 1000 × 1000 JPEG (`metadata/covers.py`). An automatic cover carries a JPEG comment
 that says where it is from (`cover_origin`: the entry's or the thumbnail's address). Replaced by another cover it is kept
 in `covers\kept\` (one of each kind per song), and *Automatic Cover* or a removed entry takes it from there. A cover saved
-before 2026-12-30 has no comment: loaded once more.
+before 2026-12-30 has no comment: loaded once more. Thumbnails of found sources: [sources.md](sources.md#the-source-window-_pickerhtml-apppicker_).

@@ -5,12 +5,13 @@ changes another: the actions are in [actions.md](actions.md) (Video actions: [so
 the song page share the markup (`templates/_pipeline.html`). Library filters built from these states: [ui.md](ui.md#library-filters).
 
 ## Video
-One label, the first that fits: Local only, gone / blocked / members only, 18+, *Not in playlist*, *Still in playlist*, Video.
+One label, the first that fits: Local only, gone / blocked / members only, 18+, *Couldn't verify*, *Not in playlist*, *Still in playlist*, Video.
 The menu still names every playlist mismatch.
 
 | Label | `Source.video_state` | Meaning |
 |---|---|---|
 | Video | empty | Available. Dashed: a `replacement` stands in for a dead video; names stay those of the old one. |
+| Couldn't verify (orange) | empty | YouTube never answered about it (`Source.last_checked` empty, `videos.unchecked`): the link in a file's tags, imported while YouTube couldn't be asked. *Unresolved state*. Any clear answer replaces it: *Check Video*, the daily account check, a playlist listing, a search that reads the video. |
 | Not in playlist (orange) | empty | A YouTube playlist the song belongs to doesn't have its video (replaced only locally, removed on YouTube, or added to the playlist only in LibSync). From the last check (`untracked.mismatch`). |
 | Still in playlist (orange) | empty | The song's video (or a former one) is in an imported YouTube playlist, but the song isn't in that playlist in LibSync. Also listed as untracked. |
 | Video gone | `gone` | Deleted, private, channel terminated. The import snapshot keeps the song. |
@@ -66,7 +67,7 @@ and the services asked; `{}`: complete.
 | `anime` (category Anime; not if series and Info are locked) | AnisongDB, AniList | one didn't respond, or `entry` is open (searched with a guess). Not when the opening / ending found from the video is the entry's song and AniList responded |
 | `producer` (credited only to voices) | VocaDB | it didn't respond |
 | `latin` (names in Latin letters) | MusicBrainz (artist), iTunes and Deezer (title) | the artist or title is still only in Japanese script (not locked or hinted), and a service for it didn't respond |
-| `cover` | cover images | the entry's cover (or the thumbnail that takes its place) couldn't be loaded because the service didn't respond. Not when there is none (404), you chose the cover, or the song has this very cover already |
+| `cover` | cover images | the entry's cover (or the thumbnail, for a song without a cover or whose entry is gone) couldn't be loaded because the service didn't respond. Not when there is none (404), you chose the cover, or the song has this very cover already |
 | `details` (is the channel an artist) | | never: only listed |
 
 - All responded and nothing found: Not in DB. A service is silent, another gives a match: Database. No entry and every
@@ -74,7 +75,7 @@ and the services asked; `{}`: complete.
 - The entry, names and cover the song had stay (*Databases unreachable*, above).
 - Ends with a complete search, or when you remove the entry, mark it wrong or reset the song. *Approve DB* only covers the
   label. An open `cover` also ends with a cover loaded by
-  *Automatic Cover*, your own or No Cover (`search_log.close`).
+  *Automatic Cover*, your own (also a kept one) or No Cover (`search_log.close`).
 - Menu: "Incomplete search: AnisongDB did not respond" (several: "3 services"), *Show search logs* → the song page's
   section, there only while the song is incomplete. It lists the unverified fields with the reason
   (`search_log.unverified_fields`; not the ones you locked) and the services asked, step by step in the order asked.
@@ -113,11 +114,13 @@ reason, listed in the Data menu and on the song page).
 | Label | `cover_source` | Meaning |
 |---|---|---|
 | Cover | `database` | Automatic: the matched entry's cover. Exists only while matched. |
-| Thumbnail | `youtube` | Automatic: the video thumbnail (no matched entry). |
-| My Cover | `manual` | Uploaded by you. |
-| No Cover | `none` / empty | Chosen by you (dashed, green), or nothing could be loaded (orange, *Unresolved state*). |
+| Thumbnail (dashed, green) | `youtube` (empty: from old versions) | Automatic: the video thumbnail (no matched entry). A match replaces it. |
+| File Cover (orange) | `file` | The picture in the imported file. A match replaces it. *Unresolved state* until you keep it or an entry brings its cover. |
+| My Cover (dashed, green) | `manual` | Uploaded by you, or kept (*Keep File Cover*, *Keep Thumbnail*). |
+| Missing Cover (orange) | empty, no picture | None could be loaded. *Unresolved state*. The next search or *Automatic Cover* tries again. |
+| No Cover (dashed, green) | `none` | Always your choice. |
 
-Own covers (`matching.OWN_COVERS`) are never replaced by anything automatic.
+My Cover and No Cover (`matching.OWN_COVERS`) are never replaced by anything automatic.
 
 ## Audio File
 Audio File (downloaded) · Download (not yet) · No Audio File (playlist page) · Audio File struck through (can't: no video, video dead, or 18+ without cookies).
@@ -143,7 +146,7 @@ Only through something you do, or something going offline.
 | Video | A playlist import or check, the daily account check, a download or *Check Video* finds it gone, blocked, members only or 18+. |
 | Database | You edit title, artist, series or version; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
 | Data | A search judges differently; you hint a field; you remove the Data approval or the entry. |
-| Cover | You choose No Cover, or an automatic cover has no thumbnail to fall back on. |
+| Cover | An automatic cover has no thumbnail to fall back on, or the song gets another video whose thumbnail can't be loaded (Missing Cover). |
 | Audio File | The audio file is no longer where the app put it. |
 
 Health checks: Video: the playlist listing (deleted/private/members), signed in a daily check of every video through
@@ -152,6 +155,7 @@ it again ("no longer has the entry", nothing changes).
 
 ## What always holds
 - The official cover only exists with a matched entry; names an entry gave never outlive it.
+- A thumbnail never outlives its video as the song's Video.
 - Removing an entry by any way (remove, mark wrong, reset) drops the Data approval; only locked fields are verified until the next search or your approval.
 - Hints are overwritten only by a match, reset, *Automatic Data*, *Reset Song*; locks only by reset and *Reset Song*.
 - Wrong DB entries are forgotten only by *Forget wrong DB Entries*, *Reset Song*, and adding that entry yourself.
