@@ -32,6 +32,7 @@ changes at once.
 - **Half done** (a song in several playlists, or a stopped job): unchanged in LibSync, the message names the playlists, the
   steps are an entry of its History. The same action again does the rest.
 - Meanwhile the song shows *Working…* (Video) and is as before; the song and playlist pages look again until it is done.
+- **The sign-in has ended:** the [sign-in window](#the-sign-in-window).
 - Not in this order's jobs, but the same order: *Replace Video on YouTube*.
 
 Every step is noted in the song's History entry too (playlist, video, insert or remove, position).
@@ -51,6 +52,24 @@ out (`why_none`). They keep what they had: the song shows *Not in playlist* ther
 *Replace Video on YouTube* of one song asks only when a playlist is left out.
 
 What is done only locally shows in the song's Video as *Not in playlist* / *Still in playlist* (`untracked.mismatch`).
+
+## The sign-in window
+`services/sign_in.py`, `_sign_in_window.html`. A job that changes YouTube finds that Google ended the sign-in, at its start or
+between two changes: it waits and asks. Opened, reopened and notified like the [outage window](outages.md#the-outage-window),
+but also for a job of one song. In the jobs above, *Replace Video on YouTube* (Actions box) and *Delete* on untracked videos.
+
+| | |
+|---|---|
+| **Sign in again** | Google's page in the browser. Signed in (from here, Settings or the banner): the owners are read again, as it may be another channel, and the job goes on where it stopped. |
+| **Cancel** (preselected) | The job ends (`cancelled`). Songs not done stay unchanged in LibSync and on YouTube. |
+
+- **Timer:** 2 minutes (`outages.ASK_FOR`), then Cancel; after *Sign in again* 15 minutes (`SIGN_IN_MINUTES`). A sign-in that
+  fails on Google's page leaves the window open with the reason.
+- One question for all jobs that wait. Cancel also ends the jobs behind them; one you start later asks again.
+- It waits without the write lock or a `playlist_lock`. The access token lasts about an hour, so ending between two changes is
+  rare: a song in several playlists can then be half done (above).
+- Not asked: signed out by you, limit used up, no connection, a refusal; and buttons that don't start a job (*Replace Video on
+  YouTube* of one song says that you have to sign in again).
 
 ## Replacing a video
 - **Locally** (*Replace source link locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.

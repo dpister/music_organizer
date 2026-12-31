@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, duplicates, history, jobs, library_dir, outages, replay, search, search_log, tools, untracked, verified, videos
+from music_organizer.services import automatic, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
@@ -237,6 +237,8 @@ ACTIONS = {
     "outage_stop": ("x", "Stop"),
     "outage_open": ("triangle-alert", "Decide"),
     "outage_change": ("rotate-cw", "Change"),
+    "sign_in_again": ("external-link", "Sign in again"),
+    "sign_in_cancel": ("x", "Cancel"),
 }
 history.NAMES.update({k: name for k, (_icon, name) in ACTIONS.items()})
 # What the confirmation window (templates/base.html) says before an action deletes something:
@@ -580,7 +582,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             outage=outages.state, silent_services=lambda: silent_services(),
+                             outage=outages.state, sign_in_question=sign_in.state, silent_services=lambda: silent_services(),
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
@@ -968,7 +970,9 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
     read: dict[int, dict[str, list[str]]] = {}
     refused: dict[int, str] = {}
     youtube_says = ""  # YouTube can't be asked: it would refuse the other videos too
-    for i, row_id in enumerate(row_ids, start=1):
+    left_over = list(row_ids)
+    while left_over:
+        row_id, i, no_sign_in = left_over.pop(0), len(row_ids) - len(left_over), False
         with _session() as s:
             item = next((x for x in untracked.listed(s, c, names=False) if x.row.id == row_id), None)
             if item is None:
@@ -989,18 +993,28 @@ def job_delete_untracked(ctx: jobs.JobContext, row_ids: list[int]) -> str:
                 s.commit()
             except youtube_account.AccountError as e:
                 s.rollback()
-                youtube_says = youtube_says or str(e)
-                failed.append(name if str(e) == "not tried" else f"{name}: {e}")
+                no_sign_in = sign_in.ended(c)
+                if not no_sign_in:
+                    youtube_says = youtube_says or str(e)
+                    failed.append(name if str(e) == "not tried" else f"{name}: {e}")
             except Exception as e:  # noqa: BLE001 - the others go on
                 s.rollback()
                 logging.getLogger("libsync").warning("%s couldn't be deleted", name, exc_info=True)
                 failed.append(f"{name}: {str(e)[:120]}")
-    ctx.progress(len(row_ids), len(row_ids), "")
+        if no_sign_in:  # (outside the session)
+            if not sign_in.ask(ctx, c):
+                break
+            read_owners()  # it may be another channel
+            read.clear()
+            refused.clear()
+            left_over.insert(0, row_id)
+    else:
+        ctx.progress(len(row_ids), len(row_ids), "")
     parts = [f"{videos_} video{'' if videos_ == 1 else 's'} removed from YouTube playlists."] if videos_ else []
     parts += [f"{files} audio file{'' if files == 1 else 's'} deleted."] if files else []
     if failed:
         parts.append(f"Not deleted ({len(failed)}): " + " | ".join(failed[:8]))
-    return (" ".join(parts) + left_alone(theirs)).strip() or "Nothing left to delete."
+    return (" ".join(parts) + left_alone(theirs)).strip() or ("" if ctx.status == "cancelled" else "Nothing left to delete.")
 
 
 def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) -> str:
@@ -1843,14 +1857,19 @@ def youtube_first(ctx: jobs.JobContext, kind: str, track_ids: list[int], key: st
     for i, tid in enumerate(track_ids):
         with jobs.track_scope(kind, tid, ctx):
             run.song(tid, key, plan, change, label=label, at=(i, len(track_ids)))
-    ctx.progress(len(track_ids), len(track_ids), "")
+        if run.cancelled:
+            break
+    else:
+        ctx.progress(len(track_ids), len(track_ids), "")
     return youtube_first_text(run, said(run.done))
 
 
 def youtube_first_text(run: YouTubeFirst, said: str) -> str:
     """What such a job says at its end: what is done, and which songs stay as they were and why. Nothing done: it failed."""
-    if not run.done and (run.failed or run.partly):
-        run.ctx.status, said = "failed", ""
+    if not run.done and (run.failed or run.partly or run.cancelled):
+        said = ""
+        if not run.cancelled:  # (sign_in.ask did that)
+            run.ctx.status = "failed"
     counts = [f"{n} {'video ' if n == 1 else 'videos '}{how}" for n, how in ((run.added, "added to"), (run.removed, "removed from")) if n]
     out = [said, f"{' and '.join(counts)} your YouTube playlists." if counts else "", left_alone(run.theirs).strip()]
     for why, titles in run.failed.items():
@@ -2087,6 +2106,14 @@ def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     for i, tid in enumerate(track_ids):
         with jobs.track_scope("youtube", tid, ctx):
             result = for_song(ctx, i, len(track_ids), tid, replace)
+            while result is not None and result[1] and sign_in.ended(cfg()):
+                if not sign_in.ask(ctx, cfg(), len(track_ids) - i):
+                    break
+                read_owners()  # it may be another channel
+                access = youtube_access(cfg())
+                result = for_song(ctx, i, len(track_ids), tid, replace)
+        if ctx.status == "cancelled":
+            break
         if result is None:
             continue
         title, problem, others = result
@@ -2098,7 +2125,8 @@ def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             problems.append(f"{title}: {problem}")
         if youtube_account.LIMIT_USED_UP in problem:
             break
-    ctx.progress(len(track_ids), len(track_ids), "")
+    else:
+        ctx.progress(len(track_ids), len(track_ids), "")
     return (f"Replaced the videos of {done}/{len(track_ids)} songs on YouTube." + left_alone(theirs)
             + (" Not done: " + " | ".join(problems[:8]) if problems else ""))
 
@@ -3366,19 +3394,33 @@ def outage_answer(job_id: int, choice: Annotated[str, Form()]):
     return Response(status_code=204)
 
 
+@app.get("/sign-in-window/{job_id}", response_class=HTMLResponse)
+def sign_in_window(request: Request, job_id: int):
+    """What the sign-in window shows; empty: the job doesn't wait for a sign-in any more."""
+    now = sign_in.state(job_id)
+    return render(request, "_sign_in_window.html", o=now) if now else HTMLResponse("")
+
+
+@app.post("/sign-in-window/{job_id}")
+def sign_in_answer(job_id: int, choice: Annotated[str, Form()]):
+    """Your answer in the sign-in window: sign_in (Google's page is open now) | cancel."""
+    sign_in.answer(job_id, choice)
+    return Response(status_code=204)
+
+
 # ---------------- the app itself: health, Quit, Restart ----------------
 
 @app.get("/app/health")
 def app_health():
     """For the launcher (is LibSync running? is a job running: closing the window, the tray's tooltip; does a job ask
-    what to do about a silent service: the notification) and the
+    what to do about a silent service or an ended sign-in: the notification) and the
     Restart page (is the new server up?). Opens the database only while a job runs."""
     job = None
     if (now := jobs.running()) is not None:
         with _session() as s:
             row = s.get(Job, now[0])
         job = {"label": now[1], "progress": row.progress if row else 0, "total": row.total if row else 0}
-    return {"app": "LibSync", "pid": os.getpid(), "job": job, "question": outages.question()}
+    return {"app": "LibSync", "pid": os.getpid(), "job": job, "question": sign_in.question() or outages.question()}
 
 
 def _restart_into(request: Request, back: str = "/") -> HTMLResponse:
@@ -3868,6 +3910,7 @@ def youtube_callback(code: str = "", state: str = "", error: str = ""):
         with _session() as s:
             who = youtube_account.finish(cfg(), code, state, error, _imported_playlists(s))
     except youtube_account.AccountError as e:
+        sign_in.failed(str(e))
         return _browser_note("The sign-in didn't work", str(e))
     if who["problem"]:
         return _browser_note("Signed in, but something is missing", who["problem"])

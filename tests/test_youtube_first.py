@@ -6,7 +6,7 @@ from sqlmodel import select
 from music_organizer import app as app_module
 from music_organizer.app import app
 from music_organizer.db.models import Action, AudioFile, Playlist, PlaylistEntry, Source, Track
-from music_organizer.services import duplicates, history, jobs, untracked
+from music_organizer.services import duplicates, history, jobs, outages, sign_in, untracked
 from music_organizer.services.library import add_to_playlist, create_playlist, playlist_names_for
 from music_organizer.sources import youtube_account
 from test_other_channels import text
@@ -35,8 +35,10 @@ def refused(yt, monkeypatch):
     yt.refuse |= dict.fromkeys(("POST", "DELETE"), "forbidden")
 
 
-def sign_in_ended(yt, monkeypatch):
+def sign_in_ended(yt, monkeypatch):  # nobody answers the sign-in window (tests/test_sign_in_window.py)
     yt.ended = True
+    monkeypatch.setattr(outages, "ASK_FOR", 0.05)
+    monkeypatch.setattr(outages, "TICK", 0.01)
 
 
 def act_on(client, session, what, t, pl):
@@ -56,7 +58,7 @@ def act_on(client, session, what, t, pl):
 
 
 WHY = {no_connection: "can't be reached right now", quota: "The YouTube Data API limit is used up for today",
-       refused: "“Mine”: YouTube answered: forbidden", sign_in_ended: "The sign-in is no longer valid"}
+       refused: "“Mine”: YouTube answered: forbidden", sign_in_ended: sign_in.CANCELLED}
 
 
 @pytest.mark.parametrize("trouble", WHY)
@@ -84,7 +86,11 @@ def test_youtube_fails_nothing_changes(env, session, linked, monkeypatch, what, 
         jobs.wait_idle()
         panel = text(client, "/jobs")
     assert everything(session, env) == before and yt.videos() == there
-    assert "Nothing changed for “" in panel and WHY[trouble] in panel and 'class="job failed"' in panel
+    assert WHY[trouble] in panel
+    if trouble is sign_in_ended:
+        assert "1 song not done, unchanged" in panel and 'class="job cancelled"' in panel
+    else:
+        assert "Nothing changed for “" in panel and 'class="job failed"' in panel
 
 
 @pytest.mark.parametrize("what", ["remove", "delete", "local_only"])

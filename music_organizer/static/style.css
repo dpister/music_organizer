@@ -309,6 +309,7 @@ table.outagelist td, table.outagelist th { padding: 6px 12px; text-align: left; 
 .outagechoices { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
 #outage-dialog .outagechoice { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; text-align: left;
   padding: 10px 14px; border-radius: 10px; font-weight: 400; white-space: normal; }
+#outage-dialog a.outagechoice { text-decoration: none; color: inherit; }
 .outagechoice > span { color: var(--muted); font-size: 13px; line-height: 1.4; }
 #outage-dialog .outagechoice.default { border-color: var(--accent); }
 .outagechoice .pill { margin-left: 6px; font-variant-numeric: tabular-nums; }

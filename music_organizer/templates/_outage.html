@@ -16,7 +16,7 @@
   <span>{{ text }}</span>
 </button>
 {% endmacro %}
-<div class="outagechoices" data-job="{{ o.job_id }}" data-question="{{ o.question }}" {% if asking %}data-seconds="{{ o.seconds }}"{% endif %}>
+<div class="outagechoices" data-window="/outage/{{ o.job_id }}" data-question="{{ o.question }}" {% if asking %}data-seconds="{{ o.seconds }}"{% endif %}>
   {% if o.mode != 'waiting' %}{{ choice('wait', 'The job goes on by itself when ' ~ ('they respond' if many else 'it responds') ~ ' again. LibSync asks every ' ~ o.minutes ~ ' minutes'
      ~ (' until ' ~ limit if o.budget else ', for up to ' ~ limit) ~ '. After that it ' ~ ('stops' if o.default == 'wait' else 'goes on without ' ~ them) ~ '. Other jobs of several songs wait too.') }}{% endif %}
   {% if o.mode != 'skipping' %}{{ choice('continue', ('Nearly every song will be affected, see above. ' if o.default == 'wait' else 'The other services are still asked. ')

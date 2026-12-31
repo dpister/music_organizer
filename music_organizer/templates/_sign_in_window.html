@@ -1,0 +1,16 @@
+{# The sign-in window (docs/youtube-account.md): a job changes your YouTube playlists and the sign-in has ended. o: sign_in.state #}
+<h3>{{ icon('triangle-alert', 'warn') }} {{ o.title }}</h3>
+<p>{{ o.label }}{% if o.songs %}: <strong>{{ o.songs }} song{{ '' if o.songs == 1 else 's' }} left</strong>{% endif %}.
+  {% if o.problem %}The job is paused.{% elif o.started %}Sign in on Google's page in your browser. The job goes on when you are done.{% else %}The job is paused until you decide.{% endif %}</p>
+{% if o.problem %}<p class="leftout">{{ icon('triangle-alert') }} <span>The sign-in didn't work: {{ o.problem }}</span></p>{% endif %}
+<div class="outagechoices" data-window="/sign-in-window/{{ o.job_id }}" data-question="{{ o.question }}" data-changes="{{ o.changes }}" data-seconds="{{ o.seconds }}">
+  <a class="btnlike outagechoice" href="/app/youtube/connect" target="_blank" rel="noopener" data-answer="sign_in" data-keep>
+    <strong>{{ L.sign_in_again }}</strong>
+    <span>Opens Google's page in your browser. Then the job goes on where it stopped.</span>
+  </a>
+  <button type="button" class="outagechoice default" autofocus data-answer="cancel">
+    <strong>{{ L.sign_in_cancel }} <span class="pill">chosen in <span data-part="left"></span></span></strong>
+    <span>The job ends. {% if o.songs %}The {{ 'song' if o.songs == 1 else o.songs ~ ' songs' }} left {{ 'stays as it is' if o.songs == 1 else 'stay as they are' }}, in LibSync and on YouTube.{% else %}What isn't done yet stays as it is.{% endif %}</span>
+  </button>
+</div>
+<div class="row end"><button type="button" onclick="this.closest('dialog').close()">Close</button></div>

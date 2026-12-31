@@ -13,7 +13,7 @@ from sqlmodel import Session, select
 from music_organizer.config import Config
 from music_organizer.db.models import Playlist, Track
 from music_organizer.db.session import get_engine
-from music_organizer.services import history, jobs, untracked
+from music_organizer.services import history, jobs, sign_in, untracked
 from music_organizer.sources import youtube_account
 
 
@@ -44,6 +44,8 @@ class YouTubeFirst:
         self.theirs: list[str] = []  # playlists of another channel, left alone
         self.failed: dict[str, list[str]] = {}  # why -> the songs that stay as they are
         self.partly: list[str] = []  # songs YouTube changed only some playlists for
+        self.cancelled = False  # the sign-in ended and you didn't sign in again: the job ends
+        self._left = 0  # songs not done, with the one under way
         self._started = False
         self._stop = ""  # why YouTube would refuse everything else too
         self._refused: dict[int, str] = {}  # playlist -> why YouTube doesn't let it be changed
@@ -67,27 +69,22 @@ class YouTubeFirst:
                 return False
         if at is not None:
             self.ctx.progress(*at, title)
+            self._left = at[1] - at[0]
         if steps is None:
             return False
         made: list[dict] = []
-        mine, theirs = self._mine(steps)
-        if mine:
-            why = self._stop or next((self._refused[x.playlist_id] for x in mine if x.playlist_id in self._refused), "")
-            if why:
+        try:
+            why, undone, theirs = self._all_steps(steps, made)
+        except jobs.JobCancelled:
+            self._keep(track_id, key, batch, label, made)
+            raise
+        if why:
+            if made:
+                self._keep(track_id, key, batch, label, [*made, *undone])
+                self.partly.append(f"“{title}”: changed in {self._names(made)}, not in {self._names(undone)} ({why})")
+            elif not self.cancelled:  # (cancelled: the job says how many are left)
                 self._fail(title, why)
-                return False
-            try:
-                why, undone = self._on_youtube(mine, made)
-            except jobs.JobCancelled:
-                self._keep(track_id, key, batch, label, made)
-                raise
-            if why:
-                if made:
-                    self._keep(track_id, key, batch, label, [*made, undone])
-                    self.partly.append(f"“{title}”: changed in {self._names(made)}, not in {self._names([undone])} ({why})")
-                else:
-                    self._fail(title, why)
-                return False
+            return False
         self.theirs += theirs
         try:
             with Session(get_engine()) as s:
@@ -112,6 +109,34 @@ class YouTubeFirst:
     def _fail(self, title: str, why: str) -> None:
         self.failed.setdefault(why, []).append(title)
 
+    def _all_steps(self, steps: list[Step], made: list[dict]) -> tuple[str, list[dict], list[str]]:
+        """The song's steps in your playlists. (why YouTube didn't do them, the one it didn't do, playlists left alone).
+        The sign-in ends in between: you are asked, then the steps start over; what is done already stays as it is."""
+        while True:
+            mine, theirs = self._mine(steps)
+            if self.cancelled:
+                return self._stop, [_row(steps[0], None, self._stop)], theirs
+            if not mine:
+                return "", [], theirs
+            why = self._stop or next((self._refused[x.playlist_id] for x in mine if x.playlist_id in self._refused), "")
+            if why:
+                return why, [_row(mine[0], None, why)], theirs
+            why, undone = self._on_youtube(mine, made)
+            if not why:
+                return "", [], theirs
+            if not sign_in.ended(self.cfg) or not self._signed_in_again():
+                return why, [undone], theirs
+
+    def _signed_in_again(self) -> bool:
+        """The sign-in has ended: the sign-in window (services/sign_in.py). It may be another channel now."""
+        if not sign_in.ask(self.ctx, self.cfg, self._left):
+            self.cancelled = True
+            return False
+        self._started, self._stop = False, ""
+        self._refused.clear()
+        self._places.clear()
+        return True
+
     def _start(self) -> None:
         """Before the first change: a new access token (it lasts about an hour, and tells whether the sign-in still
         works) and whose playlists they are."""
@@ -120,11 +145,15 @@ class YouTubeFirst:
         self._started = True
         with Session(get_engine()) as s:
             links = list(s.exec(select(Playlist.origin_url).where(Playlist.origin_url != "")))
-        try:
-            who = youtube_account.refresh_account(self.cfg, links, new_token=True)
-            self._stop = who.get("unchecked") or who.get("problem") or ""
-        except youtube_account.AccountError as e:
-            self._stop = str(e)
+        while True:
+            try:
+                who = youtube_account.refresh_account(self.cfg, links, new_token=True)
+                self._stop = who.get("unchecked") or who.get("problem") or ""
+            except youtube_account.AccountError as e:
+                self._stop = str(e)
+            if not self._stop or not sign_in.ended(self.cfg) or not self._signed_in_again():
+                return
+            self._started = True
 
     def _mine(self, steps: list[Step]) -> tuple[list[Step], list[str]]:
         """(the steps in your playlists, the names of those of another channel)."""

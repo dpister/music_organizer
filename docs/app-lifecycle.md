@@ -32,7 +32,7 @@ key, address in `launcher.json`): it brings the window back, also while the serv
   box if the page can't): *Finish in the background* (window hidden, tray icon "LibSync is finishing: …", quits when
   done) or *Stop it and quit*.
 - Tray (`pystray`, menu Open LibSync · Quit LibSync) only while there is no window. Exception: a job's open question
-  ([outages.md](outages.md)), as Windows shows notifications only for a visible icon.
+  ([outages.md](outages.md), the [sign-in window](youtube-account.md#the-sign-in-window)), as Windows shows notifications only for a visible icon.
 - **A job asks something** (`launcher._tell`, `question` of `/app/health`): `desktop.beep`; unless you are in the window,
   also a notification (a click opens LibSync) and a flashing taskbar button.
 - **Fallback** (`open_in = "tab"`, Settings → "Open LibSync in", or no WebView2): a browser tab; the tray icon shows all

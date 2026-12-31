@@ -370,17 +370,20 @@
     </div>
   </dialog>
   <script>
-    // The outage window: a job asks what to do about a service that doesn't respond (docs/outages.md). It opens with
+    // The outage window: a job asks what to do about a service that doesn't respond (docs/outages.md); the sign-in window:
+    // about a YouTube sign-in that ended (docs/youtube-account.md). data-window: its address. It opens with
     // the jobs panel (every 2 s), once per question; closed, "Decide" in the panel opens it again.
     (() => {
       const dialog = document.getElementById("outage-dialog"), panel = document.querySelector("aside.jobs");
       let clock = null;
-      const show = async job => {
-        const html = await (await fetch(`/outage/${job}`, {cache: "no-store"})).text();
+      const seen = () => JSON.parse(sessionStorage.getItem("questionsSeen") || "[]");
+      const show = async address => {
+        const html = await (await fetch(address, {cache: "no-store"})).text();
         if (!html.trim()) return;
         dialog.innerHTML = html;
         const box = dialog.querySelector(".outagechoices"), left = dialog.querySelector("[data-part=left]");
         dialog.dataset.question = box.dataset.question;
+        dialog.dataset.changes = box.dataset.changes || "";
         const end = Date.now() + 1000 * box.dataset.seconds;
         const tick = () => {
           const s = Math.max(0, Math.round((end - Date.now()) / 1000));
@@ -392,25 +395,31 @@
       dialog.addEventListener("click", async e => {
         const button = e.target.closest("[data-answer]");
         if (!button) return;
-        const job = button.closest("[data-job]").dataset.job;
-        dialog.close();
-        await fetch(`/outage/${job}`, {method: "POST", body: new URLSearchParams({choice: button.dataset.answer})});
+        const address = button.closest("[data-window]").dataset.window, keep = "keep" in button.dataset;
+        if (!keep) dialog.close();
+        await fetch(address, {method: "POST", body: new URLSearchParams({choice: button.dataset.answer})});
+        if (keep) await show(address);
         htmx.trigger(panel, "refresh");
       });
       dialog.addEventListener("close", () => {
         clearInterval(clock);
-        if (dialog.dataset.question) sessionStorage.setItem("outageSeen", dialog.dataset.question);
+        if (dialog.dataset.question) sessionStorage.setItem("questionsSeen", JSON.stringify([...seen(), dialog.dataset.question].slice(-20)));
       });
       panel.addEventListener("click", e => {
-        const button = e.target.closest("[data-outage]");
-        if (button) show(button.dataset.outage);
+        const button = e.target.closest("[data-opens]");
+        if (button) show(button.closest("[data-window]").dataset.window);
       });
       document.body.addEventListener("htmx:afterSwap", e => {
         if (e.target !== panel) return;
-        const open = panel.querySelector('.outageline:not([data-question=""])');
-        if (open && !dialog.open && sessionStorage.getItem("outageSeen") !== open.dataset.question) show(open.dataset.job);
-        // answered elsewhere, or the service responds again
-        if (dialog.open && dialog.dataset.question && open?.dataset.question !== dialog.dataset.question) dialog.close();
+        const open = [...panel.querySelectorAll('.outageline:not([data-question=""])')];
+        if (dialog.open && dialog.dataset.question) {
+          const mine = open.find(line => line.dataset.question === dialog.dataset.question);
+          if (!mine) dialog.close();  // answered elsewhere, signed in, or the service responds again
+          else if ((mine.dataset.changes || "") !== dialog.dataset.changes) show(mine.dataset.window);
+        } else {
+          const next = open.find(line => !seen().includes(line.dataset.question));
+          if (next) show(next.dataset.window);
+        }
       });
     })();
     // The app window (pywebview) asks this when you close it while a job runs. The answer goes back to the launcher.
