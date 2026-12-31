@@ -373,6 +373,7 @@
     // The outage window: a job asks what to do about a service that doesn't respond (docs/outages.md); the sign-in window:
     // about a YouTube sign-in that ended (docs/youtube-account.md). data-window: its address. It opens with
     // the jobs panel (every 2 s), once per question; closed, "Decide" in the panel opens it again.
+    // data-must (the sign-in window): Esc doesn't close it.
     (() => {
       const dialog = document.getElementById("outage-dialog"), panel = document.querySelector("aside.jobs");
       let clock = null;
@@ -384,6 +385,7 @@
         const box = dialog.querySelector(".outagechoices"), left = dialog.querySelector("[data-part=left]");
         dialog.dataset.question = box.dataset.question;
         dialog.dataset.changes = box.dataset.changes || "";
+        dialog.setAttribute("closedby", "must" in box.dataset ? "none" : "closerequest");
         const end = Date.now() + 1000 * box.dataset.seconds;
         const tick = () => {
           const s = Math.max(0, Math.round((end - Date.now()) / 1000));

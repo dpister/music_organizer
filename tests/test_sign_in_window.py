@@ -165,6 +165,8 @@ def test_stopped_while_it_waits(env, session, linked):  # noqa: F811
     with TestClient(app) as client:
         client.post(f"/tracks/{t.id}/playlist/{pl.id}", data={"youtube": "true"})
         job_id, = waiting()
+        window = client.get(f"/sign-in-window/{job_id}").text
+        assert "data-must" in window and "Close" not in window  # only an answer closes it
         client.post(f"/jobs/{job_id}/stop")
         jobs.wait_idle()
     assert everything(session, env) == before

@@ -55,8 +55,8 @@ What is done only locally shows in the song's Video as *Not in playlist* / *Stil
 
 ## The sign-in window
 `services/sign_in.py`, `_sign_in_window.html`. A job that changes YouTube finds that Google ended the sign-in, at its start or
-between two changes: it waits and asks. Opened, reopened and notified like the [outage window](outages.md#the-outage-window),
-but also for a job of one song. In the jobs above, *Replace Video on YouTube* (Actions box) and *Delete* on untracked videos.
+between two changes: it waits and asks. Opened and notified like the [outage window](outages.md#the-outage-window),
+but also for a job of one song, and without *Close* or Esc (`data-must`): it stays until the job goes on or ends. In the jobs above, *Replace Video on YouTube* (Actions box) and *Delete* on untracked videos.
 
 | | |
 |---|---|
