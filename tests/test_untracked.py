@@ -1467,7 +1467,7 @@ def test_untracked_check_account_refused_changes_nothing(env, session, monkeypat
             {"error": {"message": "quota", "errors": [{"reason": "quotaExceeded"}]}}).encode()))
     monkeypatch.setattr(youtube_account.http, "get_bytes", refuse)
     msg = app_module.job_check_untracked(NO_PANEL, True)
-    assert "couldn't be checked through your YouTube account: Today's YouTube quota" in msg
+    assert "couldn't be checked through your YouTube account: The YouTube Data API limit is used up" in msg
     assert session.exec(select(Source)).one().alive and videos.account_check_due()
 
 

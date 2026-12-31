@@ -55,7 +55,7 @@ def act_on(client, session, what, t, pl):
     jobs.wait_idle()
 
 
-WHY = {no_connection: "can't be reached right now", quota: "quota of your Google project is used up",
+WHY = {no_connection: "can't be reached right now", quota: "The YouTube Data API limit is used up for today",
        refused: "“Mine”: YouTube answered: forbidden", sign_in_ended: "The sign-in is no longer valid"}
 
 

@@ -38,7 +38,7 @@ _waiting: dict[str, tuple[str, float]] = {}  # state -> (code verifier, when): s
 _access: tuple[str, float] = ("", 0.0)       # (access token, valid until)
 
 
-QUOTA_USED_UP = "Today's YouTube quota of your Google project is used up."
+LIMIT_USED_UP = "The YouTube Data API limit is used up for today."  # Google's, or our own (http.LIMITS)
 
 
 class AccountError(RuntimeError):
@@ -171,6 +171,8 @@ def _token(cfg: Config, form: dict[str, str]) -> dict:
         if ended and _update(cfg, form["refresh_token"], problem=str(error), ended=True):
             _access = ("", 0.0)
         raise error from e
+    except http.LimitReached as e:
+        raise AccountError(LIMIT_USED_UP, passing=True) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("Google can't be reached right now.", passing=True) from e
     _access = (answer["access_token"], time.time() + float(answer.get("expires_in") or 0) - 60)
@@ -218,9 +220,11 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
             raise AccountError("The YouTube Data API is still switched off in your Google project (step 3). "
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
-            raise AccountError(QUOTA_USED_UP, passing=True) from e
+            raise AccountError(LIMIT_USED_UP, passing=True) from e
         raise AccountError(f"YouTube answered: {message or e.code}", reason, passing=_busy(e),
                            refused=not _busy(e) and e.code != 401) from e
+    except http.LimitReached as e:
+        raise AccountError(LIMIT_USED_UP, passing=True) from e
     except (OSError, http.ProviderDown) as e:
         raise AccountError("YouTube can't be reached right now.", passing=True) from e
 

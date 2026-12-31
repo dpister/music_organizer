@@ -2096,7 +2096,7 @@ def job_replace_on_youtube(ctx: jobs.JobContext, track_ids: list[int]) -> str:
         done += not problem
         if problem:
             problems.append(f"{title}: {problem}")
-        if youtube_account.QUOTA_USED_UP in problem:
+        if youtube_account.LIMIT_USED_UP in problem:
             break
     ctx.progress(len(track_ids), len(track_ids), "")
     return (f"Replaced the videos of {done}/{len(track_ids)} songs on YouTube." + left_alone(theirs)
@@ -2521,7 +2521,7 @@ UNDO_SEARCH_NOTE = ("The next search may find the same entry again. To keep it f
 
 def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     """The Undo of a History entry with YouTube steps asks first: also on YouTube? (unticked, like the other YouTube
-    tick boxes: it costs quota, and a video may be gone)."""
+    tick boxes: a video may be gone)."""
     if not e["youtube"]:
         return Markup("")
     of = [step.new_data["playlist_id"] for step in e["youtube"]]
@@ -2532,10 +2532,8 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
                             why_not=yt.why_none(list(lists.values())), left=yt.left_out(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
-                         "LibSync goes back to how the song was before.",
-                         "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. Ticked, "
-                         "nothing is undone if YouTube refuses: it can't take back a video that is gone. A playlist it "
-                         "sorts itself only gets the video back, not its place. 50 units of the daily quota per change.", ACTIONS["history_undo"][1], [option])
+                         "The song goes back to how it was before; if you also undo it on YouTube and YouTube refuses, nothing changes.",
+                         "", ACTIONS["history_undo"][1], [option])
 
 
 def undo_entry(session: Session, act: Action, batch: str = "") -> str:

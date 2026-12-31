@@ -136,7 +136,8 @@ def test_call_uses_the_access_token_until_it_runs_out(google, monkeypatch):
 
 
 @pytest.mark.parametrize("answer, message, reason", [
-    (_api_error("quotaExceeded"), "quota of your Google project is used up", ""),
+    (_api_error("quotaExceeded"), "The YouTube Data API limit is used up for today", ""),
+    (http.LimitReached("youtube_api: daily budget used"), "The YouTube Data API limit is used up for today", ""),
     (_api_error("accessNotConfigured"), "still switched off", ""),
     (_api_error("playlistNotFound", "Playlist not found."), "YouTube answered: Playlist not found.", "playlistNotFound"),
     (OSError("offline"), "can't be reached", ""),
