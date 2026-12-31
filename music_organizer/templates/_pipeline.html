@@ -13,7 +13,8 @@
   <div class="steps">
   {# 1. Video #}
   {% set add_help = 'Paste the link of a source of this song (YouTube, SoundCloud, Bandcamp). It becomes the song\'s video' ~ ('; the names stay those of the video that is gone' if r.dead else '') %}
-  {% if r.video_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
+  {% if r.at_work %}<span class="step wait" title="Watch progress in the panel on the right">Working…</span>
+  {% elif r.video_queued %}<span class="step wait" title="Watch progress in the panel on the right">Checking…</span>
   {% else %}
   <details class="menu">
     {% if r.local_only %}<summary class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only {{ icon('chevron-down', 'caret') }}</summary>

@@ -1,6 +1,6 @@
 # History and Undo
 
-Code: `services/history.py` (entries, Undo), `app.undo` / `app.undo_entry` / `app.job_undo_youtube` (routes and the
+Code: `services/history.py` (entries, Undo), `app.undo` / `app.undo_entry` / `app.job_undo` (routes and the
 YouTube part), the History table in `templates/track.html`.
 
 ## One entry per action
@@ -82,13 +82,13 @@ computer that did the action.
 ## YouTube
 The YouTube changes of an action are rows of its entry (`kind` youtube, `history.youtube_step`): playlist, video,
 insert or remove, position, and YouTube's refusal if any. They come from *Replace Video on YouTube*
-(`untracked.replace_on_youtube`) and from adding / removing songs with YouTube ticked (`job_change_youtube`, which
-writes them into the button's entry).
+(`untracked.replace_on_youtube`) and from actions with YouTube ticked
+([youtube-account.md](youtube-account.md#order-youtube-first-then-libsync)). An entry with only such steps is a half done action.
 
 Undo of such an entry asks first (`app.ask_undo`): *Also undo on YouTube*, unticked like the other YouTube tick boxes,
-not offered without the sign-in. Ticked, `job_undo_youtube` reverses the steps newest first (a video LibSync added is
-taken out, one it took out goes back to its position) and writes them as steps of the Undo, so a redo can do them
-again. What YouTube refuses is in the jobs panel and shows as a mismatch on the song. Unticked, the song shows what
+not offered without the sign-in. Ticked, `job_undo` first reverses the steps on YouTube, newest first (a video LibSync added is
+taken out, one it took out goes back to its position), then undoes the entry in LibSync; the steps are part of the Undo, so a
+redo can do them again. If YouTube refuses, nothing is undone (`history.undo_problem` is asked before YouTube). Unticked, the song shows what
 differs (*Not in playlist* / *Still in playlist*). YouTube can't take back a video that is gone, and a playlist YouTube
 sorts itself gets the video back, not its place. An Undo of an import's video change goes back to the old video while the YouTube
 playlist has the new one: the song shows *Not in playlist*, as it should.

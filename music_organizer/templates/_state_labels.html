@@ -5,7 +5,8 @@
 {% set t = r.t %}
 {% set matched = t.db_status == 'matched' and not t.db_dirty %}
 <div class="steps">
-  {% if r.video_queued %}<span class="step wait">Checking…</span>
+  {% if r.at_work %}<span class="step wait" title="Watch progress in the panel on the right">Working…</span>
+  {% elif r.video_queued %}<span class="step wait">Checking…</span>
   {% elif r.local_only %}<span class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only</span>
   {% elif r.dead %}<span class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}">{{ r.video }}</span>
   {% elif r.age %}<a class="step {{ 'ok' if r.cookies or r.has_file else 'todo' }}" href="{{ r.src.url }}" target="_blank" rel="noopener" title="The video is 18+{{ '' if r.cookies else ': it needs YouTube cookies (Settings) to download' }}. Click to open it">18+</a>

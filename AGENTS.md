@@ -38,6 +38,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **Every action on a song runs inside `history.action(session, track, key)`** (one History entry, Undo / redo of the
   whole action; nothing changed: no entry). A file an action replaces goes to `history.keep_file`, not the Recycle Bin.
   YouTube steps: `history.youtube_step` ([docs/history.md](docs/history.md)).
+- **An action that changes YouTube too changes YouTube first**, LibSync only when that is done: `services/youtube_first.py`
+  ([docs/youtube-account.md](docs/youtube-account.md#order-youtube-first-then-libsync)).
 - **Alternative names only through `aliases.add` / `aliases.join`**; song titles use kind `aliases.title_kind(track)`,
   never `"title"`; `guess=True` for concluded names ([docs/aliases.md](docs/aliases.md)).
 - **What YouTube's errors mean** is decided only in `sources/ytdlp.classify_error` / `read_video`; "try again later"
@@ -86,4 +88,4 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, search, search_log, outages, tools, jobs) · `export/` (playlists) · `templates/` · `static/`.
+file_info, youtube_first, search, search_log, outages, tools, jobs) · `export/` (playlists) · `templates/` · `static/`.

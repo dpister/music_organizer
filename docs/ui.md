@@ -60,7 +60,7 @@ Playlists, Sources, duplicates, History). A button that can't be used now stays,
 A single song's action runs at once; until it answers, the song's states fade and the action reads "· working…" (a
 reloading button fades the page). Slow ones: putting names back to the video (anime lookups), covers, reading an added
 source. Several songs: long work goes to the jobs panel (`app.job_bulk_wrong`, `job_delete`, `job_sync_files`); the
-change itself is saved at once where it needs nothing online. Song jobs show "Checking…" (Video) or "Searching…" (Database, Data) on their rows
+change itself is saved at once where it needs nothing online. Song jobs show "Checking…" or "Working…" (Video: *Working…* while YouTube is changed) or "Searching…" (Database, Data) on their rows
 (`jobs.submit_tracks`), and the song page reloads until they finish.
 
 ## Library filters

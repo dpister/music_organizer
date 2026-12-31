@@ -143,7 +143,7 @@ def test_search_unsearched_hints_and_row_buttons(env, session, track, monkeypatc
 
     from music_organizer import app as app_module
     submitted = []
-    monkeypatch.setattr(app_module.jobs, "submit", lambda kind, label, fn, *a: submitted.append((kind, a)) or 1)
+    monkeypatch.setattr(app_module.jobs, "submit", lambda kind, label, fn, *a, **kw: submitted.append((kind, a)) or 1)
     set_field(session, track, "artist", "LiSA", lock=False)  # a hint: an edit by you
     session.commit()
     with TestClient(app_module.app) as client:

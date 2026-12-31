@@ -55,6 +55,8 @@
   </tbody>
 </table>
 <script>
+  {% if rows|selectattr('at_work')|list %}// a song leaves (or stays, if YouTube refuses) when its job is done: look again, unless you are busy on the page
+  setInterval(() => { if (!document.hidden && !document.querySelector('dialog[open], tr.dragging') && !document.activeElement.matches('input')) location.reload(); }, 2000);{% endif %}
   // Drag a song by its handle to another place; the new order is saved when you let go.
   (() => {
     const body = document.getElementById('pl-rows');

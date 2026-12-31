@@ -315,13 +315,17 @@ def remove_video(cfg: Config, places: list[str]) -> None:
                 raise
 
 
-def refresh_account(cfg: Config, playlists: list[str]) -> dict:
+def refresh_account(cfg: Config, playlists: list[str], new_token: bool = False) -> dict:
     """Ask YouTube which channel this is and which of `playlists` (their links) belong to it: only those can be
     changed. The answer, or what is wrong with the sign-in, is kept. A passing problem changes nothing that is kept: it
-    is only in the answer ("unchecked"). Raises AccountError if nobody is signed in."""
+    is only in the answer ("unchecked"). new_token: not with the access token still kept, so that a sign-in that ended
+    shows now. Raises AccountError if nobody is signed in."""
+    global _access
     who = account(cfg)
     if who is None:
         raise AccountError("Not signed in to YouTube.")
+    if new_token:
+        _access = ("", 0.0)
     try:
         mine = (call(cfg, "channels", {"part": "snippet", "mine": "true"}).get("items") or [None])[0]
         if mine is None:

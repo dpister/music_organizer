@@ -189,7 +189,7 @@ def test_merge_takes_what_is_missing(env, session, monkeypatch):
     """No Audio File: the song says so in orange, the confirmation shows the file coming from the other one; then it is taken.
     youtube: the other video leaves the YouTube playlist that has both (signed in). Not while a job runs."""
     from music_organizer import app as app_module
-    from test_untracked import signed_in
+    from test_untracked import FakeYouTube, signed_in
     keep, other = two_sources(session, env, first_file=False)
     theirs = other.preferred_source_id
     asked = []
@@ -208,13 +208,15 @@ def test_merge_takes_what_is_missing(env, session, monkeypatch):
         monkeypatch.setattr(jobs, "pending_for", lambda tid: {"check"})
         assert "still being worked on" in client.post(f"/tracks/{keep.id}/merge/{other.id}").text
         monkeypatch.setattr(jobs, "pending_for", pending_for)  # (not monkeypatch.undo(): that undoes the temp folders too)
-        monkeypatch.setattr(app_module, "job_merge_youtube", lambda ctx, ids, plan, act: asked.append((plan, act)) or "")
+        monkeypatch.setattr(app_module.untracked, "change_on_youtube",
+                            lambda s, c, pl, video, add, here, at=None: asked.append((pl.id, video, add)))
+        monkeypatch.setattr(youtube_account.http, "get_bytes", FakeYouTube(PL1=[("i1", "aaaaaaaaaa1"), ("i2", "bbbbbbbbbb2")]).get_bytes)
         client.post(f"/tracks/{keep.id}/merge/{other.id}", data={"youtube": "true"})
         jobs.wait_idle()
     session.expire_all()
     pl = session.exec(select(Playlist).where(Playlist.name == "Anime")).one()
-    merge_entry = session.exec(select(ChangeLog).where(ChangeLog.field == "merged")).one().action_id
-    assert asked == [({pl.id: {"insert": "", "remove": ["bbbbbbbbbb2"]}}, merge_entry)]
+    entries = session.exec(select(ChangeLog).where(ChangeLog.field.in_(("merged", f"youtube:{pl.id}:bbbbbbbbbb2")))).all()
+    assert asked == [(pl.id, "bbbbbbbbbb2", False)] and len(entries) == 2 and len({e.action_id for e in entries}) == 1
     assert audio_file_for(session, keep.id).source_id == theirs
 
 

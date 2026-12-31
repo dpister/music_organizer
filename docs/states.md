@@ -20,6 +20,7 @@ The menu still names every playlist mismatch.
 | Local only (dashed, green) | `Track.local_only` | You said the audio file is enough: no video is needed, here or on YouTube, so no mismatch. A video left in a YouTube playlist is listed on the Import page ([sync.md](sync.md#the-list)). Without its file the song has the label it would have without the mark. |
 | No Video | | No source linked (imported from a file without a link: [sync.md](sync.md#importing-files)). |
 | Checking… | | A video check or source search is running. |
+| Working… | | A job changes the song on YouTube first, then here, or deletes it ([youtube-account.md](youtube-account.md#order-youtube-first-then-libsync)). |
 
 - Gone, blocked and members are dead (`Source.alive` false, `ytdlp.DEAD_STATES`): Audio File can't download.
   "Video gone (3)": sources found and waiting for your choice.

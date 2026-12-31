@@ -1,4 +1,4 @@
-# YouTube sign-in and playlists of other channels (planned 2026-12-30; steps 1 and 2 are built)
+# YouTube sign-in and playlists of other channels (planned 2026-12-30; steps 1 to 3 are built)
 
 Goals: LibSync knows when the sign-in has ended and says so; it never tries to change a playlist of another channel; an
 action with YouTube ticked happens in LibSync and on YouTube, or in neither; a job that finds the sign-in ended asks
@@ -6,32 +6,17 @@ you to sign in again and goes on. How it works today: [youtube-account.md](../yo
 
 Four steps in this order, each with its tests, docs and commit. When all are built: delete this file.
 
-## Today's gaps
-- Adding, removing, deleting, merging and local only change LibSync first and YouTube later in a job: a failure leaves
-  a mismatch.
+## Today's gap
+- The sign-in ends while a job runs: the songs left stay as they are, and you start the action again after signing in.
 
 ## 1. Sign-in status and owners (built)
-How it works: [youtube-account.md](../youtube-account.md#signing-in). Left for step 3: `refresh_account` at the start of every
-YouTube job.
+How it works: [youtube-account.md](../youtube-account.md#signing-in).
 
 ## 2. Only your own playlists (built)
 How it works: [youtube-account.md](../youtube-account.md#what-changes-youtube).
 
-## 3. YouTube first, then LibSync
-Only with YouTube ticked; without it everything stays as it is now (at once, in LibSync only).
-
-1. The job asks for a new access token (valid about an hour) and the owners (`refresh_account`).
-2. Per song: the changes in your YouTube playlists.
-3. Only when they are done: the change in LibSync, in the same History entry as the YouTube steps.
-
-- For: add / remove, *Delete Song*, *Merge*, *Mark as local only* / *Remove local only mark*, Undo with *Also undo on
-  YouTube*. *Replace Video on YouTube* and *Delete* on an untracked video work in this order already.
-- YouTube fails (quota, no connection, refusal): that song stays unchanged in LibSync, the job's result names it.
-- *Delete Song* and *Merge* have no Undo: this order is what makes Cancel possible for them.
-- The page shows the change when the job is done, a moment later than now; until then the song shows that a job works on it.
-- The confirmation was answered before the job ran: the job works out the changes again from the current state (a merge
-  above all) and does nothing if the song is gone.
-- Online calls outside the write lock ([replay.md](../replay.md)); `untracked.playlist_lock` as now.
+## 3. YouTube first, then LibSync (built)
+[youtube-account.md](../youtube-account.md#order-youtube-first-then-libsync).
 
 ## 4. The sign-in window
 Like the [outage window](../outages.md#the-outage-window): opened from the jobs panel, notification with sound, one
@@ -56,7 +41,6 @@ are greyed out, no job starts.) Quota, no connection and refusals don't open it.
 
 ## Tests
 No network; Google's answers monkeypatched as in `tests/test_youtube_account.py`.
-3. Every action with YouTube failing: song, playlists, file and History unchanged. Without YouTube ticked: as now.
 4. Sign in again → goes on; Cancel and timer → nothing changed; another channel; ended partway through.
 
 ## Docs and promises to update

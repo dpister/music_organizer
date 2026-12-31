@@ -11,7 +11,7 @@ Long work always runs here.
 
 ## Writing a job
 - `jobs.submit(kind, label, fn, *args, quiet=False)`; `quiet` = not in the jobs panel (checks LibSync starts itself).
-- Song jobs: `jobs.submit_tracks` + `track_scope`, so rows show "Checking…" and refresh until done; songs not reached
+- Song jobs: `jobs.submit_tracks` + `track_scope`, so rows show "Checking…" / "Working…" and refresh until done; songs not reached
   stop showing it when the job ends.
 - Call `ctx.progress()` at the start of each song, make the online calls before renaming files, commit per song.
 - A song job that goes online runs each song in a **replay unit** (`app.for_song`; a button: `app.song_change`):

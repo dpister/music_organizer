@@ -76,16 +76,16 @@ class JobContext:
         check_stop()
 
 
-def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: bool = False) -> int:
+def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: bool = False, quick: bool = False) -> int:
     """quiet: not in the jobs panel (a check that LibSync starts on its own). A job of one song (its first argument
-    a list of one id: submit_tracks) or of QUICK_KINDS goes to the quick lane."""
+    a list of one id: submit_tracks) or of QUICK_KINDS goes to the quick lane; quick: this one too."""
     global _unfinished
     with Session(get_engine()) as s:
         job = Job(kind=kind, label=label, dismissed=quiet)
         s.add(job)
         s.commit()
         job_id = job.id
-    lane = _lane_for(kind, args)
+    lane = _lanes["quick"] if quick else _lane_for(kind, args)
     with _state:
         _unfinished += 1
         if lane.thread is None:
@@ -310,7 +310,7 @@ _pending: dict[int, dict[str, int]] = {}  # track_id -> {kind: number of queued 
 _pending_lock = threading.Lock()
 
 
-def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list[int], *args: Any) -> int:
+def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list[int], *args: Any, quick: bool = False) -> int:
     """Like submit(), for jobs that work through songs: `fn(ctx, track_ids, *args)` should call
     track_done(kind, id) after each song. Whatever is left is cleared when the job ends (also when it is
     stopped or never starts)."""
@@ -337,7 +337,7 @@ def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list
 
     wrapped.release = release  # type: ignore[attr-defined]
     try:
-        return submit(kind, label, wrapped, ids, *args)
+        return submit(kind, label, wrapped, ids, *args, quick=quick)
     except BaseException:
         release()  # not queued: its songs mustn't show "Checking…" forever
         raise

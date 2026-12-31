@@ -102,23 +102,24 @@ def test_replace_video(env, session, two, bulk):
         assert yt.calls == []
 
 
-def test_undo_on_youtube(env, session, two):
+def test_undo_on_youtube(session, two):
     """Signed in with another channel since: what was done in the other one's playlist isn't undone there."""
     t, _mine, _theirs, yt = two
-    other_video(session, t)
     only([], ["PL1", "PL2"])
     with TestClient(app) as client:
-        client.post(f"/tracks/{t.id}/do/video_youtube")
-        assert (yt.videos("PL1"), yt.videos("PL2")) == ([B], [B])
-        act = session.exec(select(Action).where(Action.key == "video_youtube")).one()
+        client.post(f"/tracks/{t.id}/act/local_only", data={"youtube": "true"})
+        jobs.wait_idle()
+        assert (yt.videos("PL1"), yt.videos("PL2")) == ([], [])
+        act = session.exec(select(Action).where(Action.key == "local_only")).one()
         only(["PL2"])
         e = {"youtube": [r for r in app_module.history.rows_of(session, act) if r.kind == "youtube"], "label": "x"}
         ask = html.unescape(str(app_module.ask_undo(e, app_module.youtube_access(load_config()))))
-        assert "(2 changes to your playlists)" in ask and "Theirs" in ask
-        steps = app_module.history.youtube_steps(session, act)
-        jobs.submit_tracks("youtube", "Undo", app_module.job_undo_youtube, [t.id], steps, act.id)
+        assert "(1 change to your playlists)" in ask and "Theirs" in ask
+        client.post(f"/tracks/{t.id}/history/{act.id}/undo", data={"youtube": "true"})
         jobs.wait_idle()
-        assert (yt.videos("PL1"), yt.videos("PL2")) == ([A], [B]) and LEFT in text(client, "/jobs")
+        assert (yt.videos("PL1"), yt.videos("PL2")) == ([A], []) and LEFT in text(client, "/jobs")
+        session.expire_all()
+        assert not session.get(Track, t.id).local_only
         only(["PL1", "PL2"], [])
         ask = html.unescape(str(app_module.ask_undo(e, app_module.youtube_access(load_config()))))
         assert "they aren't playlists of the channel" in ask

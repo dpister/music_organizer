@@ -69,6 +69,7 @@ from music_organizer.services.naming import (
     NAME_FIELDS, apply_playlist_category, reset_field,
     start_from_video,
 )
+from music_organizer.services.youtube_first import Refused, Step, YouTubeFirst
 from music_organizer.sources import youtube_account
 from music_organizer.sources.download import DownloadError, download_track, usable_preview
 from music_organizer.sources.ytdlp import (
@@ -79,7 +80,6 @@ from music_organizer.sources.ytdlp import (
     read_video,
     search_url,
     set_video_state,
-    watch_url,
 )
 
 HERE = Path(__file__).parent
@@ -1445,7 +1445,7 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
         if filename else "",
         "unresolved": bool(needed),
         "playlists": [p.name for p in pre.playlists[track.id]],
-        "duplicates": [(session.get(Track, d.other), d) for d in shared["dups"].get(track.id, [])],
+        "duplicates": [(other, d) for d in shared["dups"].get(track.id, []) if (other := session.get(Track, d.other))],  # (gone: merged meanwhile)
     }
 
 
@@ -1496,7 +1496,7 @@ def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     return {
         **r,
         "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
-        "queued": "download" in pending, "video_queued": bool({"videos", "youtube"} & pending),
+        "queued": "download" in pending, "video_queued": "videos" in pending, "at_work": bool({"youtube", "delete"} & pending),
         # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other sources found
         "video": videos.video_label(src),
         "cookies_set": shared["cookies_set"], "deno": shared["deno"],
@@ -1836,27 +1836,52 @@ def job_reset(ctx: jobs.JobContext, track_ids: list[int]) -> str:
             "Search the databases to find their names again.")
 
 
-def job_delete(ctx: jobs.JobContext, track_ids: list[int], keep_file: bool = True, keep_video: bool = True) -> str:
-    """"Delete Song" for songs other jobs still work on: it waits for its turn behind them."""
-    for i, tid in enumerate(track_ids, start=1):
-        with _session() as s, jobs.track_scope("delete", tid, ctx):
-            track = s.get(Track, tid)
-            if track is None:
-                continue
-            ctx.progress(i - 1, len(track_ids), track.title)
-            _delete(s, [track], keep_file, keep_video)
+def youtube_first(ctx: jobs.JobContext, kind: str, track_ids: list[int], key: str, plan, change, said, label: str = "") -> str:
+    """A job that changes YouTube first and then LibSync, song by song (services/youtube_first.py: plan, change). said(n):
+    what it says about n songs that are done. Returns its message."""
+    run = YouTubeFirst(ctx, cfg())
+    for i, tid in enumerate(track_ids):
+        with jobs.track_scope(kind, tid, ctx):
+            run.song(tid, key, plan, change, label=label, at=(i, len(track_ids)))
     ctx.progress(len(track_ids), len(track_ids), "")
+    return youtube_first_text(run, said(run.done))
+
+
+def youtube_first_text(run: YouTubeFirst, said: str) -> str:
+    """What such a job says at its end: what is done, and which songs stay as they were and why. Nothing done: it failed."""
+    if not run.done and (run.failed or run.partly):
+        run.ctx.status, said = "failed", ""
+    counts = [f"{n} {'video ' if n == 1 else 'videos '}{how}" for n, how in ((run.added, "added to"), (run.removed, "removed from")) if n]
+    out = [said, f"{' and '.join(counts)} your YouTube playlists." if counts else "", left_alone(run.theirs).strip()]
+    for why, titles in run.failed.items():
+        out.append(f"Nothing changed for {_quoted(titles)}, in LibSync or on YouTube: {why.rstrip('.')}.")
+    if run.partly:
+        out.append("Only partly done, unchanged in LibSync: " + " | ".join(run.partly[:8]) + ".")
+    return " ".join(x for x in out if x)
+
+
+def _delete_steps(session: Session, track: Track) -> list[Step]:
+    """Every video of the song leaves the YouTube playlists it is in."""
+    return [Step(pid, video, False) for video, pids in untracked.on_youtube(session, track).items() for pid in pids]
+
+
+def job_delete(ctx: jobs.JobContext, track_ids: list[int], keep_file: bool = True, keep_video: bool = True) -> str:
+    """"Delete Song" for several songs, for one a job still works on (it waits for its turn), and with the videos: they
+    leave your YouTube playlists first. A song YouTube refuses that for stays."""
+    text = youtube_first(ctx, "delete", track_ids, "song_delete",
+                         lambda s, t: [] if keep_video else _delete_steps(s, t),
+                         lambda s, t, _note: _delete(s, [t], keep_file),
+                         lambda n: f"Deleted {_songs(n)} from the library.")
     request_export()
-    return f"Deleted {len(track_ids)} song{'' if len(track_ids) == 1 else 's'} from the library."
+    return text
 
 
 def delete_songs(session: Session, tracks: list[Track], keep_file: bool = True, keep_video: bool = True) -> None:
-    """"Delete Song": at once, but a song a job still works on when that is done."""
-    busy = [t.id for t in tracks if jobs.pending_for(t.id)]
-    _delete(session, [t for t in tracks if t.id not in busy], keep_file, keep_video)
-    if busy:
-        jobs.submit_tracks("delete", f"Delete {len(busy)} song{'' if len(busy) == 1 else 's'}", job_delete, busy,
-                           keep_file, keep_video)
+    """"Delete Song": at once; in a job: a song a job still works on, and one whose video leaves YouTube too."""
+    later = [t.id for t in tracks if jobs.pending_for(t.id) or (not keep_video and _delete_steps(session, t))]
+    _delete(session, [t for t in tracks if t.id not in later], keep_file)
+    if later:
+        jobs.submit_tracks("delete", f"Delete {_songs(len(later))}", job_delete, later, keep_file, keep_video)
     request_export()
 
 
@@ -1879,11 +1904,10 @@ def _recycle(session: Session, files: list[str]) -> None:
         jobs.submit("notice", "Audio files that couldn't be deleted", lambda _ctx: text)
 
 
-def _delete(session: Session, tracks: list[Track], keep_file: bool, keep_video: bool) -> None:
-    """Out of the library; then, unless they are kept, the files into the Recycle Bin and the videos out of the YouTube
-    playlists (in the background). What couldn't be deleted is an untracked song then."""
+def _delete(session: Session, tracks: list[Track], keep_file: bool) -> None:
+    """Out of the library; then, unless they are kept, the files into the Recycle Bin. What couldn't be deleted is an
+    untracked song then."""
     files: list[str] = []
-    on_youtube: dict[int, list[str]] = {}
     for t in tracks if keep_file else ():  # the kept file says everything: imported again it is the same song
         f = audio_file_for(session, t.id)
         if file_exists(cfg(), f):
@@ -1892,91 +1916,58 @@ def _delete(session: Session, tracks: list[Track], keep_file: bool, keep_video: 
         f = audio_file_for(session, t.id)
         if f is not None and not keep_file:
             files.append(f.path)
-        if not keep_video:
-            for video_id, playlist_ids in untracked.on_youtube(session, t).items():
-                for pid in playlist_ids:
-                    on_youtube.setdefault(pid, []).append(video_id)
         delete_song(session, t)
     session.commit()
     _recycle(session, files)
-    if on_youtube:
-        jobs.submit("youtube", "Remove deleted songs from your YouTube playlists", job_change_youtube, [], False, on_youtube)
+
+
+def _playlist_steps(session: Session, track: Track, pl: Playlist, add: bool) -> list[Step]:
+    """Added: the video in use. Removed: every video of the song, also an old one that is still there."""
+    if not pl.origin_url:
+        return []
+    if add:
+        src = preferred_source(session, track)
+        return [Step(pl.id, src.external_id, True)] if src is not None and src.platform == "youtube" and src.alive else []
+    return [Step(pl.id, v, False) for v in untracked.own_videos(session, track)]
 
 
 def change_playlist(session: Session, tracks: list[Track], playlist_id: int, add: bool, youtube: bool) -> None:
-    """Songs into a playlist or out of it; youtube: in the YouTube playlist it comes from too (in the background; what
-    YouTube refuses shows as a mismatch in the Video state)."""
+    """Songs into a playlist or out of it: at once. youtube: in the YouTube playlist it comes from first, in a job."""
     pl = session.get(Playlist, playlist_id) or _404()
-    batch, done = history.new_batch(), {}
+    if youtube and any(_playlist_steps(session, t, pl, add) for t in tracks):
+        songs = f"“{tracks[0].title}”" if len(tracks) == 1 else _songs(len(tracks))
+        jobs.submit_tracks("youtube", f"{'Add' if add else 'Remove'} {songs} {'to' if add else 'from'} “{pl.name}”, also on YouTube",
+                           job_change_playlist, [t.id for t in tracks], playlist_id, add)
+        return
+    batch = history.new_batch()
     for t in tracks:
-        with history.action(session, t, "playlist_add" if add else "playlist_remove", batch=batch) as rec:
-            (add_to_playlist if add else remove_from_playlist)(session, playlist_id, t.id)
-            if youtube and pl.origin_url:
-                done[t.id] = rec.action_id()  # the YouTube steps are part of this entry
+        _change_playlist(session, t, playlist_id, add, batch)
     session.commit()
     request_export()
-    if not youtube or not pl.origin_url:
-        return
-    steps: dict[str, tuple[int, int]] = {}  # video id: (song, its History entry)
-    if add:  # the video in use
-        for t in tracks:
-            s = preferred_source(session, t)
-            if s is not None and s.platform == "youtube" and s.alive:
-                steps[s.external_id] = (t.id, done[t.id])
-    else:  # every video of the song: the one in use, and an old one that is still there
-        steps = {v: (t.id, done[t.id]) for t in tracks for v in untracked.own_videos(session, t)}
-    if steps:
-        songs = f"“{tracks[0].title}”" if len(tracks) == 1 else f"{len(tracks)} songs"
-        label = f"{'Add' if add else 'Remove'} {songs} {'to' if add else 'from'} “{pl.name}” on YouTube"
-        jobs.submit_tracks("youtube", label, job_change_youtube, [t.id for t in tracks], add, {pl.id: list(steps)},
-                           steps)
 
 
-def job_change_youtube(ctx: jobs.JobContext, _track_ids: list[int], add: bool, changes: dict[int, list[str]],
-                       steps: dict[str, tuple[int, int]] | None = None) -> str:
-    """Videos into YouTube playlists or out of them: {playlist id: [video ids]}. steps: {video id: (song, History
-    entry)}: each change is noted in that entry, for its Undo."""
-    c, done, at, failed, theirs = cfg(), 0, 0, [], []
-    total = sum(map(len, changes.values()))
-    for playlist_id, video_ids in changes.items():
-        with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
-            pl = s.get(Playlist, playlist_id)
-            if pl is None:
-                continue
-            name = pl.name
-            if youtube_account.of_another_channel(c, pl.origin_url):
-                theirs.append(name)
-                at += len(video_ids)
-                continue
-            ctx.progress(at, total, name)
-            try:
-                places = youtube_account.playlist_places(c, pl.origin_url)
-            except youtube_account.AccountError as e:
-                failed.append(f"{name}: {e}")
-                continue
-            for video_id in video_ids:
-                ctx.progress(at, total, name)
-                at += 1
-                had = video_id in places
-                position = min((p for _id, p in places.get(video_id, [])), default=None)
-                error = reason = ""
-                try:
-                    untracked.change_on_youtube(s, c, pl, video_id, add, places)
-                    done += had != add
-                except youtube_account.AccountError as e:
-                    s.rollback()
-                    error, reason = str(e), e.reason
-                    failed.append(f"{name}, {watch_url(video_id)}: {e}")
-                if steps and video_id in steps and (had != add or error):
-                    track_id, action_id = steps[video_id]
-                    history.youtube_step(s, track_id, pl.id, video_id, "insert" if add else "remove", position, error,
-                                         action_id=action_id)
-                    s.commit()
-                if error and reason != "videoNotFound":
-                    break  # it would refuse the others too
-    ctx.progress(total, total, "")
-    text = f"{done} video{'' if done == 1 else 's'} {'added to' if add else 'removed from'} your YouTube playlists."
-    return text + left_alone(theirs) + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
+def _change_playlist(session: Session, track: Track, playlist_id: int, add: bool, batch: str, note=lambda: None) -> None:
+    with history.action(session, track, "playlist_add" if add else "playlist_remove", batch=batch):
+        note()
+        (add_to_playlist if add else remove_from_playlist)(session, playlist_id, track.id)
+
+
+def job_change_playlist(ctx: jobs.JobContext, track_ids: list[int], playlist_id: int, add: bool) -> str:
+    """Songs into a playlist or out of it, on YouTube first."""
+    batch = history.new_batch()
+    with _session() as s:
+        pl = s.get(Playlist, playlist_id)
+        name = pl.name if pl is not None else ""
+
+    def plan(s: Session, track: Track) -> list[Step]:
+        if (pl := s.get(Playlist, playlist_id)) is None:
+            raise Refused("the playlist is gone")
+        return _playlist_steps(s, track, pl, add)
+    text = youtube_first(ctx, "youtube", track_ids, "playlist_add" if add else "playlist_remove", plan,
+                         lambda s, t, note: _change_playlist(s, t, playlist_id, add, batch, note),
+                         lambda n: f"{_songs(n)} {'added to' if add else 'removed from'} “{name}”.")
+    request_export()
+    return text
 
 
 def submit_own_entry(track: Track, link: str) -> str:
@@ -2118,35 +2109,34 @@ def mark_local_only(s: Session, track: Track) -> None:
         track.local_only = True
 
 
-def local_only_on_youtube(on: bool, actions: dict[int, int]) -> None:
-    """The YouTube part of (un)marking songs as local only, in the background: their videos leave the YouTube
-    playlists they are in, or the video in use goes into those of the song's playlists that don't have it.
-    actions: {song: its History entry}, which gets the steps."""
-    changes: dict[int, list[str]] = {}
-    steps: dict[str, tuple[int, int]] = {}
-    access = youtube_access(cfg())
-    with Session(get_engine()) as s:
-        for tid, action_id in actions.items():
-            track = s.get(Track, tid)
-            if track is None:
-                continue
-            src, places = preferred_source(s, track), untracked.on_youtube(s, track)
-            if on:
-                todo = [(pid, video) for video, ids in places.items() for pid in ids]
-            elif src is not None and src.platform == "youtube" and src.alive:
-                missing, _left = untracked.mismatch(s, src, playlists_of(s, tid), places)
-                todo = [(pl.id, src.external_id) for pl in missing if not pl.gone]
-            else:
-                todo = []
-            for pid, video in todo:
-                pl = s.get(Playlist, pid)
-                if pl is not None and pl.origin_url and not access.why:  # (the job leaves other channels' alone)
-                    changes.setdefault(pid, []).append(video)
-                    steps[video] = (tid, action_id)
-    if changes:
-        ids = list(dict.fromkeys(tid for tid, _action in steps.values()))
-        label = f"{'Remove' if on else 'Add'} the videos of {_songs(len(ids))} {'from' if on else 'to'} your YouTube playlists"
-        jobs.submit_tracks("youtube", label, job_change_youtube, ids, not on, changes, steps)
+def _local_only_steps(session: Session, track: Track, on: bool) -> list[Step]:
+    """(Un)marking a song as local only on YouTube: its videos leave the YouTube playlists they are in, or the video in
+    use goes into those of the song's playlists that don't have it."""
+    places = untracked.on_youtube(session, track)
+    if on:
+        if not file_exists(cfg(), audio_file_for(session, track.id)):
+            return []  # (it can't be marked)
+        return _delete_steps(session, track)
+    src = preferred_source(session, track)
+    if src is None or src.platform != "youtube" or not src.alive:
+        return []
+    missing, _left = untracked.mismatch(session, src, playlists_of(session, track.id), places)
+    return [Step(pl.id, src.external_id, True) for pl in missing if not pl.gone]
+
+
+def job_local_only(ctx: jobs.JobContext, track_ids: list[int], on: bool) -> str:
+    """Mark as local only / Remove local only mark, in your YouTube playlists first."""
+    key, batch = "local_only" if on else "local_only_off", history.new_batch() if len(track_ids) > 1 else ""
+
+    def change(s: Session, track: Track, note) -> None:
+        with history.action(s, track, key, batch=batch):
+            note()
+            SONG_ACTIONS[key].change(s, track, "")
+            s.add(track)
+        after_track_change(s, track)
+    return youtube_first(ctx, "youtube", track_ids, key,
+                         lambda s, t: _local_only_steps(s, t, on) if SONG_ACTIONS[key].when(t) else None, change,
+                         lambda n: f"{_songs(n)} {'marked as local only' if on else 'no longer marked as local only'}.")
 
 
 SONG_ACTIONS: dict[str, SongAction] = {
@@ -2202,7 +2192,7 @@ def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk:
                     youtube: bool = False) -> str:
     """Run SONG_ACTIONS[key] for these songs (only those it acts on). Returns what went wrong, "" if nothing.
     bulk (the selection bar): `many` runs it, also for one song. Several songs: changes are one batch in the
-    History, their files follow in the background. youtube: local_only / local_only_off also on YouTube."""
+    History, their files follow in the background. youtube: local_only / local_only_off on YouTube first, in a job."""
     act = SONG_ACTIONS.get(key) or _404()
     tracks = [t for t in (tracks if isinstance(tracks, list) else [tracks]) if act.when is None or act.when(t)]
     if not tracks or (act.one and len(tracks) > 1):
@@ -2212,18 +2202,15 @@ def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk:
     if act.many and (bulk or len(tracks) > 1):
         act.many([t.id for t in tracks])
         return ""
+    if youtube and key in ("local_only", "local_only_off"):
+        on = key == "local_only"
+        with _session() as s:
+            asked = any(_local_only_steps(s, t, on) for track in tracks if (t := s.get(Track, track.id)))
+        if asked:
+            jobs.submit_tracks("youtube", f"{ACTIONS[key][1]}: {_of(tracks)}, also on YouTube", job_local_only, [t.id for t in tracks], on)
+            return ""
     batch = history.new_batch() if len(tracks) > 1 else ""
-    entries: dict[int, int] = {}  # song -> its History entry, for the YouTube steps
-
-    def change(s: Session, track: Track) -> str:
-        was = track.local_only
-        problem = act.change(s, track, text)
-        if youtube and track.local_only != was and (rec := history.current(track.id)) is not None:
-            entries[track.id] = rec.action_id()
-        return problem
-    problems = [song_change(t.id, key, change, batch) for t in tracks]
-    if entries:
-        local_only_on_youtube(key == "local_only", entries)
+    problems = [song_change(t.id, key, lambda s, track: act.change(s, track, text), batch) for t in tracks]
     if len(tracks) == 1:
         with Session(get_engine()) as s:
             if (track := s.get(Track, tracks[0].id)) is not None:
@@ -2546,23 +2533,18 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
                             why_not=yt.why_none(list(lists.values())), left=yt.left_out(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
                          "LibSync goes back to how the song was before.",
-                         "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. YouTube "
-                         "can't take back a video that is gone, and a playlist it sorts itself only gets the video back, "
-                         "not its place. 50 units of the daily quota per change.", ACTIONS["history_undo"][1], [option])
+                         "Unticked, YouTube keeps what LibSync changed there: the song then shows what differs. Ticked, "
+                         "nothing is undone if YouTube refuses: it can't take back a video that is gone. A playlist it "
+                         "sorts itself only gets the video back, not its place. 50 units of the daily quota per change.", ACTIONS["history_undo"][1], [option])
 
 
-def undo_entry(session: Session, act: Action, youtube: bool, batch: str = "") -> str:
-    """Undo of one History entry (raises history.UndoError); youtube: its YouTube steps too, in a job. Returns the
-    note for the page ('' or how to keep an undone search from coming back)."""
-    steps = history.youtube_steps(session, act)
+def undo_entry(session: Session, act: Action, batch: str = "") -> str:
+    """Undo of one History entry in LibSync (raises history.UndoError). Returns the note for the page ('' or how to keep an
+    undone search from coming back)."""
     new = history.undo(session, act, batch)
     session.commit()
-    track = session.get(Track, act.track_id)
-    after_track_change(session, track)
+    after_track_change(session, session.get(Track, act.track_id))
     request_export()
-    if youtube and steps:
-        jobs.submit_tracks("youtube", f"Undo on YouTube: {history.label_of(act)}", job_undo_youtube, [track.id],
-                           steps, new.id)
     base = history.base_of(session, act)
     return UNDO_SEARCH_NOTE if base.key in history.SEARCHES and new.key == "undo" else ""
 
@@ -2570,7 +2552,8 @@ def undo_entry(session: Session, act: Action, youtube: bool, batch: str = "") ->
 @app.post("/tracks/{track_id}/history/{action_id}/undo")
 def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[bool, Form()] = False,
          every: Annotated[bool, Form()] = False):
-    """Undo (or redo) of a History entry; every: of the whole bulk action it belongs to, for all its songs."""
+    """Undo (or redo) of a History entry; every: of the whole bulk action it belongs to, for all its songs. youtube: the
+    entries with YouTube steps in a job, on YouTube first."""
     act = session.get(Action, action_id)
     if act is None or act.track_id != track_id:
         _404()
@@ -2578,60 +2561,54 @@ def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[
     if every and act.batch:
         todo = list(session.exec(select(Action).where(Action.batch == act.batch, Action.undone_by == None)))  # noqa: E711
     batch, note, refused = history.new_batch() if len(todo) > 1 else "", "", []
+    later: dict[int, int] = {}  # song -> its entry, for the job
     for a in todo:
         try:
-            note = undo_entry(session, a, youtube, batch) or note
+            if youtube and history.youtube_steps(session, a):
+                if problem := history.undo_problem(session, a, busy=bool(jobs.pending_for(a.track_id))):
+                    raise history.UndoError(problem)
+                later[a.track_id] = a.id
+                continue
+            note = undo_entry(session, a, batch) or note
         except history.UndoError as e:
             session.rollback()
             if len(todo) == 1:
                 return _back(track_id, str(e))
             t = session.get(Track, a.track_id)
             refused.append(f"{t.title if t else a.track_id}: {e}")
+    if later:
+        jobs.submit_tracks("youtube", f"Undo on YouTube: {history.label_of(act)}", job_undo, list(later), later, batch)
     if refused:
         return _back(track_id, f"Not undone for {len(refused)} of {len(todo)} songs: " + " | ".join(refused[:5]))
     return _back(track_id, note=note)
 
 
-def job_undo_youtube(ctx: jobs.JobContext, track_ids: list[int], steps: list[dict], undo_id: int) -> str:
-    """The YouTube part of an Undo: each step of the entry reversed, newest first (a video LibSync added is taken
-    out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
-    c = cfg()
-    track_id = track_ids[0]
-    places_of: dict[int, dict] = {}
-    with untracked.playlist_lock(*{step["playlist_id"] for step in steps}):  # (read once, changed by this job only)
-        return _undo_youtube_steps(ctx, c, track_id, steps, undo_id, places_of)
+def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int], batch: str) -> str:
+    """Undo of History entries ({song: entry}), on YouTube first: each YouTube step reversed, newest first (a video LibSync
+    added is taken out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
+    with _session() as s:
+        act = s.get(Action, next(iter(entries.values())))
+        label = history.label_of(history.base_of(s, act)) if act is not None else ""
 
+    def entry(s: Session, track: Track) -> Action | None:
+        return s.get(Action, entries[track.id])
 
-def _undo_youtube_steps(ctx: jobs.JobContext, c: Config, track_id: int, steps: list[dict], undo_id: int,
-                        places_of: dict[int, dict]) -> str:
-    done, failed, theirs = 0, [], []
-    for n, step in enumerate(steps):
-        ctx.progress(n, len(steps), "")
-        with _session() as s:
-            pl = s.get(Playlist, step["playlist_id"])
-            if pl is None or not pl.origin_url:
-                failed.append("a playlist that is no longer linked to YouTube")
-                continue
-            if youtube_account.of_another_channel(c, pl.origin_url):
-                theirs.append(pl.name)
-                continue
-            add = step["op"] == "remove"
-            try:
-                if pl.id not in places_of:
-                    places_of[pl.id] = youtube_account.playlist_places(c, pl.origin_url)
-                untracked.change_on_youtube(s, c, pl, step["video_id"], add, places_of[pl.id],
-                                            step.get("position") if add else None)
-                done += 1
-                error = ""
-            except youtube_account.AccountError as e:
-                s.rollback()
-                error = str(e)
-                failed.append(f"{pl.name}, {watch_url(step['video_id'])}: {e}")
-            history.youtube_step(s, track_id, pl.id, step["video_id"], "insert" if add else "remove",
-                                 step.get("position"), error, action_id=undo_id)
-            s.commit()
-    ctx.progress(len(steps), len(steps), "")
-    return f"{done} of {len(steps)} changes undone on YouTube." + left_alone(theirs) + (" Not undone: " + " | ".join(failed[:5]) if failed else "")
+    def plan(s: Session, track: Track) -> list[Step] | None:
+        act = entry(s, track)
+        if act is None:
+            return None
+        if problem := history.undo_problem(s, act):
+            raise Refused(problem)
+        return [Step(x["playlist_id"], x["video_id"], x["op"] == "remove", x.get("position") if x["op"] == "remove" else None)
+                for x in history.youtube_steps(s, act)]
+
+    def change(s: Session, track: Track, note) -> None:
+        new = history.undo(s, entry(s, track), batch, in_job=True)
+        note(new.id)
+        after_track_change(s, track)
+    text = youtube_first(ctx, "youtube", track_ids, "undo", plan, change, lambda n: f"Undone for {_songs(n)}.", f"Undo: {label}")
+    request_export()
+    return text
 
 
 @app.post("/tracks/{track_id}/download")
@@ -2954,68 +2931,56 @@ def forget_wrong_sources(track_id: int, session: SessionDep):
 @app.post("/tracks/{track_id}/merge/{other_id}")
 def merge_songs(track_id: int, other_id: int, session: SessionDep, use_other_file: Annotated[bool, Form()] = False,
                 youtube: Annotated[bool, Form()] = False):
-    """Merge other_id into track_id (duplicates.merge), either way: the page offers both. youtube: the song's video in
-    every YouTube playlist either song's video is in (job_merge_youtube)."""
+    """Merge other_id into track_id (duplicates.merge), either way: the page offers both. youtube: first the song's video in
+    every YouTube playlist either song's video is in (job_merge)."""
     keep, other = session.get(Track, track_id) or _404(), session.get(Track, other_id) or _404()
     if track_id == other_id:
         _404()
     if jobs.pending_for(track_id) or jobs.pending_for(other_id):
         return _back(track_id, "One of the two songs is still being worked on: try again in a moment")
-    plan, _foreign = merge_youtube(session, keep, other, youtube_access(cfg())) if youtube else ({}, [])
-    title = keep.title
-    with history.action(session, keep, "dup_merge") as rec:
-        left = duplicates.merge(session, keep, other, use_other_file)
-        action_id = rec.action_id()
-    session.commit()
-    _recycle(session, left)  # before the song's file is renamed: it may take that name
-    after_track_change(session, keep)
-    if plan:
-        jobs.submit_tracks("youtube", f"Merge on YouTube: {title}", job_merge_youtube, [track_id], plan, action_id)
-    check_duplicates()
+    access = YouTubeAccess(foreign=youtube_access(cfg()).foreign)  # (a sign-in that ended since: the job says so)
+    if youtube and merge_youtube(session, keep, other, access)[0]:
+        jobs.submit_tracks("youtube", f"Merge into {keep.title}, also on YouTube", job_merge, [track_id, other_id], use_other_file,
+                           quick=True)
+        return _back(track_id)
+    _merge(session, keep, other, use_other_file)
     return _back(track_id)
 
 
-def job_merge_youtube(ctx: jobs.JobContext, track_ids: list[int], plan: dict[int, dict], action_id: int) -> str:
-    """The YouTube part of a merge (duplicates.youtube_plan), playlist by playlist: the song's video goes to the place of
-    the old ones, then they are taken out. If it can't go in, the old ones stay. Each step is a row of the merge entry."""
-    c, done, at, failed, theirs = cfg(), 0, 0, [], []
-    for playlist_id, step in plan.items():
-        playlist_id = int(playlist_id)
-        with untracked.playlist_lock(playlist_id), _session() as s:  # (no other change of it meanwhile)
-            pl = s.get(Playlist, playlist_id)
-            if pl is None:
-                continue
-            ctx.progress(at, len(plan), pl.name)
-            at += 1
-            if youtube_account.of_another_channel(c, pl.origin_url):  # (known since the confirmation)
-                theirs.append(pl.name)
-                continue
-            try:
-                places = youtube_account.playlist_places(c, pl.origin_url)
-            except youtube_account.AccountError as e:
-                failed.append(f"{pl.name}: {e}")
-                continue
-            position = min((p for v in step["remove"] for _id, p in places.get(v, [])), default=None)
-            todo = [("insert", step["insert"])] if step["insert"] and step["insert"] not in places else []
-            for op, video_id in todo + [("remove", v) for v in step["remove"]]:
-                add, had = op == "insert", video_id in places
-                where = position if add else min((p for _id, p in places.get(video_id, [])), default=None)
-                error = ""
-                try:
-                    untracked.change_on_youtube(s, c, pl, video_id, add, places, position if add else None)
-                    done += had != add
-                except youtube_account.AccountError as e:
-                    s.rollback()
-                    error = str(e)
-                    failed.append(f"{pl.name}, {watch_url(video_id)}: {e}")
-                if had != add or error:
-                    history.youtube_step(s, track_ids[0], pl.id, video_id, op, where, error, action_id=action_id)
-                    s.commit()
-                if error:
-                    break  # (the song's video isn't in: the old one stays)
-    ctx.progress(len(plan), len(plan), "")
-    text = f"{done} change{'' if done == 1 else 's'} in your YouTube playlists."
-    return text + left_alone(theirs) + (" Not changed on YouTube: " + " | ".join(failed[:8]) if failed else "")
+def _merge(session: Session, keep: Track, other: Track, use_other_file: bool, note=lambda: None) -> None:
+    with history.action(session, keep, "dup_merge"):
+        note()
+        left = duplicates.merge(session, keep, other, use_other_file)
+    session.commit()
+    _recycle(session, left)  # before the song's file is renamed: it may take that name
+    after_track_change(session, keep)
+    check_duplicates()
+
+
+def job_merge(ctx: jobs.JobContext, track_ids: list[int], use_other_file: bool) -> str:
+    """A merge, on YouTube first (duplicates.youtube_plan), playlist by playlist: the song's video goes to the place of the old
+    ones, then they are taken out. If YouTube refuses, the two songs stay as they are. track_ids: [the song that stays, the other]."""
+    keep_id, other_id = track_ids
+
+    def the_other(s: Session) -> Track:
+        if (other := s.get(Track, other_id)) is None:
+            raise Refused("the other song is gone")
+        return other
+
+    def plan(s: Session, keep: Track) -> list[Step]:
+        lists, _none = merge_youtube(s, keep, the_other(s), YouTubeAccess())  # (as things are now, and all playlists)
+        steps = []
+        for pid, step in lists.items():
+            old = tuple(step["remove"])
+            steps += [Step(pid, step["insert"], True, place_of=old)] if step["insert"] else []
+            steps += [Step(pid, video, False) for video in old]
+        return steps
+    with contextlib.ExitStack() as both:
+        for tid in sorted(track_ids):
+            both.enter_context(jobs.track_scope("youtube", tid, ctx))
+        return youtube_first(ctx, "youtube", [keep_id], "dup_merge", plan,
+                             lambda s, keep, note: _merge(s, keep, the_other(s), use_other_file, note),
+                             lambda _n: "Merged.")
 
 
 @app.post("/tracks/{track_id}/duplicate/{other_id}/{action}")

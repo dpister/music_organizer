@@ -348,6 +348,7 @@ def replaceable(session: Session, track: Track, new: Source | None = None) -> li
 
 
 _playlist_locks: dict[int, threading.RLock] = {}
+_playlist_uses: dict[int, int] = {}  # how often each lock was taken
 _playlist_locks_guard = threading.Lock()
 
 
@@ -368,10 +369,18 @@ def playlist_lock(*playlist_ids: int):
                 while not lock.acquire(timeout=0.5):
                     jobs.check_stop()
             taken.append(lock)
+        for i in ids:
+            _playlist_uses[i] = _playlist_uses.get(i, 0) + 1
         yield
     finally:
         for lock in reversed(taken):
             lock.release()
+
+
+def playlist_uses(playlist_id: int) -> int:
+    """How often playlist_lock was taken for it: the same number as before (+1 for your own) means that no other change
+    came between."""
+    return _playlist_uses.get(playlist_id, 0)
 
 
 def replace_on_youtube(session: Session, cfg: Config, track: Track, new: Source) -> tuple[list[str], list[str]]:

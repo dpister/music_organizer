@@ -68,8 +68,8 @@ of …*.
   ([history.md](history.md#merged-songs)).
 
 ### YouTube (*Also on YouTube…*, `youtube=true`)
-Always shown, unticked, greyed out without a working sign-in or when there is nothing to change. Planned before the merge
-(`app.merge_youtube` → `duplicates.youtube_plan`, a pure function), done by `app.job_merge_youtube`, per YouTube playlist
+Always shown, unticked, greyed out without a working sign-in or when there is nothing to change. Planned from how the songs are when the job runs
+(`app.merge_youtube` → `duplicates.youtube_plan`, a pure function), done by `app.job_merge` before the songs are merged ([order](youtube-account.md#order-youtube-first-then-libsync); if YouTube refuses, both songs stay), per YouTube playlist
 whose LibSync playlist has the kept song:
 | The YouTube playlist has | Change |
 |---|---|

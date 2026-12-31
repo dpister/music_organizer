@@ -478,20 +478,29 @@ def test_delete_untracked_videos(env, session, monkeypatch):
 
 class FakeYouTube:
     """The playlist items of the YouTube Data API: {playlist id: [(item id, video id)]}. The daily check of every
-    video (videos.list) is refused, so it changes nothing in these tests. Every playlist is the channel's own."""
+    video (videos.list) is refused, so it changes nothing in these tests. Every playlist is the channel's own, but those
+    the sign-in's file has as foreign. ended: Google ended the sign-in."""
 
     def __init__(self, **playlists):
         self.playlists, self.calls, self.refuse = playlists, [], {}
+        self.tokens, self.ended = 0, False
 
     def get_bytes(self, url, provider, *a, method=None, data=None, **kw):
         q = {k: v[0] for k, v in parse_qs(urlsplit(url).query).items()}
         if "/youtube/v3/videos?" in url:
             raise urllib.error.HTTPError(url, 403, "no", None, io.BytesIO(json.dumps(
                 {"error": {"message": "not in this test", "errors": [{"reason": "forbidden"}]}}).encode()))
+        if url == youtube_account.TOKEN:
+            self.tokens += 1
+            if self.ended:
+                raise urllib.error.HTTPError(url, 400, "no", None, io.BytesIO(b'{"error": "invalid_grant"}'))
+            return json.dumps({"access_token": "AT", "expires_in": 3600}).encode()
         if "/channels?" in url:
             return json.dumps({"items": [{"id": "UC1", "snippet": {"title": "Me"}}]}).encode()
         if "/playlists?" in url:
-            return json.dumps({"items": [{"id": i, "snippet": {"channelId": "UC1"}} for i in q["id"].split(",")]}).encode()
+            foreign = json.loads(youtube_account._file().read_text(encoding="utf-8")).get("foreign") or []
+            return json.dumps({"items": [{"id": i, "snippet": {"channelId": "UC2" if i in foreign else "UC1"}}
+                                         for i in q["id"].split(",")]}).encode()
         snippet = json.loads(data)["snippet"] if data else {}
         self.calls.append(method)
         reason = self.refuse.get("SORTED" if method == "POST" and "position" in snippet and "SORTED" in self.refuse else method)
@@ -751,15 +760,12 @@ def test_playlist_changes_on_youtube_too(env, session, linked):
         client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "youtube": "true"})
         jobs.wait_idle()
         assert yt.videos() == ["x1"]
-        # refused: in the playlist here, not there; the jobs panel says why
+        # refused: neither there nor here; the jobs panel says why
         yt.refuse["POST"] = "forbidden"
         client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "member": "true", "youtube": "true"})
         jobs.wait_idle()
-        assert "Not changed on YouTube" in client.get("/jobs").text
-        assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
-        yt.refuse.clear()
-        client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": [t.id], "youtube": "true"})
-        jobs.wait_idle()
+        assert "Nothing changed for “LiSA - Gurenge”".replace("LiSA - ", "") in client.get("/jobs").text
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
     session.expire_all()
     assert playlist_names_for(session, t.id) == [] and yt.videos() == ["x1"]
 
@@ -1566,14 +1572,17 @@ def test_undo_a_playlist_change_on_youtube_too(env, session, linked):
 
 
 def test_several_videos_into_one_youtube_playlist(env, session, linked):
-    """The job's progress and a video's place were one variable: the second video of a playlist failed."""
+    """Each song is changed in LibSync right after its video; the playlist is read once for all of them."""
     _t, pl, yt = linked
-
-    class Ctx:
-        def progress(self, *a):
-            pass
-    text = app_module.job_change_youtube(Ctx(), [], True, {pl.id: ["v1", "v2"]})
-    assert text.startswith("2 videos added") and yt.videos() == ["x1", A, "v1", "v2"]
+    import_entries(session, env, [entry("v1", "One - Uno"), entry("v2", "Two - Dos")],
+                   create_playlist(session, "Here only"), fetch_covers=False)
+    session.commit()
+    ids = [session.exec(select(Source.track_id).where(Source.external_id == v)).one() for v in ("v1", "v2")]
+    with TestClient(app) as client:
+        client.post("/tracks/bulk-playlist", data={"playlist_id": pl.id, "ids": ids, "member": "true", "youtube": "true"})
+        jobs.wait_idle()
+        assert "2 songs added to “Mine”. 2 videos added to your YouTube playlists." in client.get("/jobs").text
+    assert yt.videos() == ["x1", A, "v1", "v2"] and yt.calls.count("GET") == 1 and yt.tokens == 1
 
 
 def test_changes_of_one_youtube_playlist_wait_for_each_other(env):

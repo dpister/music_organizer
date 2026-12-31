@@ -52,7 +52,7 @@ up a call to another. The limits are per computer (IP address, key), not per con
 | AnisongDB | 1 s | 40 | 3 000 | ours |
 | VocaDB | 1 s | 40 | 2 000 | ours |
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (avoids blocks) |
-| YouTube Data API | 0.2 s | 60 | 1 000 | 10 000 units/day per project; read 1 unit per 50 entries, insert/delete 50 |
+| YouTube Data API | 0.2 s | 60 | 1 000 | 10 000 units/day per project; read 1 unit per 50 entries, insert/delete 50; 2 or more before a job changes your playlists (channel, owners) |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | 60 / h without account |
 | Wayback Machine | 1 s | 15 | 500 | ours (slows busy clients) |

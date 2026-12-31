@@ -9,7 +9,7 @@ The song's state is read before and after the action (`snapshot`). What differs 
 Undo puts back the "before" of every row, if each part is still as the action left it and no later action that is in
 effect changed it too. The undo is an action of its own (undo_of): undoing it is a redo. Old covers and files that
 an action replaced are kept on this computer (local_dir()/history) for KEEP_DAYS, so that Undo can bring them back.
-YouTube steps are rows too (kind youtube): they are undone on YouTube only when you ask for it (app.job_undo_youtube).
+YouTube steps are rows too (kind youtube): they are undone on YouTube only when you ask for it (app.job_undo).
 docs/history.md says what is kept and what can be undone.
 """
 from __future__ import annotations
@@ -585,11 +585,11 @@ def _merged_page(session: Session, acts: list[Action]) -> list[dict]:
 
 # ---------------- Undo ----------------
 
-def undo(session: Session, act: Action, batch: str = "") -> Action:
+def undo(session: Session, act: Action, batch: str = "", in_job: bool = False) -> Action:
     """Put back what the entry changed, as a new entry (an undo; of an undo: a redo). Raises UndoError. The caller
-    commits, then brings the file up to date (app.after_track_change)."""
+    commits, then brings the file up to date (app.after_track_change). in_job: the job that works on the song does it."""
     from music_organizer.services import jobs  # noqa: PLC0415
-    problem = undo_problem(session, act, busy=bool(jobs.pending_for(act.track_id)))
+    problem = undo_problem(session, act, busy=not in_job and bool(jobs.pending_for(act.track_id)))
     if problem:
         raise UndoError(problem)
     track = session.get(Track, act.track_id)

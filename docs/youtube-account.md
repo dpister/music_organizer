@@ -12,15 +12,27 @@ Only these, each after a confirmation:
   connection, sign-in: not `AccountError.refused`) stops the job.
 - *Replace Video on YouTube* (source window, a row's Video menu, Actions box: `app.job_replace_on_youtube`, stops when the
   quota is used up; `untracked.replace_on_youtube`).
-- Adding / removing / deleting songs with YouTube ticked in the confirmation (`app.change_playlist`, `app._delete` →
-  `app.job_change_youtube` → `untracked.change_on_youtube`): reads the playlist, changes only what isn't so yet, notes
-  every step at once; if YouTube refuses one, the rest of that playlist isn't tried.
-- Marking songs as local only, or removing the mark, with the YouTube box ticked (`app.local_only_on_youtube` →
-  `app.job_change_youtube`).
-- Merging two songs with *Also on YouTube* ticked (`app.job_merge_youtube`,
-  [duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue)).
-- Undo of an entry with YouTube steps, with *Also undo on YouTube* ticked (unticked by default; `app.job_undo_youtube`,
-  [history.md](history.md#youtube)).
+- With YouTube ticked in the confirmation, in the [order below](#order-youtube-first-then-libsync):
+  - adding / removing songs (`app.job_change_playlist`), *Delete Song* (`app.job_delete`)
+  - *Mark as local only* / *Remove local only mark* (`app.job_local_only`)
+  - merging two songs (`app.job_merge`, [duplicates.md](duplicates.md#youtube-also-on-youtube-youtubetrue))
+  - Undo of an entry with YouTube steps (`app.job_undo`, [history.md](history.md#youtube))
+
+## Order: YouTube first, then LibSync
+`services/youtube_first.YouTubeFirst`, one job per action; with YouTube unticked, or nothing to change there, LibSync
+changes at once.
+1. Before the first change: a new access token (about an hour) and the owners (`refresh_account(new_token=True)`).
+2. Per song: its steps on YouTube, worked out from how things are now (`plan`). All its playlists are read before the
+   first one is changed; only what isn't so yet is changed (`untracked.change_on_youtube`).
+3. Only when all steps are done: the change in LibSync (`change`), in one History entry with the steps.
+
+- **YouTube doesn't do it:** the song stays as it is in LibSync, the job's message names it and why; nothing done at all:
+  the job failed. A refusal (`AccountError.refused`) holds for that playlist (`videoNotFound`: for that video), anything else
+  (quota, no connection, sign-in) for all songs that are left. Songs with nothing to change on YouTube are changed all the same.
+- **Half done** (a song in several playlists, or a stopped job): unchanged in LibSync, the message names the playlists, the
+  steps are an entry of its History. The same action again does the rest.
+- Meanwhile the song shows *Working…* (Video) and is as before; the song and playlist pages look again until it is done.
+- Not in this order's jobs, but the same order: *Replace Video on YouTube*.
 
 Every step is noted in the song's History entry too (playlist, video, insert or remove, position).
 

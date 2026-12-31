@@ -32,7 +32,7 @@ after 30 s.
 
 ## Not replayed
 Downloads (download first, write after), `job_compare_sources` (short sessions), YouTube changes (commit after each
-step), imports (`import_entry` goes online before it writes; each video committed).
+step, LibSync after the last: `youtube_first.py`), imports (`import_entry` goes online before it writes; each video committed).
 
 ## The guard
 `http.acquire` / `get_bytes` call `replay.guard()`: outside a unit, an online call with a write open is logged once per

@@ -85,7 +85,7 @@ Only the cover (and the one in the file) changes.
 ## Video
 **Mark as local only / Remove local only mark** (`app.mark_local_only`): sets / clears `Track.local_only`. Only for songs with
 an audio file; sources, names, LibSync playlists and the other parts stay. Reset Song ends it too. Signed in, the
-confirmation has an unticked box (`ask_local_only`, `local_only_on_youtube`): remove its videos from the YouTube
+confirmation has an unticked box (`ask_local_only`, `job_local_only`: YouTube first): remove its videos from the YouTube
 playlists / add its video to those of its playlists that don't have it (at the end).
 
 ## Audio File
@@ -109,11 +109,11 @@ deleted when the job ends (`app.job_delete`). No Undo; a new import makes a new 
 - **Keep the file:** stays as an untracked file, tags (incl. `LIBSYNC`) written first so a re-import is the same song.
   Unticked: Recycle Bin; a file that can't be deleted stays (jobs panel says why).
 - **Keep the video in your YouTube playlist:** listed as untracked. Unticked (needs sign-in): removed from your
-  playlists (`app.job_change_youtube`).
+  playlists first (`app.job_delete`); if YouTube refuses, the song isn't deleted.
 
 ### Adding to / removing from a playlist (`app.change_playlist`)
-From the row's playlist menu, Actions box, song page, playlist page. LibSync changes at once. For a playlist from
+From the row's playlist menu, Actions box, song page, playlist page. LibSync changes at once (YouTube ticked: in the job). For a playlist from
 YouTube the confirmation has an unticked box (`ask_playlist`): **also remove from / add to the YouTube playlist** (every
-video of the song in it / its video at the end), in the background (Video shows "Checking…"). Unticked or refused →
-*Still in playlist* / *Not in playlist*. Greyed out with the reason: not signed in, no video, video gone. No question
+video of the song in it / its video at the end), in a job that changes YouTube first and then LibSync (Video shows
+*Working…*). Unticked → *Still in playlist* / *Not in playlist*; refused → nothing changes. Greyed out with the reason: not signed in, no video, video gone. No question
 when the video is in the YouTube playlist anyway, or for a LibSync-only playlist. Details: [youtube-account.md](youtube-account.md).
