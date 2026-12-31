@@ -1022,7 +1022,7 @@ def test_a_song_without_a_video_in_a_youtube_playlist(env, session, tmp_path):
 
 # ---------- a playlist that is private or deleted; another link ----------
 
-def test_a_gone_playlist_counts_as_empty(env, session, linked, monkeypatch):
+def test_a_gone_playlist_is_a_local_playlist(env, session, linked, monkeypatch):
     """Only YouTube's answer counts (test_unreadable_playlist…: offline changes nothing). Readable again: as before."""
     t, pl, _yt = linked
     said = ["ERROR: [youtube:tab] PL1: YouTube said: The playlist does not exist."]
@@ -1040,11 +1040,13 @@ def test_a_gone_playlist_counts_as_empty(env, session, linked, monkeypatch):
     with TestClient(app) as client:
         client.post("/import/check")
         jobs.wait_idle()
-        assert "Private or deleted, so it counts as empty: Mine" in client.get("/jobs").text
-        assert "is private or deleted. It counts as empty" in client.get("/").text
-        assert "private or deleted" in client.get("/playlists").text and "paste its new link" in client.get(f"/playlists/{pl.id}").text
-        assert "Not in playlist" in client.get(f"/tracks/{t.id}/row").text
+        assert "Invalid link (private or deleted), so a local playlist: Mine" in client.get("/jobs").text
+        assert "Invalid link" in client.get("/playlists").text and "Local playlist" in client.get("/playlists").text
+        assert "Also add it to the YouTube playlist" not in client.get(f"/tracks/{t.id}").text
+        assert "this YouTube playlist is private or deleted" in client.get(f"/playlists/{pl.id}").text
+        assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
         session.expire_all()
+        assert app_module._playlist_steps(session, t, pl, True) == [] == app_module._playlist_steps(session, t, pl, False)
         assert playlist_names_for(session, t.id) == ["Mine"] and untracked.listed(session, env) == []
         said[0] = "ERROR: Unable to download API page: no connection"
         r = untracked.check_playlists(session, env)
@@ -1052,7 +1054,70 @@ def test_a_gone_playlist_counts_as_empty(env, session, linked, monkeypatch):
         said.clear()
         untracked.check_playlists(session, env)
         assert not pl.gone and "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
-        assert "private or deleted" not in client.get("/").text
+        assert "Invalid link" not in client.get("/playlists").text and "Local playlist" not in client.get("/playlists").text
+
+
+@pytest.mark.parametrize("label", ["Video gone", "Blocked here", "Members only", "Couldn't verify", "No Video"])
+def test_the_video_does_not_matter_in_local_playlists(env, session, label):
+    """Same label, green and dashed, nothing to resolve; as before with one linked playlist, or without its file."""
+    t = song(session, env)
+    linked_pl, local = session.exec(select(Playlist)).one(), create_playlist(session, "Folder")
+    src = session.get(Source, t.preferred_source_id)
+    if label == "No Video":
+        for f in session.exec(select(AudioFile)):
+            f.source_id = None
+        t.preferred_source_id = None
+        session.flush()
+        session.delete(src)
+    elif label.startswith("Couldn"):
+        src.last_checked = None
+    else:
+        src.alive, src.video_state = False, {"Video gone": "gone", "Blocked here": "blocked", "Members only": "members"}[label]
+    session.add(PlaylistEntry(playlist_id=local.id, track_id=t.id))
+    session.commit()
+
+    def video():
+        """(quiet?, does the Video part make it unresolved?)"""
+        session.expire_all()
+        r = app_module.track_view(session, env, session.get(Track, t.id))
+        return r["quiet"], r["unresolved"]
+    t.db_status, t.db_dirty, t.user_approved, t.data_approved, t.cover_source, t.data_status = "matched", False, True, True, "none", ""
+    session.commit()
+    assert video() == (False, True)  # also in "Mine", which has a link
+    linked_pl.gone = True
+    session.commit()
+    assert video() == (True, False)
+    with TestClient(app) as client:
+        page = client.get(f"/tracks/{t.id}/row").text + client.get(f"/playlists/{local.id}").text
+        assert label in page and page.count("Not needed: the song has its audio file") == 2
+    linked_pl.gone = False
+    session.commit()
+    assert video() == (False, True)
+    linked_pl.origin_url = ""
+    session.commit()
+    assert video() == (True, False)
+    (env.library_path / audio_file_for(session, t.id).path).unlink()
+    assert video() == (False, True)
+
+
+def test_import_into_a_playlist_name_that_exists(env, session):
+    """What the Import page asks: into the playlist of that name, or into a new one, "name (2)"."""
+    pl = create_playlist(session, "Folder")
+    create_playlist(session, "folder (2)")
+    session.commit()
+    assert app_module._chosen_playlists(session, [], " folder ", "add") == [pl.id]
+    assert app_module._chosen_playlists(session, [], "Folder", "") == [pl.id]
+    new, = app_module._chosen_playlists(session, [], "Folder", "new")
+    assert session.get(Playlist, new).name == "Folder (3)"
+    batch = "0123456789abcdef"
+    with TestClient(app) as client:
+        data = make_mp3(local_dir() / "x.mp3").read_bytes()
+        client.post("/import/upload", params={"batch": batch, "n": 0, "name": "LiSA - Crossing Field.mp3"}, content=data)
+        client.post("/import/files", data={"batch": batch, "new_playlist": "Folder", "same_name": "new"})
+        jobs.wait_idle()
+    session.expire_all()
+    t = session.exec(select(Track)).one()
+    assert playlist_names_for(session, t.id) == ["Folder (4)"]
 
 
 def test_change_the_link_of_a_playlist(env, session, linked, monkeypatch):
@@ -1075,7 +1140,7 @@ def test_change_the_link_of_a_playlist(env, session, linked, monkeypatch):
         assert pl.origin_url == "https://www.youtube.com/playlist?list=PLcopy" and pl.origin_url in read
         assert sorted(r.key for r in session.exec(select(Untracked).where(Untracked.kind == "video"))) == [A, C]
         assert "Not in playlist" not in client.get(f"/tracks/{t.id}/row").text
-        post("")  # only in LibSync
+        post("")  # a local playlist
         jobs.wait_idle()
         session.expire_all()
         assert pl.origin_url == "" and playlist_names_for(session, t.id) == ["Mine"]

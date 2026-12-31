@@ -100,15 +100,33 @@
     Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this audio file?') : `Delete ${rows.length} songs?`,
       confirmText: text.join(' '), confirmNote: note.join(' '), confirmLeft: left.join('\n'), confirmOk: 'Delete'});
   }
+  // A typed playlist name that exists already: into a new playlist or into that one? (same_name)
+  function askSameName(form, typed) {
+    const boxes = [...form.querySelectorAll('[name=playlist_ids]')], nameOf = b => b.closest('label').textContent.trim();
+    const there = boxes.find(b => nameOf(b).toLowerCase() === typed.toLowerCase());
+    if (!there) return false;
+    const taken = boxes.map(b => nameOf(b).toLowerCase());
+    let n = 2;
+    while (taken.includes(`${typed} (${n})`.toLowerCase())) n++;  // (library.free_playlist_name)
+    Object.assign(form.dataset, {confirm: 'This playlist already exists', confirmOk: 'Import', confirmAdds: '', confirmLeft: '',
+      confirmText: `There is already a playlist called “${nameOf(there)}”. Where do the songs go?`,
+      confirmNote: there.hasAttribute('data-linked') ? `“${nameOf(there)}” has a YouTube playlist. Nothing is added there: songs whose video isn't in it show “Not in playlist”.` : '',
+      confirmOptions: JSON.stringify([{name: 'same_name', value: 'new', label: `Into a new playlist, “${typed} (${n})”`, ticked: true},
+                                      {name: 'same_name', value: 'add', label: `Into the existing playlist “${nameOf(there)}”`}])});
+    return true;
+  }
   // Files imported into no playlist: ask first. (A video goes into its YouTube playlist, a missing file to its song.)
   // On window: before the confirmation window's own listener, which reads data-confirm.
   addEventListener('submit', e => {
     const form = e.target, untracked = form.closest('#untracked');
     if (form.id !== 'fileimport' && !untracked) return;
     const rows = !untracked ? [] : e.submitter && e.submitter.name === 'only' ? [e.submitter.closest('tr')] : tickedRows(untracked);
+    delete form.dataset.confirmOptions; delete form.dataset.confirmAdds;  // (of a question before this one)
     if (e.submitter && (e.submitter.getAttribute('formaction') || '').endsWith('/delete')) { askDelete(e, form, untracked, rows); return; }
     const n = untracked ? rows.filter(r => r.hasAttribute('data-newfile')).length : form.dataset.files;
-    const chosen = form.elements.new_playlist.value.trim() || form.querySelector('[name=playlist_ids]:checked');
+    const typed = form.elements.new_playlist.value.trim();
+    if (typed && askSameName(form, typed)) return;
+    const chosen = typed || form.querySelector('[name=playlist_ids]:checked');
     if (chosen || !+n) { delete form.dataset.confirm; return; }
     Object.assign(form.dataset, {confirm: 'Import without a playlist?', confirmOk: 'Import',
       confirmText: `${n === 1 || n === '1' ? 'The song is' : n + ' songs are'} added to the library, but to no playlist.`,

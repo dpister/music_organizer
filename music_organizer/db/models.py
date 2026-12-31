@@ -175,9 +175,14 @@ class Playlist(SQLModel, table=True):
     default_category: str = ""
     checked_at: datetime | None = None  # last compared with the YouTube playlist (services/untracked.py)
     video_count: int | None = None  # how many videos it had then (None: its videos weren't kept yet)
-    # YouTube says that the playlist doesn't exist (private or deleted: it doesn't tell which). It counts as empty.
+    # YouTube says that the playlist doesn't exist (private or deleted: it doesn't tell which): an invalid link.
     gone: bool = False
     created_at: datetime = Field(default_factory=utcnow)
+
+    @property
+    def only_here(self) -> bool:
+        """A local playlist: no link, or an invalid one. No YouTube playlist to compare with or to change."""
+        return not self.origin_url or self.gone
 
 
 class PlaylistEntry(SQLModel, table=True):

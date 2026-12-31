@@ -316,7 +316,7 @@ table.outagelist td, table.outagelist th { padding: 6px 12px; text-align: left; 
 .outageline { display: flex; gap: 6px; align-items: flex-start; margin-top: 6px; }
 .outageline > span { flex: 1; }
 dialog.dialog h3 { margin-top: 0; }
-.plgone { color: var(--warn); }
+.plgone { color: var(--bad); }
 .pllink { margin: 8px 0; flex-wrap: nowrap; }
 .pllink input { flex: 1; min-width: 0; max-width: 560px; }
 .pill.filefrom { color: var(--good); border-color: var(--good); white-space: nowrap; }

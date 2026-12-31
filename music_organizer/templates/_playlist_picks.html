@@ -3,7 +3,7 @@
 <div class="stack tight plpicks">
   <strong class="small">Add to playlists</strong>
   <div class="pickrow">
-    <div class="chips">{% for p in playlists %}<label class="chip pick"><input type="checkbox" name="playlist_ids" value="{{ p.id }}">{{ p.name }}</label>{% endfor %}</div>
+    <div class="chips">{% for p in playlists %}<label class="chip pick"><input type="checkbox" name="playlist_ids" value="{{ p.id }}"{% if not p.only_here %} data-linked{% endif %}>{{ p.name }}</label>{% endfor %}</div>
     <details class="menu" hidden>
       <summary class="btnlike"><span class="picked">Choose playlists</span> {{ icon('chevron-down', 'caret') }}</summary>
       <div class="menu-list"></div>

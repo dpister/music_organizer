@@ -1,5 +1,5 @@
 {% set t = r.t %}
-<tr id="track-{{ t.id }}" class="{% if r.dead and not r.local_only %}dead{% elif r.unresolved %}review{% endif %}"
+<tr id="track-{{ t.id }}" class="{% if r.dead and not r.local_only and not r.quiet %}dead{% elif r.unresolved %}review{% endif %}"
     {% if r.pending %}hx-get="/tracks/{{ t.id }}/row" hx-trigger="every 1500ms [!this.querySelector('td.editing, details[open]')]" hx-swap="outerHTML"{% endif %}>{# work in progress: refresh this row until it is done, but not while you edit a cell of it or have one of its menus open (edits go through while a job works on the song) #}
   <td><input type="checkbox" class="sel" name="ids" value="{{ t.id }}" form="bulk" data-acts="{{ bulk_actions(r)|join(' ') }}"
              data-pls="{% for p in playlists if p.name in r.playlists %}{{ p.id }}{% if not loop.last %},{% endif %}{% endfor %}"{% if t.cover_path and t.cover_source == 'manual' %} data-owncover{% endif %}{% for on, mark in [(true, "data-ytremove"), (false, "data-ytadd")] %}{% set lists, why = local_only_lists(yt, on, r) %}{% if lists and not why %} {{ mark }}{% endif %}{% endfor %}></td>

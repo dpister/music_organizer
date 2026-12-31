@@ -11,7 +11,7 @@ from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Playlist, Source, Track, utcnow
 from music_organizer.metadata import http
 from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
-from music_organizer.services.library import add_to_playlist, create_playlist
+from music_organizer.services.library import add_to_playlist, create_playlist, free_playlist_name
 from music_organizer.services.naming import detect
 from music_organizer.sources.ytdlp import base_opts, entry_is_dead, entry_state, has_cookies, watch_url
 
@@ -204,10 +204,7 @@ def import_playlist(session: Session, cfg: Config, url: str, name: str = "",
     playlist = session.exec(select(Playlist).where(Playlist.origin_url == url)).first()
     if playlist is None:
         base = (name or info.get("title") or "Imported playlist").strip()
-        candidate, n = base, 2
-        while session.exec(select(Playlist).where(Playlist.name == candidate)).first():
-            candidate, n = f"{base} ({n})", n + 1
-        playlist = create_playlist(session, candidate, origin_url=url)
+        playlist = create_playlist(session, free_playlist_name(session, base), origin_url=url)
         session.commit()
     report = import_entries(session, cfg, entries, playlist, progress)
     from music_organizer.services.untracked import compare  # noqa: PLC0415 - (untracked imports this module)

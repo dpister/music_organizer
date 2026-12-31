@@ -10,6 +10,8 @@
     <button type="button" hx-post="/tracks/{{ tid }}/act/{{ action }}" {% if swap == 'none' %}hx-swap="none" data-stay{% else %}{{ swap_row|safe }}{% endif %} {% if off %}title="Not possible now: {{ off }}" disabled{% elif tip %}title="{{ tip }}"{% endif %} {{ ask }}>{{ label }}</button>
   {%- endmacro %}
   {% set asks_first %}data-asks="{{ search_needs(t, cfg) }}"{% endset %}
+{# r.quiet: the video doesn't matter, the song is downloaded and only in local playlists #}
+{% set quiet_tip = '. Not needed: the song has its audio file and is only in local playlists' if r.quiet else '' %}
   <div class="steps">
   {# 1. Video #}
   {% set add_help = 'Paste the link of a source of this song (YouTube, SoundCloud, Bandcamp). It becomes the song\'s video' ~ ('; the names stay those of the video that is gone' if r.dead else '') %}
@@ -18,13 +20,13 @@
   {% else %}
   <details class="menu">
     {% if r.local_only %}<summary class="step ok alt" title="You said the audio file is enough: no video is needed{{ ' (its video is gone: ' ~ r.video ~ ')' if r.dead }}">Local only {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif r.dead %}<summary class="step bad" title="{{ r.video }}: {{ r.src.unavailable_reason }}{% if r.src.title %}. It was: {{ r.src.title }}{% if r.src.uploader %} ({{ r.src.uploader }}){% endif %}{% endif %}">{{ r.video }}{% if r.suggested %} ({{ r.suggested|length }}){% endif %} {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.dead %}<summary class="step {{ 'ok alt' if r.quiet else 'bad' }}" title="{{ r.video }}: {{ r.src.unavailable_reason }}{% if r.src.title %}. It was: {{ r.src.title }}{% if r.src.uploader %} ({{ r.src.uploader }}){% endif %}{% endif %}{{ quiet_tip }}">{{ r.video }}{% if r.suggested %} ({{ r.suggested|length }}){% endif %} {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.age %}<summary class="step {{ 'ok' if r.cookies or r.has_file else 'todo' }}" title="{{ 'The video is 18+: it downloads with the YouTube cookies in Settings' if r.cookies else 'The video is 18+: YouTube only plays it to a signed-in, age-verified account. ' ~ ('Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and download Deno') ~ ' in Settings, or use another source' }}">18+ {{ icon('chevron-down', 'caret') }}</summary>
-    {% elif r.unchecked %}<summary class="step todo" title="YouTube couldn't be asked about this video yet: it may be gone. Check Video asks">Couldn't verify {{ icon('chevron-down', 'caret') }}</summary>
+    {% elif r.unchecked %}<summary class="step {{ 'ok alt' if r.quiet else 'todo' }}" title="YouTube couldn't be asked about this video yet: it may be gone{{ quiet_tip }}. Check Video asks">Couldn't verify {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.missing and r.src %}<summary class="step todo" title="The video is on YouTube, but not in your YouTube playlist {{ r.missing|join(', ') }}">Not in playlist {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.left %}<summary class="step todo" title="A video of this song is still in your YouTube playlist {{ r.left|join(', ') }}, but in LibSync the song isn't in that playlist">Still in playlist {{ icon('chevron-down', 'caret') }}</summary>
     {% elif r.src %}<summary class="step ok{% if r.replacement %} alt{% endif %}" title="{{ 'Another source of the same song stands in for the video that is gone (the names stay those of the old one)' if r.replacement else 'The YouTube video is available' }}">Video {{ icon('chevron-down', 'caret') }}</summary>
-    {% else %}<summary class="step todo" title="No source linked yet">No Video {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
+    {% else %}<summary class="step {{ 'ok alt' if r.quiet else 'todo' }}" title="No source linked yet{{ quiet_tip }}">No Video {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
     <div class="menu-list">
       {% if r.missing %}<div class="menu-note">Not in your YouTube playlist {{ r.missing|join(', ') }}{% if r.swap_in %}: the song's old video is still there{% endif %}</div>{% endif %}
       {% if r.left %}<div class="menu-note">A video of it is still in your YouTube playlist {{ r.left|join(', ') }}{{ ', although it is local only: the Import page can remove it' if r.local_only else ', but not in that playlist in LibSync' }}</div>{% endif %}

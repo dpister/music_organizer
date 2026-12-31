@@ -22,6 +22,7 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   your own cover. `{{ C.<key> }}` (`app.CONFIRMS`) or `{{ confirm("Title?", "Text", "Note", "OK") }}` on a form, its
   button, a `type="button"` or a tick box (asks when unticked). Tick boxes: `confirm(..., options=[confirm_option(...)])`,
   `ask_playlist` / `ask_playlist_box`, `ask_delete_song`; a missing answer means LibSync only, keep everything.
+  A choice between several: options with the same `name` and a `value` (round; `import.html`).
   Database actions, field reset, Mark wrong source and Forget don't ask: they can be taken back.
 - **Options that act on YouTube are always shown.** Without a working sign-in they are greyed out with the reason
   (`app.youtube_access`, `yt` in every template: `yt.why`, `yt.for_playlist(pl)` for a playlist of another channel, `yt.why_none(lists)` / `yt.left_out(lists)` for several; the latter is a yellow line of its own with a triangle, `.leftout`: `confirm_option(..., left=...)` / `confirm(..., left=...)`):

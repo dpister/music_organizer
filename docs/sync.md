@@ -27,10 +27,12 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
   songs). A known video's state follows the listing (gone, or back). No connection or no clear answer: nothing changes.
 - **Every video, signed in** (`videos.check_with_account`): once a day in the automatic check, always on *Check now*
   ([sources.md](sources.md#how-a-video-is-checked)).
-- **Private or deleted playlist** (YouTube says "does not exist" for both; `Playlist.gone`): counts as empty; its songs
-  stay and say *Not in playlist*, its untracked videos leave the list; library, Playlists page and the playlist say so.
+- **Invalid link** (YouTube says "does not exist" for a private and a deleted playlist; `Playlist.gone`): it is a local
+  playlist (`Playlist.only_here`), like one without a link: no mismatch, no YouTube steps, its untracked videos leave the
+  list ([labels](states.md#local-playlists)). The link stays and is read again at every check: readable again, all is as before.
+  A red *Invalid link* on the Playlists page and the playlist. No answer (no connection) is not an invalid link.
 - **Changing a playlist's link** (its page, `untracked.change_link`): what the old one had is forgotten, the new one is
-  read at once; nothing imported, nothing changed on YouTube. Empty = LibSync-only playlist; links are unique.
+  read at once; nothing imported, nothing changed on YouTube. Empty: a local playlist; links are unique.
 - A suggestion or a wrong song found by *Find another source* is not "known": importing a suggestion makes it that
   song's video; a wrong song becomes a song of its own.
 
@@ -61,6 +63,8 @@ you keep in *Delete Song* is untracked afterwards.
 Importing puts a song into the ticked playlists and the one typed in (created if needed); a video also into the
 playlist it is in on YouTube. "May be in the library twice" (`untracked.same_names`) is said by the search that follows,
 when the songs have their names. With nothing ticked or typed, importing files asks first.
+A typed name (or the folder's) that a playlist has already asks too (`import.html`: `askSameName`): into a new playlist,
+"name (2)" (`library.free_playlist_name`, `same_name=new`), or into the existing one.
 
 ## Deleting (`app.job_delete_untracked`, asks first)
 - **A video:** removed from its YouTube playlists ([youtube-account.md](youtube-account.md)); the video itself and any

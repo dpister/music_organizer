@@ -120,4 +120,4 @@ From the row's playlist menu, Actions box, song page, playlist page. LibSync cha
 YouTube the confirmation has an unticked box (`ask_playlist`): **also remove from / add to the YouTube playlist** (every
 video of the song in it / its video at the end), in a job that changes YouTube first and then LibSync (Video shows
 *Working…*). Unticked → *Still in playlist* / *Not in playlist*; refused → nothing changes. Greyed out with the reason: not signed in, no video, video gone. No question
-when the video is in the YouTube playlist anyway, or for a LibSync-only playlist. Details: [youtube-account.md](youtube-account.md).
+when the video is in the YouTube playlist anyway, or for a local playlist. Details: [youtube-account.md](youtube-account.md).

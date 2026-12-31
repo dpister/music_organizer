@@ -12,6 +12,8 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | A source found by *Find another source*, not chosen yet | **suggestion** | `Source.suggested` | |
 | A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
 | A song whose audio file is enough: no video needed, not in YouTube playlists | **Local only** (label), *Mark as local only* | `local_only` | offline |
+| A playlist with no YouTube playlist: without a link, or its link is invalid | **Local playlist** | `Playlist.only_here` | Local only (that is a song) |
+| A playlist's link that YouTube calls private or deleted | **Invalid link** | `Playlist.gone` | broken |
 | A video gone, blocked, members only, or 18+ and not downloadable | **inaccessible** (filter) | `inaccessible` | |
 | A song with an orange or red state label (but Download), or a possible duplicate | **Unresolved state** (filter) | `unresolved` | needs fixing, action needed |
 | A choice of songs in the Library | **filter** | `status`, `FILTERS` | tab |

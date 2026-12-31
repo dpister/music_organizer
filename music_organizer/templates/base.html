@@ -18,6 +18,7 @@
     // on a form or one of its buttons, on a type="button" (htmx or onclick), or on a tick box (asked when it is
     // unticked; with data-confirm-tick='{"title", "text", "note", "ok", "options"}' also when it is ticked).
     // data-confirm-options='[{"name", "label", "ticked", "why_not", "left"}]': tick boxes in the window.
+    // With a "value": one of several choices of that name (round), which is sent as name=value.
     // data-confirm-left: what isn't changed, set apart. The answers go along
     // as name=true/false: in the form, or with the element's htmx request (el._options). data-confirm-adds: nothing is
     // removed, so the button isn't red. data-confirm-one='{"title", …}' ("one" in data-confirm-tick): what it says
@@ -45,7 +46,7 @@
       dialog.querySelector("[data-part=left]").replaceChildren(...leftOut(asks.left));
       list.replaceChildren(...asks.options.map(o => {
         const label = document.createElement("label"), box = document.createElement("input");
-        Object.assign(box, {type: "checkbox", name: o.name, checked: o.ticked, disabled: !!o.why_not});
+        Object.assign(box, {type: o.value ? "radio" : "checkbox", name: o.name, value: o.value || "on", checked: o.ticked, disabled: !!o.why_not});
         // can't be chosen: the reason after it; an action that won't happen (unticked) is struck through, a "keep"
         // that stays ticked isn't
         const text = document.createElement("span");
@@ -62,7 +63,8 @@
       const ok = dialog.querySelector("[data-part=ok]");
       ok.className = asks.adds ? "primary" : "danger-solid";
       ok.onclick = () => {
-        const answers = Object.fromEntries([...list.querySelectorAll("input")].map(b => [b.name, String(b.checked)]));
+        const answers = Object.fromEntries([...list.querySelectorAll("input")].filter(b => b.type !== "radio" || b.checked)
+          .map(b => [b.name, b.type === "radio" ? b.value : String(b.checked)]));
         dialog.close(); go(answers);
       };
       dialog.showModal();

@@ -190,8 +190,8 @@ class YouTubeFirst:
         with Session(get_engine()) as s:
             for step in steps:
                 pl = s.get(Playlist, step.playlist_id)
-                if pl is None or not pl.origin_url:
-                    continue  # no longer linked to YouTube
+                if pl is None or pl.only_here:
+                    continue  # no longer linked to YouTube, or the link is invalid
                 if youtube_account.of_another_channel(self.cfg, pl.origin_url):
                     theirs.append(pl.name)
                 else:

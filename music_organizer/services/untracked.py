@@ -145,7 +145,7 @@ def check_playlists(session: Session, cfg: Config, progress: Progress = lambda *
         progress(i, len(playlists), pl.name)
         try:
             entries, gone = [e for e in fetch_playlist(pl.origin_url, cfg).get("entries") or [] if e and e.get("id")], False
-        except PlaylistGone:  # like an empty playlist
+        except PlaylistGone:  # a local playlist, until it can be read again
             entries, gone = [], True
             report.gone.append(pl.name)
         except Exception as e:  # noqa: BLE001 - offline, private: what was found before stays
@@ -296,7 +296,7 @@ def mismatch(session: Session, src: Source | None, playlists: list[Playlist],
     playlists: the song's; places: on_youtube."""
     there = places.get(src.external_id, []) if src is not None and src.platform == "youtube" else []
     mine = {p.id for p in playlists}
-    missing = [p for p in playlists if p.origin_url and p.video_count is not None and p.id not in there]
+    missing = [p for p in playlists if not p.only_here and p.video_count is not None and p.id not in there]
     anywhere = dict.fromkeys(pid for ids in places.values() for pid in ids)
     left = [p for pid in anywhere if pid not in mine and (p := session.get(Playlist, pid)) is not None and p.origin_url]
     return missing, left

@@ -138,6 +138,16 @@ def create_playlist(session: Session, name: str, origin_url: str = "") -> Playli
     return pl
 
 
+def free_playlist_name(session: Session, name: str) -> str:
+    """The name, or "name (2)", "name (3)", ... if there is a playlist called that."""
+    name = name.strip()
+    taken = {n.lower() for n in session.exec(select(Playlist.name))}
+    candidate, n = name, 2
+    while candidate.lower() in taken:
+        candidate, n = f"{name} ({n})", n + 1
+    return candidate
+
+
 def rename_playlist(session: Session, playlist: Playlist, name: str) -> None:
     name = name.strip()
     other = session.exec(select(Playlist).where(func.lower(Playlist.name) == name.lower(),

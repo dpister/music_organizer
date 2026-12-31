@@ -1,0 +1,3 @@
+{# What a playlist's heading says about its YouTube playlist (playlists.html, playlist.html). Needs p. #}
+{% if p.only_here %}<span class="pill" title="No YouTube playlist belongs to it: LibSync doesn't compare it with YouTube or change anything there">Local playlist</span>{% endif %}
+{% if p.gone %}<span class="pill bad" title="YouTube says that this playlist is private or deleted">{{ icon('triangle-alert') }} Invalid link</span>{% endif %}

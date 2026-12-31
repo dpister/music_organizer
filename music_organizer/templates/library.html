@@ -22,10 +22,6 @@
 </div>
 {% endif %}
 
-{% for p in playlists if p.gone %}
-<div class="banner warn small">The YouTube playlist of <a href="/playlists/{{ p.id }}">{{ p.name }}</a> is private or deleted. It counts as empty; your songs stay. <a href="/playlists/{{ p.id }}">Change or remove its link</a></div>
-{% endfor %}
-
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}

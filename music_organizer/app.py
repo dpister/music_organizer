@@ -53,7 +53,7 @@ from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, V
 from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
-    playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
+    playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
     names_source, playlist_tracks, preferred_source, remove_from_playlist, reorder_playlist,
     rename_playlist, sync_track_file,
 )
@@ -369,7 +369,7 @@ def playlist_question(pl: Playlist, what: str, add: bool, yt: YouTubeAccess, r: 
     r: the song (track_view), None for selected ones. Adding asks only where YouTube is a question, else: None."""
     it, are = ("them", "are") if many else ("it", "is")
     if add:
-        if not pl.origin_url or (r and pl.id in r["video_in"]):
+        if pl.only_here or (r and pl.id in r["video_in"]):
             return None
         why = yt.for_playlist(pl)
         if r and (r["src"] is None or r["src"].platform != "youtube"):
@@ -379,7 +379,7 @@ def playlist_question(pl: Playlist, what: str, add: bool, yt: YouTubeAccess, r: 
         return ("Add to playlist?", f"{what} {are} added to “{pl.name}”.", "", "Add",
                 [confirm_option("youtube", f"Also add {it} to the YouTube playlist", why_not=why)])
     note = f"The song{'s stay' if many else ' stays'} in your library."
-    if not pl.origin_url or (r and pl.id not in r["on_youtube"]):
+    if pl.only_here or (r and pl.id not in r["on_youtube"]):
         return ("Remove from playlist?", f"{what} {are} taken out of “{pl.name}”.", note, "Remove", [])
     note += " What stays in the YouTube playlist is listed on the Import page. There is no undo on YouTube."
     return ("Remove from playlist?", f"{what} {are} taken out of “{pl.name}”.", note, "Remove",
@@ -871,7 +871,7 @@ def job_check_untracked(ctx: jobs.JobContext, only_due: bool = False) -> str:
     if r.newly_dead:
         msg += f" Newly unavailable: {', '.join(r.newly_dead[:10])}."
     if r.gone:
-        msg += f" Private or deleted, so it counts as empty: {', '.join(r.gone[:5])}."
+        msg += f" Invalid link (private or deleted), so a local playlist: {', '.join(r.gone[:5])}."
     if r.unread:
         msg += " Couldn't read: " + " | ".join(r.unread[:5])
     return msg + account_note
@@ -1468,24 +1468,27 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     age = src is not None and src.video_state == "age"
     cookies = shared["cookies_set"] and shared["deno"]  # an 18+ video can be downloaded
     local_only = track.local_only and has_file
-    missing_lists = [pl for pl in missing if not pl.gone]  # (where "Remove local only mark" can add it again)
+    missing_lists = missing  # (where "Remove local only mark" can add it again)
     if local_only:  # no video is wanted: only where one is left is worth a word (the Import page lists it)
         missing, left = [], _lists_with(pre.all_playlists, pre.places.get(track.id, {}))
     # The state labels the row shows (keys of FILTERS; "" for the plain green ones): the Video part's first.
     video = ("localonly" if local_only else (src.video_state if src.video_state in DEAD_STATES else "gone") if dead
              else "novideo" if src is None else ("" if cookies or has_file else "age") if age
              else "unchecked" if videos.unchecked(src) else "notinpl" if missing else "stillinpl" if left else "")
+    # Downloaded and only in local playlists: the label stays, green and dashed, and is nothing to resolve
+    lists = pre.playlists[track.id]
+    quiet = video in QUIET and has_file and not left and bool(lists) and all(pl.only_here for pl in lists)
     labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track),
               "dup" if shared["dups"].get(track.id) else "", *_mark_labels(track)} - {""}
     return {
         "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead, "age": age, "cookies": cookies,
-        "local_only": local_only, "labels": labels, "missing_lists": missing_lists,
+        "local_only": local_only, "quiet": quiet, "labels": labels, "missing_lists": missing_lists,
         "missing": [p.name for p in missing],  # YouTube playlists of the song that don't have its video
         "left": [p.name for p in left],  # YouTube playlists that have the video, but not the song in LibSync (local only: all that have it)
         # Downloaded: the real file name. Not yet: the name it *will* get (same template).
         "filename": (Path(f.path).name if has_file else render_relative_path(track, c, c.audio_format).name)
         if filename else "",
-        "unresolved": bool(labels & UNRESOLVED),
+        "unresolved": bool((labels - {video} if quiet else labels) & UNRESOLVED),
         "playlists": [p.name for p in pre.playlists[track.id]],
         "duplicates": [(other, d) for d in shared["dups"].get(track.id, []) if (other := session.get(Track, d.other))],  # (gone: merged meanwhile)
     }
@@ -1610,6 +1613,7 @@ FILTER_GROUPS = {
 }
 UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "incomplete", "unsure", "notindb", "data", "missingcover", "filecover", "unchecked",
                  "notinpl", "stillinpl", "dup"}
+QUIET = {*DEAD_STATES, "novideo", "unchecked"}  # Video labels that don't matter in local playlists (_light_view)
 _OLD_STATUS = {"check": "fix", "review": "fix", "dead": "inaccessible,novideo", "rec": "notinpl,stillinpl,dup"}  # links from before
 
 
@@ -1971,7 +1975,7 @@ def _delete(session: Session, tracks: list[Track], keep_file: bool) -> None:
 
 def _playlist_steps(session: Session, track: Track, pl: Playlist, add: bool) -> list[Step]:
     """Added: the video in use. Removed: every video of the song, also an old one that is still there."""
-    if not pl.origin_url:
+    if pl.only_here:
         return []
     if add:
         src = preferred_source(session, track)
@@ -2196,7 +2200,7 @@ def _local_only_steps(session: Session, track: Track, on: bool) -> list[Step]:
     if src is None or src.platform != "youtube" or not src.alive:
         return []
     missing, _left = untracked.mismatch(session, src, playlists_of(session, track.id), places)
-    return [Step(pl.id, src.external_id, True) for pl in missing if not pl.gone]
+    return [Step(pl.id, src.external_id, True) for pl in missing]
 
 
 def job_local_only(ctx: jobs.JobContext, track_ids: list[int], on: bool) -> str:
@@ -3347,11 +3351,14 @@ def import_check(request: Request, session: SessionDep):
     return render(request, "_untracked.html", **untracked_view(session))
 
 
-def _chosen_playlists(session: Session, playlist_ids: list[int], new_playlist: str) -> list[int]:
-    """The ticked playlists and the one typed in (made if there is none with that name)."""
+def _chosen_playlists(session: Session, playlist_ids: list[int], new_playlist: str, same_name: str) -> list[int]:
+    """The ticked playlists and the one typed in. There is one with that name: the songs go into it, or (same_name
+    "new", what the Import page asks) into a new one, "name (2)"."""
     ids = list(playlist_ids)
     if new_playlist.strip():
-        ids.append(untracked.playlist_named(session, new_playlist).id)
+        pl = create_playlist(session, free_playlist_name(session, new_playlist)) if same_name == "new" \
+            else untracked.playlist_named(session, new_playlist)
+        ids.append(pl.id)
         session.commit()
     return ids
 
@@ -3359,13 +3366,13 @@ def _chosen_playlists(session: Session, playlist_ids: list[int], new_playlist: s
 @app.post("/import/untracked", response_class=HTMLResponse)
 def import_untracked(request: Request, session: SessionDep, ids: Annotated[list[int], Form()] = [],
                      only: Annotated[int | None, Form()] = None, playlist_ids: Annotated[list[int], Form()] = [],
-                     new_playlist: Annotated[str, Form()] = ""):
+                     new_playlist: Annotated[str, Form()] = "", same_name: Annotated[str, Form()] = ""):
     """Import one untracked song (its button: `only`) or the ticked ones."""
     chosen = [only] if only else ids
     n = len(untracked.songs_of(untracked.listed(session, cfg(), names=False), chosen))  # (not a song's second file)
     if n:
         jobs.submit("import", f"Import {n} untracked song{'' if n == 1 else 's'}",
-                    job_import_untracked, chosen, _chosen_playlists(session, playlist_ids, new_playlist))
+                    job_import_untracked, chosen, _chosen_playlists(session, playlist_ids, new_playlist, same_name))
     return render(request, "_untracked.html", **untracked_view(session))
 
 
@@ -3408,12 +3415,12 @@ async def upload_file(request: Request, batch: str, n: int, name: str):
 
 @app.post("/import/files")
 def import_files(session: SessionDep, batch: Annotated[str, Form()], playlist_ids: Annotated[list[int], Form()] = [],
-                 new_playlist: Annotated[str, Form()] = ""):
+                 new_playlist: Annotated[str, Form()] = "", same_name: Annotated[str, Form()] = ""):
     """The picked files are all here: import them."""
     count = sum(1 for p in _batch_dir(batch).glob("*/*") if p.is_file())
     if count:
         jobs.submit("import", f"Import {count} file{'' if count == 1 else 's'}", job_import_files, batch,
-                    _chosen_playlists(session, playlist_ids, new_playlist))
+                    _chosen_playlists(session, playlist_ids, new_playlist, same_name))
     return RedirectResponse("/import", status_code=303)
 
 

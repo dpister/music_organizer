@@ -6,13 +6,13 @@ the song page share the markup (`templates/_pipeline.html`). Library filters bui
 
 ## Video
 One label, the first that fits: Local only, gone / blocked / members only, 18+, *Couldn't verify*, *Not in playlist*, *Still in playlist*, Video.
-The menu still names every playlist mismatch.
+The menu still names every playlist mismatch. Green and dashed where the video doesn't matter: [below](#local-playlists).
 
 | Label | `Source.video_state` | Meaning |
 |---|---|---|
 | Video | empty | Available. Dashed: a `replacement` stands in for a dead video; names stay those of the old one. |
 | Couldn't verify (orange) | empty | YouTube never answered about it (`Source.last_checked` empty, `videos.unchecked`): the link in a file's tags, imported while YouTube couldn't be asked. *Unresolved state*. Any clear answer replaces it: *Check Video*, the daily account check, a playlist listing, a search that reads the video. |
-| Not in playlist (orange) | empty | A YouTube playlist the song belongs to doesn't have its video (replaced only locally, removed on YouTube, or added to the playlist only in LibSync). From the last check (`untracked.mismatch`). |
+| Not in playlist (orange) | empty | A YouTube playlist the song belongs to (not an invalid link) doesn't have its video (replaced only locally, removed on YouTube, or added to the playlist only in LibSync). From the last check (`untracked.mismatch`). |
 | Still in playlist (orange) | empty | The song's video (or a former one) is in an imported YouTube playlist, but the song isn't in that playlist in LibSync. Also listed as untracked. |
 | Video gone | `gone` | Deleted, private, channel terminated. The import snapshot keeps the song. |
 | Blocked here | `blocked` | Not available in this country (also copyright blocks). |
@@ -29,6 +29,14 @@ The menu still names every playlist mismatch.
   mismatch can remain.
 - No action of another part changes the Video. Name resets go back to the song's own video (`library.names_source`:
   the preferred source, or the first non-replacement source), also when it is gone (its snapshot).
+
+### Local playlists
+A song with its audio file whose playlists are **all** local (`Playlist.only_here`: no link, or an
+[invalid one](sync.md#what-a-check-does)) needs no video (`_light_view`: `quiet`, `app.QUIET`):
+- Video gone, Blocked here, Members only, Couldn't verify and No Video keep their text, turn green and dashed, and are not
+  *Unresolved state*. The filters by label still find them.
+- Worked out each time: the old colour is back once one of its playlists has a working link, or its file is missing.
+- Not for a song in no playlist, nor while a video of it is in a YouTube playlist it isn't in (*Still in playlist*).
 
 ## Database
 | Label | Stored as | Meaning |
