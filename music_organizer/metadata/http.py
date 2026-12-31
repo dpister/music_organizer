@@ -491,14 +491,39 @@ def last_error(provider: str) -> str:
     return "" if last["ok"] else last.get("note") or "no answer"
 
 
+def no_connection(why: str) -> bool:
+    """Words of error_words / last_error that an internet connection that is gone would explain too (not: HTTP 500,
+    the budget, too many requests)."""
+    return why.endswith(("no connection", "(timeout)", "no answer"))
+
+
+def answered_lately(seconds: float) -> bool:
+    """The last thing any service did, less than that ago, was to answer (also with an error)."""
+    with _lock:
+        _load_usage()
+        last = max((_usage.get("status") or {}).values(), key=lambda s: s["at"], default=None)
+    return last is not None and 0 <= time.time() - last["at"] < seconds and (last["ok"] or last["note"].startswith("HTTP"))
+
+
+def back_online() -> None:
+    """The internet connection was gone and is back (services/connection.py): the services that didn't respond meanwhile
+    weren't at fault. None stays paused, and none counts as recently_silent."""
+    with _lock:
+        _load_usage()
+        for provider, s in (_usage.get("status") or {}).items():
+            if not s["ok"] and no_connection(s["note"]):
+                _down_until.pop(provider, None)
+                s["connection"] = True
+
+
 def recently_silent() -> dict[str, float]:
     """{service: seconds since} for those that didn't respond the last time they were asked, if that was less than
-    SILENT_FOR ago."""
+    SILENT_FOR ago (not when the internet connection was gone then)."""
     with _lock:
         _load_usage()
         now = time.time()
         return {p: now - s["at"] for p, s in (_usage.get("status") or {}).items()
-                if not s["ok"] and now - s["at"] < SILENT_FOR}
+                if not s["ok"] and now - s["at"] < SILENT_FOR and not s.get("connection")}
 
 
 def lift_pauses() -> None:

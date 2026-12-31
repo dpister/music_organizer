@@ -1,0 +1,5 @@
+{# On every page (base.html): no internet connection (services/connection.py). Kept up to date with the jobs panel. #}
+{% set off = offline() %}<div id="offline"{% if oob %} hx-swap-oob="true"{% endif %}{% if off %} class="banner warn"{% else %} hidden{% endif %}>
+  {%- if off %}{{ icon('triangle-alert') }} <strong>No internet connection.</strong> Your library works as usual. Searches and downloads
+  need the connection.{% endif -%}
+</div>

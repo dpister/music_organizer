@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos
+from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists,
@@ -582,7 +582,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             outage=outages.state, sign_in_question=sign_in.state, silent_services=lambda: silent_services(),
+                             outage=outages.state, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
@@ -625,8 +625,8 @@ def ago(when: datetime) -> str:
 
 def silent_services() -> dict[str, str]:
     """The services that didn't respond a moment ago, in words: a search of one song that needs one asks first
-    (templates/base.html, data-asks)."""
-    return {s: f"{search_log.service_name(s)} did not respond "
+    (templates/base.html, data-asks). Without an internet connection it isn't started anyway (connection.require)."""
+    return {} if connection.known_offline() else {s: f"{search_log.service_name(s)} did not respond "
                + (f"{int(ago_ // 60)} minute{'' if ago_ < 120 else 's'} ago" if ago_ >= 60 else "a moment ago")
             for s, ago_ in http.recently_silent().items()}
 
@@ -750,7 +750,7 @@ def search_needs(tracks: list[Track], c: Config) -> list[str]:
     return needs
 
 
-def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config):
+def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config, refuse: bool = True):
     """outages.songs for a job that searches: a song that is Incomplete is searched again when the service is back."""
     needs: list[str] = []
     if len(track_ids) > 1:
@@ -761,7 +761,7 @@ def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config):
         with _session() as s:
             track = s.get(Track, tid)
             return track is not None and bool(track.incomplete)
-    return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete)
+    return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete, refuse)
 
 
 def read_owners(only_unknown: bool = False) -> None:
@@ -1182,7 +1182,7 @@ def job_covers(ctx: jobs.JobContext, track_ids: list[int]) -> str:
         sync_track_file(s, track, c)
         return found
 
-    for done, tid in outages.songs(ctx, track_ids, outages.COVERS, ["images"]):
+    for done, tid in outages.songs(ctx, track_ids, outages.COVERS, ["images"], refuse=False):  # (one: its cover may be kept)
         with jobs.track_scope("covers", tid, ctx):
             got[tid] = bool(for_song(ctx, done, len(track_ids), tid, cover))
     ctx.progress(len(track_ids), len(track_ids), "")
@@ -2752,7 +2752,8 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
                    join: dict[int, int] | None = None) -> str:
     """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own)."""
     c, failed, filed = cfg(), [], set()
-    for done, tid in _searched_songs(ctx, track_ids, c):
+    # (offline too: its video was changed already, and the new file may be here from the source window)
+    for done, tid in _searched_songs(ctx, track_ids, c, refuse=False):
         origin = "you" if join else "auto"
 
         def lookup(s: Session, track: Track) -> int | None:

@@ -32,6 +32,10 @@ class JobCancelled(BaseException):
     `except Exception` around provider calls don't swallow it."""
 
 
+class JobRefused(Exception):
+    """The job can't be done now, and nothing was changed: it ends as failed, its words are the job's message."""
+
+
 QUICK_KINDS = {"export", "notice"}  # jobs that are short whatever they are given
 EXCLUSIVE = {"move", "rename"}  # nothing else runs meanwhile
 
@@ -255,6 +259,8 @@ def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any]
                 message = f"{ctx.note} {result}".strip()
         except JobCancelled:
             status, message = "cancelled", _stopped_message(job_id)
+        except JobRefused as e:
+            status, message = "failed", str(e)
         except Exception as e:  # noqa: BLE001 - shown to the user in the UI
             status = "failed"
             message = f"{type(e).__name__}: {e}"

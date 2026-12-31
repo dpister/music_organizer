@@ -138,6 +138,17 @@ def _services_respond(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _connected(monkeypatch):
+    """There is an internet connection, and nothing is asked to find out. tests/test_connection.py says otherwise."""
+    from music_organizer.services import connection
+    monkeypatch.setattr(connection, "windows", lambda: connection.INTERNET)
+    monkeypatch.setattr(connection, "_reached", lambda: True)
+    monkeypatch.setattr(connection, "_offline", False)
+    monkeypatch.setattr(connection, "_tested", -1e9)
+    monkeypatch.setattr(connection, "_tested_level", connection.INTERNET)
+
+
+@pytest.fixture(autouse=True)
 def _no_online_while_writing(monkeypatch):
     """Going online while holding the database write lock is an error in tests (services/replay.py)."""
     from music_organizer.services import replay

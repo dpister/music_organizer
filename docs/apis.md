@@ -67,6 +67,7 @@ AniList and iTunes set the pace of a full search (a few seconds per song).
   [kept answers](#kept-answers) and cover images, never YouTube or your account (a change could be made twice).
 - Still failing, or another 5xx: paused 5 min (`ProviderDown`, `DOWN_PAUSE`); cover images never pause.
 - 404 / 400 are answers, not failures.
+- No internet connection: the pauses it caused end when it is back (`http.back_online`, [connection.md](connection.md)).
 - Timeout 8 s (Wayback Machine 45 s).
 - `http.LEGACY_TLS` (`archive`): Python's strict X.509 flag is dropped for archive.org's GoDaddy chain; chain and host
   are still verified.

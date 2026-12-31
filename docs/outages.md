@@ -1,7 +1,7 @@
 # Service outages during a job
 
 `services/outages.py`. A job of several songs asks you what to do when a service it needs doesn't respond; a job of one
-song never does (the song becomes [Incomplete](states.md#incomplete)). Tests: `tests/test_outage_window.py`.
+song never does (the song becomes [Incomplete](states.md#incomplete)). No internet connection at all: [connection.md](connection.md). Tests: `tests/test_outage_window.py`.
 
 ## For a job
 `for done, tid in outages.songs(ctx, ids, work, needs, again)` instead of a plain loop. A song can come twice: count by
@@ -13,6 +13,8 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
 - Used by: searches, new videos, downloads, imports, *Check Video*, *Find another source*, *Automatic Cover*;
   `outages.ready` before a playlist is read. Not: the automatic check of playlists. The other actions ask no service (at most a
   thumbnail LibSync doesn't have any more).
+- `Work.offline`: what the job can still do without an internet connection (imports); `refuse=False`: a job of one song
+  starts without one ([connection.md](connection.md#jobs)).
 
 ## When it asks
 - Before the first song: every service in `needs` gets one small question (`http.check`); silent: once more after 3 s.

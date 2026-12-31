@@ -18,6 +18,7 @@ Long work always runs here.
   [replay.md](replay.md).
 - A job that changes YouTube playlists waits in the [sign-in window](youtube-account.md#the-sign-in-window) when the sign-in has ended.
 - A job of several songs that goes online loops with `outages.songs` ([outages.md](outages.md)).
+- `jobs.JobRefused(text)`: the job can't be done now and changed nothing; it ends as failed with that text.
 - **Stopping:** `ctx.progress()`, `track_scope()` and waits (`jobs.sleep`, used by `metadata/http.py`; `check_stop`,
   also yt-dlp's progress hooks) raise `JobCancelled` when the job was cancelled or the app is closing. It is a
   `BaseException`: `except Exception` doesn't catch it. The song it was on is not committed.

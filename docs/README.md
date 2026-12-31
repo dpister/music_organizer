@@ -27,6 +27,7 @@ in [failures/](failures/) (one file per run), ideas not built in [plans/open.md]
 | [data-locations.md](data-locations.md) | Library vs computer data, settings, backups, sync conflicts, moving, programs |
 | [jobs.md](jobs.md) | Background jobs, lanes, stopping, the jobs panel |
 | [outages.md](outages.md) | A service that does not respond during a job: the outage window, defaults, timers |
+| [connection.md](connection.md) | No internet connection: how it is found out, what jobs and pages do |
 | [replay.md](replay.md) | Replay units: no database write lock while online |
 | [pages.md](pages.md) | How the big pages load: rows in bulk and while scrolling, the live poll |
 | [ui.md](ui.md) | UI rules (actions, icons, confirmations), busy states, library tabs, search boxes |
