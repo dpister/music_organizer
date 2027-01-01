@@ -23,7 +23,7 @@ DEFAULTS = {
     "job_check_videos": 6.0, "job_find_sources": 15.0, "job_compare_sources": 20.0,
     "job_change_playlist": 2.0, "job_replace_on_youtube": 4.0, "job_local_only": 2.0, "job_undo": 3.0,
     "job_delete": 2.0, "job_delete_untracked": 2.0, "job_import_untracked": 6.0, "job_import_files": 3.0,
-    "job_duplicates": 3.0, "job_sync_files": 1.0, "job_rename_all": 0.5, "job_move_library": 0.5,
+    "job_duplicates": 0.3, "job_sync_files": 1.0, "job_rename_all": 0.5, "job_move_library": 0.5,
     "job_artist_cleanup": 0.2, "job_import": 0.05, "job_check_untracked": 0.05, "job_download_tool": 0.3,
 }
 DEFAULT = 3.0

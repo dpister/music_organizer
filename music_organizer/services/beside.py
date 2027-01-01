@@ -76,7 +76,8 @@ class Work:
         self._show()
 
     def _show(self) -> None:
-        self.ctx.progress(max(0, self._reached - len(self.open)), self._total, self._text)
+        if self.ctx is not None:  # (None: not in a job)
+            self.ctx.progress(max(0, self._reached - len(self.open)), self._total, self._text)
 
     @contextmanager
     def opening(self, kind: str, key: int) -> Iterator[Opening]:

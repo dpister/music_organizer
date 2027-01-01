@@ -1,4 +1,4 @@
-# Audio work: faster downloads, file types, normalizing (steps 1 to 3 built)
+# Audio work: faster downloads, file types, normalizing (steps 1 to 4 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
@@ -145,7 +145,7 @@ fits is left alone, so running it twice changes nothing.
 back. Never at app start. No History entry per song: like a renamed file, it follows a setting and is taken back there.
 
 ### G. Fingerprints (`duplicates.check_sound`)
-The missing ones through C, 4 at once. 187 songs on a first run: 28 s → 9 s.
+Built: [duplicates.md](../duplicates.md).
 
 ## Steps
 Each one leaves the app working, with its tests and docs, and is its own commit.
@@ -155,7 +155,7 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 | 1 | A: hourly limit. **Built 2027-01-01**: [apis.md](../apis.md#youtubes-hourly-limit) | small | |
 | 2 | B: audio lane. **Built 2027-01-01**: [jobs.md](../jobs.md) | medium | |
 | 3 | C + D: work beside the job, downloads. **Built 2027-01-01**: [jobs.md](../jobs.md#work-beside-the-job), [files.md](../files.md#audio-files) | large; the core | 1 |
-| 4 | G: fingerprints | small | 3 |
+| 4 | G: fingerprints. **Built 2027-01-01**: [duplicates.md](../duplicates.md) | small | 3 |
 | 5 | [storage.md](storage.md): cleaning up, Undo without the kept file, sizes in Settings | medium | |
 | 6 | E: mp3 and opus only, imports of other types, the label, *Convert to mp3*, *Restore* | large | 3, 5 |
 | 7 | F: normalizing mp3 | medium | 3 |

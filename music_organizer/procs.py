@@ -19,16 +19,16 @@ def run(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
 
 
 def run_stoppable(args: list[str], timeout: float) -> subprocess.CompletedProcess:
-    """A program that takes a while, in a job: ends with the job (jobs.check_stop). Its errors are in .stderr."""
+    """A program that takes a while, in a job: ends with the job (jobs.check_stop). .stdout and .stderr: what it said (bytes)."""
     from music_organizer.services import jobs  # noqa: PLC0415 - (the services import this)
     jobs.check_stop()
     until = time.monotonic() + timeout
-    with popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE) as program:
+    with popen(args, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as program:
         try:
             while True:
                 try:
-                    _out, err = program.communicate(timeout=0.2)
-                    return subprocess.CompletedProcess(args, program.returncode, None, err)
+                    out, err = program.communicate(timeout=0.2)
+                    return subprocess.CompletedProcess(args, program.returncode, out, err)
                 except subprocess.TimeoutExpired:
                     jobs.check_stop()
                     if time.monotonic() > until:

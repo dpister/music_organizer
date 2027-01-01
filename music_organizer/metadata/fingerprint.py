@@ -29,8 +29,8 @@ def fpcalc_path(configured: str = "") -> str | None:
 
 def fingerprint(audio_path: Path, fpcalc: str) -> tuple[float, str]:
     """(duration in seconds, fingerprint) of an audio file."""
-    out = procs.run([fpcalc, "-json", str(audio_path)], capture_output=True, text=True, timeout=120,
-                         check=True)
+    out = procs.run_stoppable([fpcalc, "-json", str(audio_path)], timeout=120)
+    out.check_returncode()
     data = json.loads(out.stdout)
     return float(data["duration"]), data["fingerprint"]
 

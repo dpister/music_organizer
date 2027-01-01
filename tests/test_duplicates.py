@@ -4,17 +4,19 @@ import html
 import json
 import re
 import random
+import threading
 from array import array
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlmodel import select
+from sqlmodel import Session, select
 
 from conftest import make_mp3
-from music_organizer.app import app
-from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
+from music_organizer.app import app, job_duplicates
+from music_organizer.db.session import get_engine
+from music_organizer.db.models import AudioFile, ChangeLog, DuplicatePair, Job, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.metadata import fingerprint
-from music_organizer.services import duplicates, jobs
+from music_organizer.services import beside, duplicates, jobs
 from music_organizer.services import untracked
 from music_organizer.sources import youtube_account
 from music_organizer.services.library import audio_file_for, create_playlist, delete_song, names_source, playlist_names_for
@@ -76,6 +78,40 @@ def test_same_names_or_entry(session):
     b.title = "Renamed"
     session.commit()
     assert b.id not in duplicates.find(session)
+
+
+def test_files_are_listened_to_several_at_once(env, session, monkeypatch):
+    """One can't be read, one is renamed on a page meanwhile: the next check tries them again."""
+    ids, all_in, threads = {}, threading.Barrier(duplicates.LISTENED_AT_ONCE), set()
+    for n in range(6):
+        t = song(session, f"Song {n}", "A")
+        make_mp3(env.library_path / f"{n}.mp3")
+        session.add(AudioFile(track_id=t.id, path=f"{n}.mp3", format="mp3"))
+        ids[n] = t.id
+    session.commit()
+
+    def listen(path, fpcalc):
+        threads.add(threading.current_thread().name)
+        if int(path.stem) < duplicates.LISTENED_AT_ONCE:
+            all_in.wait(5)  # only together
+        if path.stem == "1":
+            raise ValueError("damaged")
+        if path.stem == "2":
+            path.rename(path.with_name("renamed.mp3"))
+            with Session(get_engine()) as s:
+                s.exec(select(AudioFile).where(AudioFile.track_id == ids[2])).one().path = "renamed.mp3"
+                s.commit()
+        return 200.0, compress(noise(10 + int(path.stem)))
+    monkeypatch.setattr(duplicates.fingerprint, "fpcalc_path", lambda configured="": "fpcalc")
+    monkeypatch.setattr(duplicates.fingerprint, "fingerprint", listen)
+    monkeypatch.setattr(beside.os, "cpu_count", lambda: 16)
+    job = jobs.submit("duplicates", "Listen", job_duplicates)
+    jobs.wait_idle(20)
+    session.expire_all()
+    done = session.get(Job, job)
+    assert done.status == "done" and done.message == "4 audio files compared: no pairs with the same sound. Couldn't be read: 1.mp3."
+    assert sorted(duplicates.without_sound(session, env)) == sorted([ids[1], ids[2]]) and len(threads) == duplicates.LISTENED_AT_ONCE
+    assert not jobs._songs_at_work
 
 
 def test_same_sound(env, session, monkeypatch):

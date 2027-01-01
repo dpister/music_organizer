@@ -29,15 +29,16 @@ Long work always runs here.
   run in the next test.
 
 ## Work beside the job
-`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`).
+`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`) and
+for the sound of files (`duplicates.check_sound`).
 
 | Stage | Where | May |
 |---|---|---|
 | **prepare** | the job's thread | database, online calls; puts the input into `local_dir()\staging\<song id>` |
-| **work** | a pool, `AT_ONCE` = 2 (fewer on a computer with less than 4 threads) | one program (`procs.run_stoppable`) on files in staging. No database, no online call, no library file, no `ctx` |
+| **work** | a pool, `AT_ONCE` = 2, fingerprints 4; never more than half the threads of the processor | one program (`procs.run_stoppable`) on files in staging (fpcalc reads the library's file, 0.15 s). No database, no online call, no library file, no `ctx` |
 | **finish** | the job's thread | look at the song again, move the file, tags, History, commit |
 
-- At most `AHEAD` = 3 songs are prepared and not finished. Progress and "Stopped after N of M" count finished songs.
+- At most `AHEAD` = 3 songs (fingerprints 8) are prepared and not finished. Progress and "Stopped after N of M" count finished songs.
 - A song is the job's own (`track_scope`) from prepare to finish. Before the job waits for long, the open songs are finished (`jobs.will_wait`: outage
   window, hourly limit; `track_scope(before_wait=)`: a song another lane has, so two jobs never wait for each other).
 - ✕ Stop ends the programs (`jobs.help_with`: `check_stop` works in the pool too); the open songs stay as they were, their staging is deleted.

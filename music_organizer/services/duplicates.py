@@ -12,10 +12,9 @@ from __future__ import annotations
 import logging
 from array import array
 from collections import Counter, defaultdict
-from contextlib import nullcontext
 from dataclasses import dataclass, field
 from itertools import combinations
-from typing import Any, Callable, ContextManager, NamedTuple
+from typing import Any, Callable, NamedTuple
 
 from sqlmodel import Session, func, or_, select
 
@@ -25,7 +24,8 @@ from music_organizer.db.models import AudioFile, DuplicatePair, PlaylistEntry, S
 from music_organizer.metadata import fingerprint
 from music_organizer.metadata.artists import split_artists
 from music_organizer.metadata.romaji import fold
-from music_organizer.services.library import absolute_path, delete_song, file_exists, names_source, preferred_source
+from music_organizer.services import beside
+from music_organizer.services.library import delete_song, file_exists, names_source, preferred_source
 
 log = logging.getLogger("libsync")
 
@@ -335,28 +335,48 @@ def without_sound(session: Session, cfg: Config) -> list[int]:
     return [f.track_id for f in files if file_exists(cfg, f)]
 
 
-def check_sound(session: Session, cfg: Config, progress: Callable[[int, int, str], None] = lambda *_: None,
-                at_work: Callable[[int], ContextManager[Any]] = lambda _song: nullcontext()) -> SoundReport:
-    """Take the fingerprints that are missing, compare all of them and keep the pairs that sound the same. Commits.
-    at_work: around the reading of a song's file (jobs.track_scope: no other job renames it meanwhile)."""
-    report = SoundReport()
-    missing = without_sound(session, cfg)
-    for i, track_id in enumerate(missing, start=1):
-        with at_work(track_id):
-            f = session.exec(select(AudioFile).where(AudioFile.track_id == track_id)).first()
-            if f is None:
-                continue
-            path = f.path
-            progress(i - 1, len(missing), path)
-            try:
-                duration, fp = fingerprint.fingerprint(absolute_path(cfg, f), fingerprint.fpcalc_path(cfg.fpcalc_location))
-            except Exception as e:  # noqa: BLE001 - damaged or in use: the next check tries again
-                log.warning("No fingerprint of %s: %s", path, e)
-                report.unreadable.append(path)
-                continue
+LISTENED_AT_ONCE = 4  # 0.05 s per song instead of 0.15
+
+
+def _listen(session: Session, cfg: Config, ctx: Any, track_ids: list[int], report: SoundReport) -> None:
+    """The fingerprints of these songs' files, several at once (services/beside.py). Read where they are: a song is the job's
+    own meanwhile, so no other job renames its file."""
+    fpcalc = fingerprint.fpcalc_path(cfg.fpcalc_location)
+
+    def file_of(track_id: int) -> AudioFile | None:
+        return session.exec(select(AudioFile).where(AudioFile.track_id == track_id)).first()
+
+    def finish(track_id: int, path: str, heard: Callable[[], tuple[float, str]]) -> None:
+        try:
+            duration, fp = heard()
+        except Exception as e:  # noqa: BLE001 - damaged or in use: the next check tries again
+            log.warning("No fingerprint of %s: %s", path, e)
+            report.unreadable.append(path)
+            return
+        f = file_of(track_id)
+        if f is not None and f.path == path:  # (else changed meanwhile: the next check)
             f.fingerprint = f"{duration:.0f}:{fp}"
             session.add(f)
             session.commit()
+
+    with beside.Work(ctx, lambda path: fingerprint.fingerprint(cfg.library_path / path, fpcalc), finish,
+                     at_once=LISTENED_AT_ONCE, ahead=2 * LISTENED_AT_ONCE) as work:
+        for i, track_id in enumerate(track_ids):
+            with work.opening("duplicates", track_id) as song:
+                f = file_of(track_id)
+                if f is not None:
+                    work.at(i, len(track_ids), f.path)
+                    song.give(f.path)
+                session.rollback()  # (nothing stays open while it waits)
+
+
+def check_sound(session: Session, cfg: Config, ctx: Any = None) -> SoundReport:
+    """Take the fingerprints that are missing, compare all of them and keep the pairs that sound the same. Commits.
+    ctx: the job it runs in (None: none)."""
+    report = SoundReport()
+    missing = without_sound(session, cfg)
+    if missing:
+        _listen(session, cfg, ctx, missing, report)
     now: dict[int, tuple[int, array]] = {}
     for track_id, text in session.exec(select(AudioFile.track_id, AudioFile.fingerprint)
                                        .where(func.instr(AudioFile.fingerprint, ":") > 0)):

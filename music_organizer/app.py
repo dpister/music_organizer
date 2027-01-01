@@ -870,7 +870,7 @@ def check_duplicates() -> None:
 
 def job_duplicates(ctx: jobs.JobContext) -> str:
     with _session() as s:
-        r = duplicates.check_sound(s, cfg(), ctx.progress, lambda tid: jobs.track_scope("duplicates", tid, ctx))
+        r = duplicates.check_sound(s, cfg(), ctx)
     msg = f"{r.files} audio files compared: {r.pairs or 'no'} pair{'' if r.pairs == 1 else 's'} with the same sound."
     return msg + (f" Couldn't be read: {', '.join(r.unreadable[:5])}." if r.unreadable else "")
 
