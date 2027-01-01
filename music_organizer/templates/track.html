@@ -282,7 +282,7 @@
             {% if step.guess %}<span class="muted small">searched with an unverified title and artist</span>{% endif %}</th></tr>
           {% for a in step.rows %}<tr>
             <td>{{ a.service }}</td>
-            <td>{% if a.ok %}{{ icon('check', 'ok') }} Responded{% else %}{{ icon('x', 'bad') }} Did not respond: {{ a.error or 'unknown reason' }}{% endif %}</td>
+            <td>{% if a.ok %}{{ icon('check', 'ok') }} Responded{% else %}{{ icon('x', 'bad') }} {{ 'Refused' if 'HTTP 503' in (a.error or '') or 'HTTP 429' in (a.error or '') else 'Did not respond' }}: {{ a.error or 'unknown reason' }}{% endif %}</td>
             <td class="muted small">{{ a.at.strftime('%d %b %Y, %H:%M') }}</td>
           </tr>{% endfor %}
         </tbody>

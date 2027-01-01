@@ -72,6 +72,8 @@ computer's; the quota holds for the Google app on all computers, so Google's "qu
   [kept answers](#kept-answers) and cover images, never YouTube or your account (a change could be made twice).
 - Still failing, or another 5xx: paused 5 min (`ProviderDown`, `DOWN_PAUSE`); cover images never pause.
 - 404 / 400 are answers, not failures.
+- AnisongDB refuses searches by song, artist or composer (503) during Anime Music Quiz's ranked games; searches by anime,
+  and so the small question, still work.
 - No internet connection: the pauses it caused end when it is back (`http.back_online`, [connection.md](connection.md)).
 - Timeout 8 s (`http.TIMEOUTS`: VocaDB 15 s, Wayback Machine 45 s); the small question (`http.check`) at most 15 s.
 - `http.LEGACY_TLS` (`archive`, and `images`: the Cover Art Archive forwards to archive.org): Python's strict X.509 flag

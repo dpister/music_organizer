@@ -568,3 +568,34 @@ def test_vocadb_gets_longer_and_cover_images_load_from_archive_org(env, monkeypa
     assert not ctx.verify_flags & ssl.VERIFY_X509_STRICT
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname  # all else is still verified
     assert net._tls_context("deezer") is None
+
+
+@pytest.mark.parametrize("service, code, body, why, title", [
+    ("musicbrainz", 503, b'{"error": "The MusicBrainz web server is currently busy. Please try again later."}',
+     "overloaded (HTTP 503)", "MusicBrainz is overloaded"),
+    ("anisongdb", 503, b'{"detail":"Song name/artist/composer text search is disabled during ranked time"}',
+     "song search is off while Anime Music Quiz plays ranked (HTTP 503)", "AnisongDB: song search is off"),
+    ("deezer", 503, b"", "busy or in maintenance (HTTP 503)", "Deezer is busy or in maintenance"),
+    ("anilist", 429, b"", "too many requests (HTTP 429)", "AniList got too many requests"),
+    ("deezer", 500, b"", "HTTP 500", "Deezer does not respond")])
+def test_why_a_service_refuses(wire, service, code, body, why, title):
+    import io
+    import urllib.error
+    wire[0][:] = [urllib.error.HTTPError("https://x.test", code, "", {}, io.BytesIO(body)) for _ in range(4)]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        net.get_json("https://x.test/x", service)
+    assert net.last_error(service) == why == net.error_words(service, e.value)  # (the body is read only once)
+    assert net.problem(net.SERVICES[service].name, why) == title
+    with pytest.raises(net.ProviderDown) as paused:
+        net.get_json("https://x.test/y", service)
+    assert net.problem(net.SERVICES[service].name, net.error_words(service, paused.value)) == title
+
+
+def test_an_error_body_is_left_to_its_reader(wire):
+    """AcoustID and the YouTube Data API explain errors in the body: their code reads it after http."""
+    import io
+    import urllib.error
+    wire[0][:] = [urllib.error.HTTPError("https://x.test", 503, "", {}, io.BytesIO(b"why")) for _ in range(4)]
+    with pytest.raises(urllib.error.HTTPError) as e:
+        net.get_json("https://x.test/x", "acoustid")
+    assert e.value.read() == b"why"

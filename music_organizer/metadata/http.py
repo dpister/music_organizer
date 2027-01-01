@@ -438,9 +438,40 @@ def _note_status(provider: str, ok: bool, note: str = "") -> None:
         log.info("%s did not respond: %s", service.name if service else provider, note or "no answer")
 
 
-def _failure(e: Exception) -> str:
+# Why a service refuses (429, 503), in words: the outage window's title looks for them (problem)
+SONG_SEARCH_OFF = "song search is off while Anime Music Quiz plays ranked"
+OVERLOADED = "overloaded"
+BUSY = "busy or in maintenance"
+TOO_MANY = "too many requests"
+EXPLAINS = ("anisongdb", "musicbrainz")  # their refusal says why in its body (others' bodies are left to their callers)
+
+
+def _refusal(e: urllib.error.HTTPError, provider: str) -> str:
+    """Why it answered 429 or 503. A body can be read only once: the words are kept on the error."""
+    if not hasattr(e, "refusal"):
+        said = ""
+        if provider in EXPLAINS:
+            try:
+                said = e.read(2000).decode("utf-8", "replace").lower()
+            except Exception:  # noqa: BLE001 - no body, or the connection is gone
+                said = ""
+        e.refusal = (SONG_SEARCH_OFF if "ranked time" in said else TOO_MANY if e.code == 429
+                     else OVERLOADED if "busy" in said else BUSY)
+    return e.refusal
+
+
+def problem(name: str, why: str) -> str:
+    """'MusicBrainz is overloaded', from why it gave no usable answer (error_words, last_error)."""
+    if SONG_SEARCH_OFF in why:
+        return f"{name}: song search is off"
+    if TOO_MANY in why:
+        return f"{name} got too many requests"
+    return next((f"{name} is {words}" for words in (OVERLOADED, BUSY) if words in why), f"{name} does not respond")
+
+
+def _failure(e: Exception, provider: str = "") -> str:
     if isinstance(e, urllib.error.HTTPError):
-        return f"HTTP {e.code}"
+        return f"{_refusal(e, provider)} (HTTP {e.code})" if e.code in (429, 503) else f"HTTP {e.code}"
     if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)             or "timed out" in str(e).lower():
         return "no answer (timeout)"
     return "no connection" if isinstance(e, urllib.error.URLError | OSError) else type(e).__name__
@@ -477,7 +508,7 @@ def error_words(provider: str, e: Exception) -> str:
         with _lock:
             note = ((_usage.get("status") or {}).get(provider) or {}).get("note", "")
         return "paused for a few minutes after an error" + (f": {note}" if note else "")
-    return _failure(e) if _lost(e) or isinstance(e, urllib.error.HTTPError) else "an answer LibSync can't read"
+    return _failure(e, provider) if _lost(e) or isinstance(e, urllib.error.HTTPError) else "an answer LibSync can't read"
 
 
 def _open(request: urllib.request.Request, timeout: float, provider: str = "") -> bytes:
@@ -508,7 +539,7 @@ def check(provider: str) -> bool | None:
                 jobs.sleep(min(3.0, _retry_after(e, 1.5 * (attempt + 1))))
                 continue
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
-            _note_status(provider, False, _failure(e))
+            _note_status(provider, False, _failure(e, provider))
             return False
         break
     _down_until.pop(provider, None)
@@ -661,12 +692,12 @@ def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None,
         if _answered(e):
             _note_status(provider, True)
         else:
-            _note_status(provider, False, _failure(e))
+            _note_status(provider, False, _failure(e, provider))
             if breaker:
                 _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
     except Exception as e:
-        _note_status(provider, False, _failure(e))
+        _note_status(provider, False, _failure(e, provider))
         if breaker:
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
@@ -734,7 +765,7 @@ def download(url: str, provider: str, dest, on_progress=None) -> int:
     except jobs.JobCancelled:
         raise
     except Exception as e:
-        _note_status(provider, _answered(e), "" if _answered(e) else _failure(e))
+        _note_status(provider, _answered(e), "" if _answered(e) else _failure(e, provider))
         raise
     _note_status(provider, True)
     return done

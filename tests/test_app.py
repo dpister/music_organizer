@@ -736,7 +736,7 @@ def test_services_page_status_and_check_now(env, session, monkeypatch):
     assert sum("anilist" in url for url in asked) == 3  # 'busy' (503) is asked again twice before it counts as down
     state = {s["provider"]: s for s in http.status_report()}
     assert (state["deezer"]["state"], state["deezer"]["note"]) == ("paused", "no connection")
-    assert (state["anilist"]["state"], state["anilist"]["note"]) == ("paused", "HTTP 503")
+    assert (state["anilist"]["state"], state["anilist"]["note"]) == ("paused", "busy or in maintenance (HTTP 503)")
     assert state["acoustid"]["state"] == "up" and state["musicbrainz"]["state"] == "up"
     assert state["musicbrainz"]["today"] == 1  # the question is counted like any call
     assert http.is_down("deezer") and not http.is_down("musicbrainz")

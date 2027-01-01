@@ -149,7 +149,8 @@ class Watch:
         if self.offline():
             return "No internet connection"
         if len(silent) == 1:
-            return f"{service_name(next(iter(silent)))} does not respond"
+            (service, why), = silent.items()
+            return http.problem(service_name(service), why)
         return f"{len(silent)} services do not respond"
 
     def budget_only(self) -> bool:
@@ -339,7 +340,10 @@ class Watch:
     def stop(self, down: dict[str, str]) -> bool:
         self.stopped = True
         self.ctx.status = "cancelled"
-        self.ctx.note = ("Stopped: no internet connection." if OFFLINE in down else f"Stopped: {_names(down)} did not respond.") + \
+        said = http.problem(_names(down), next(iter(down.values()))) if len(down) == 1 else ""
+        if not said or said.endswith("does not respond"):
+            said = f"{_names(down)} did not respond"
+        self.ctx.note = ("Stopped: no internet connection." if OFFLINE in down else f"Stopped: {said}.") + \
             (f" {self.left} song{'' if self.left == 1 else 's'} not done." if self.left else "")
         return False
 

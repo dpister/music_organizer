@@ -56,7 +56,7 @@ def windows() -> int:
 def _answers(service: str) -> bool:
     """It answered, whatever it said."""
     try:
-        return http.check(service) is True or http.last_error(service).startswith("HTTP")
+        return http.check(service) is True or "HTTP " in http.last_error(service)
     except BaseException:  # noqa: BLE001 - also JobCancelled (the app is closing): a thread of its own
         return False
 

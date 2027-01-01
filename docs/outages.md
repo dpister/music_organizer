@@ -20,6 +20,8 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
 - Before the first song: every service in `needs` gets one small question (`http.check`); silent: once more after 3 s.
 - After a song: the services that didn't respond to it are asked the small question. Silent, or the third song in a row
   without a response (YouTube takes LibSync for a bot, but the site is up): the window. It names every silent service.
+- The title, the table and the job's message say what is wrong (`http.problem`, from `_refusal`): overloaded, too many requests, busy or
+  in maintenance, AnisongDB's song search off. Everything else "does not respond".
 - The log has every failure with its reason (`http._note_status`), also when no window opens, and your answer with the
   reasons (`Watch.act`).
 - yt-dlp's errors count through `ytdlp.no_answer` → `http.note_result`.
