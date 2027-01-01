@@ -12,9 +12,10 @@ from __future__ import annotations
 import logging
 from array import array
 from collections import Counter, defaultdict
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from itertools import combinations
-from typing import Callable, NamedTuple
+from typing import Any, Callable, ContextManager, NamedTuple
 
 from sqlmodel import Session, func, or_, select
 
@@ -334,25 +335,28 @@ def without_sound(session: Session, cfg: Config) -> list[int]:
     return [f.track_id for f in files if file_exists(cfg, f)]
 
 
-def check_sound(session: Session, cfg: Config, progress: Callable[[int, int, str], None] = lambda *_: None) -> SoundReport:
-    """Take the fingerprints that are missing, compare all of them and keep the pairs that sound the same. Commits."""
+def check_sound(session: Session, cfg: Config, progress: Callable[[int, int, str], None] = lambda *_: None,
+                at_work: Callable[[int], ContextManager[Any]] = lambda _song: nullcontext()) -> SoundReport:
+    """Take the fingerprints that are missing, compare all of them and keep the pairs that sound the same. Commits.
+    at_work: around the reading of a song's file (jobs.track_scope: no other job renames it meanwhile)."""
     report = SoundReport()
     missing = without_sound(session, cfg)
     for i, track_id in enumerate(missing, start=1):
-        f = session.exec(select(AudioFile).where(AudioFile.track_id == track_id)).first()
-        if f is None:
-            continue
-        path = f.path
-        progress(i - 1, len(missing), path)
-        try:
-            duration, fp = fingerprint.fingerprint(absolute_path(cfg, f), fingerprint.fpcalc_path(cfg.fpcalc_location))
-        except Exception as e:  # noqa: BLE001 - damaged or in use: the next check tries again
-            log.warning("No fingerprint of %s: %s", path, e)
-            report.unreadable.append(path)
-            continue
-        f.fingerprint = f"{duration:.0f}:{fp}"
-        session.add(f)
-        session.commit()
+        with at_work(track_id):
+            f = session.exec(select(AudioFile).where(AudioFile.track_id == track_id)).first()
+            if f is None:
+                continue
+            path = f.path
+            progress(i - 1, len(missing), path)
+            try:
+                duration, fp = fingerprint.fingerprint(absolute_path(cfg, f), fingerprint.fpcalc_path(cfg.fpcalc_location))
+            except Exception as e:  # noqa: BLE001 - damaged or in use: the next check tries again
+                log.warning("No fingerprint of %s: %s", path, e)
+                report.unreadable.append(path)
+                continue
+            f.fingerprint = f"{duration:.0f}:{fp}"
+            session.add(f)
+            session.commit()
     now: dict[int, tuple[int, array]] = {}
     for track_id, text in session.exec(select(AudioFile.track_id, AudioFile.fingerprint)
                                        .where(func.instr(AudioFile.fingerprint, ":") > 0)):

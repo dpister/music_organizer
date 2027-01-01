@@ -1,4 +1,4 @@
-# Audio work: faster downloads, conversion, even volume (step 1 built)
+# Audio work: faster downloads, conversion, even volume (steps 1 and 2 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
@@ -43,20 +43,7 @@ without a sign-in; today's 5 s per song is already 720 / hour.
 Built: [apis.md](../apis.md#youtubes-hourly-limit).
 
 ### B. Audio lane (`services/jobs.py`)
-A third lane beside long and quick, for jobs that work on audio files: kinds `download`, `convert`, `volume`,
-`duplicates`, `sound`. A download no longer waits behind a search (188 songs: about 34 min for both instead of 50).
-One lane for all of them, so the computer never runs two sets of ffmpeg for bulk jobs.
-
-What assumes a single bulk lane today:
-- `_may_start`: `EXCLUSIVE` jobs wait until the other lanes are idle; with two busy bulk lanes that may never happen. New: while
-  one waits, no other job starts.
-- `_keep_awake`: per thread, so both bulk lanes ask for it.
-- `outages._job_ended(idle)` forgets your answers when the long lane is empty. New: when both bulk lanes are.
-- `outages.question()` and the outage window know one question. Two jobs can ask at once: one window after the other, the
-  second when the first is answered; its `ASK_FOR` starts when it is shown.
-- `ytdlp.cookies_copy` writes one `cookies-in-use.txt`. New: one per thread, deleted after the call. (Possible
-  today between the long and quick lane.)
-- `jobs.running()` (launcher, tray): only the first job; `running_label` already names all.
+Built: [jobs.md](../jobs.md), [outages.md](../outages.md#the-outage-window). `convert` and `volume` join `jobs.AUDIO_KINDS` when they are built.
 
 ### C. Work beside the job (`services/beside.py`, new)
 One helper for downloads, conversions, loudness and fingerprints. A song goes through three stages:
@@ -171,7 +158,7 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 | # | What | Size | Needs |
 |---|---|---|---|
 | 1 | A: hourly limit. **Built 2027-01-01**: [apis.md](../apis.md#youtubes-hourly-limit) | small | |
-| 2 | B: audio lane | medium | |
+| 2 | B: audio lane. **Built 2027-01-01**: [jobs.md](../jobs.md) | medium | |
 | 3 | C + D: work beside the job, downloads | large; the core | 1 |
 | 4 | G: fingerprints | small | 3 |
 | 5 | E: format label, *Convert to mp3* | medium | 3; 2 to run beside a search |
@@ -181,10 +168,6 @@ D's `convert` returns a result object from the start, so that F adds loudness an
 
 ## Tests
 Without network and without real conversions: `procs` replaced by a fake program that can be held, fail or write a file.
-- **A:** the 271st call of a bulk job waits, a quick one doesn't; a page gets `LimitReached`; a waiting job doesn't delay
-  the quick lane; the count survives a restart; Stop ends the wait.
-- **B:** a download runs while a search runs; the same song in both waits; a move starts although both lanes get new jobs; two
-  outage windows one after the other; answers are forgotten only when both lanes are empty.
 - **C:** never more than `ahead` open songs; finishing in any order; Stop with open songs leaves them as they were and no staging
   behind; two jobs holding each other's next song both end; a failing song doesn't stop the others; the pool's work never opens a
   session (the fixture raises).

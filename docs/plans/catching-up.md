@@ -95,8 +95,9 @@ too: a song searched later sees names the others taught LibSync meanwhile, as wi
 1. Ranked time and the follow-up job (A, B here): built.
 2. The hourly limit for YouTube (audio A): built.
 3. The collectors (C to G here): built.
-4. One complete search of the library, then the clean-up of old code ([open.md](open.md#code)), which needs it.
-5. Audio lane (audio B), work beside the job and downloads (audio C, D), then fingerprints, *Format*, even volume (audio G, E, F).
+4. Audio lane (audio B): built.
+5. Work beside the job and downloads (audio C, D), then fingerprints, *Format*, even volume (audio G, E, F).
+6. The matching rework, then one complete search of the library and the clean-up of old code ([open.md](open.md#code)).
 
 ## Steps
 Each leaves the app working, with tests and docs, as its own commit.

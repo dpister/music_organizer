@@ -1,13 +1,15 @@
 # Background jobs
 
-`services/jobs.py`: two daemon worker threads (lanes), each with its own queue, progress stored in SQLite (`Job`).
+`services/jobs.py`: three daemon worker threads (lanes), each with its own queue, progress stored in SQLite (`Job`).
 Long work always runs here.
 - **Long lane:** the jobs one after another, as they come.
+- **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `sound`, `duplicates`). They don't wait for a
+  search, and only one of them uses the processor at a time. Together with the long lane: the bulk lanes (`BULK`).
 - **Quick lane:** a job of one song (`submit_tracks` with one id: a search, a download, a video check) and
   `QUICK_KINDS` (the playlist export, notices). They don't wait hours behind a bulk check.
-- Two jobs never work on the same song at once: `track_scope` waits while the other lane is on that song.
-- `EXCLUSIVE` kinds (moving the library, renaming every file) start when the other lane is idle; nothing starts
-  beside them.
+- Two jobs never work on the same song at once: `track_scope` waits while another lane is on that song.
+- `EXCLUSIVE` kinds (moving the library, renaming every file) start when the other lanes are idle; nothing starts
+  beside them. While one waits, no other bulk job starts (or it might never be its turn); the quick lane goes on until the bulk lanes are idle.
 
 ## Writing a job
 - `jobs.submit(kind, label, fn, *args, quiet=False)`; `quiet` = not in the jobs panel (checks LibSync starts itself).

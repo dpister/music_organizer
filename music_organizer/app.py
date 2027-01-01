@@ -870,7 +870,7 @@ def check_duplicates() -> None:
 
 def job_duplicates(ctx: jobs.JobContext) -> str:
     with _session() as s:
-        r = duplicates.check_sound(s, cfg(), ctx.progress)
+        r = duplicates.check_sound(s, cfg(), ctx.progress, lambda tid: jobs.track_scope("duplicates", tid, ctx))
     msg = f"{r.files} audio files compared: {r.pairs or 'no'} pair{'' if r.pairs == 1 else 's'} with the same sound."
     return msg + (f" Couldn't be read: {', '.join(r.unreadable[:5])}." if r.unreadable else "")
 
@@ -3697,7 +3697,9 @@ def app_health():
     if (now := jobs.running()) is not None:
         with _session() as s:
             row = s.get(Job, now[0])
-        job = {"label": now[1], "progress": row.progress if row else 0, "total": row.total if row else 0}
+        label = jobs.running_label() or now[1]
+        alone = row is not None and label == now[1]  # (several jobs: no count)
+        job = {"label": label, "progress": row.progress if alone else 0, "total": row.total if alone else 0}
     return {"app": "LibSync", "pid": os.getpid(), "job": job, "question": sign_in.question() or outages.question()}
 
 

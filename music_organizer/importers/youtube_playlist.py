@@ -13,7 +13,7 @@ from music_organizer.metadata import http
 from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.services.library import add_to_playlist, create_playlist, free_playlist_name
 from music_organizer.services.naming import detect
-from music_organizer.sources.ytdlp import base_opts, entry_is_dead, entry_state, has_cookies, watch_url
+from music_organizer.sources.ytdlp import entry_is_dead, entry_state, has_cookies, watch_url, youtube_dl
 
 ProgressFn = Callable[[int, int, str], None]
 
@@ -57,7 +57,7 @@ def fetch_playlist(url: str, cfg: Config) -> dict[str, Any]:
 
 def _read_playlist(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | None, str]:
     """(the playlist or None, what yt-dlp said)"""
-    with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, extract_flat="in_playlist", skip_download=True)) as ydl:
+    with youtube_dl(cfg, cookies=cookies, extract_flat="in_playlist", skip_download=True) as ydl:
         http.acquire("youtube")
         try:
             return ydl.extract_info(url, download=False), ""

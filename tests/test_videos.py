@@ -1,5 +1,6 @@
 """Dead videos: what YouTube's answers mean, what a gone video was (Wayback Machine), and replacing it by another
 source of the same recording (docs/sources.md)."""
+import os
 import random
 from pathlib import Path
 
@@ -8,6 +9,7 @@ import yt_dlp
 from fastapi.testclient import TestClient
 from sqlmodel import select
 
+from music_organizer import config
 from music_organizer.app import app
 from music_organizer.db.models import AudioFile, ChangeLog, Source, Track
 from music_organizer.services import history
@@ -490,9 +492,15 @@ def test_cookies_only_for_what_needs_them(env, session, monkeypatch, tmp_path):
                 raise yt_dlp.utils.DownloadError(AGE)
             return {"id": "lQzu4721Cvw", "title": "NANI THE FUCK!!", "duration": 262, "age_limit": 18}
     monkeypatch.setattr(videos.yt_dlp, "YoutubeDL", FakeYDL)
+    assert ytdlp.base_opts(env, cookies=True)["cookiefile"] != used  # one each: two jobs can ask at once
+    copies = len(list(config.local_dir().glob("cookies-in-use*")))
     t, s = _song(session, title="NANI", vid="lQzu4721Cvw")
     assert videos.check_video(session, s, env) == "age" and s.alive  # asked again, signed in: still 18+
     assert seen == [False, True]
+    assert len(list(config.local_dir().glob("cookies-in-use*"))) == copies  # its own copy is deleted
+    os.utime(used, (1, 1))  # left behind by a crash
+    ytdlp.base_opts(env, cookies=True)
+    assert not os.path.exists(used)
     # a normal video never carries the account
     seen.clear()
     _fake_youtube(monkeypatch, {"id": "x", "title": "Song", "duration": 200})

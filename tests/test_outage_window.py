@@ -301,6 +301,61 @@ def test_stop_in_the_jobs_panel_ends_the_waiting(down):
         outages.ASK_FOR = before
 
 
+# ---------------- two jobs ask at once ----------------
+
+def _two_jobs(monkeypatch, down, first, second):
+    """Two jobs in threads; their services are silent. Returns (their contexts, the songs they did, the threads)."""
+    monkeypatch.setattr(outages, "ASK_FOR", 30)
+    monkeypatch.setattr(outages, "WAIT_AT_MOST", 30)
+    ctxs, done, threads = [Ctx(1), Ctx(2)], {1: [], 2: []}, []
+    for ctx, (work, services) in zip(ctxs, (first, second)):
+        down.update(services)
+        threads.append(threading.Thread(target=lambda c=ctx, w=work, s=services: done[c.job_id].extend(_run(c, [1, 2], w, s)), daemon=True))
+        threads[-1].start()
+        _until(lambda c=ctx: (outages.state(c.job_id) or {}).get("mode") in ("asking", "next"))
+    return ctxs, done, threads
+
+
+def _joined(threads):
+    for t in threads:
+        t.join(5)
+        assert not t.is_alive()
+
+
+def test_one_window_after_the_other(down, monkeypatch):
+    ctxs, done, threads = _two_jobs(monkeypatch, down, (outages.SEARCH, {"images"}), (outages.DOWNLOAD, {"youtube"}))
+    assert outages.state(1)["mode"] == "asking" and outages.state(2)["mode"] == "next"
+    assert "Cover images" in outages.question()["title"]
+    assert not outages.answer(2, "stop")  # not asked yet
+    outages.answer(1, "stop")
+    _until(lambda: outages.state(2)["mode"] == "asking")
+    assert outages.state(2)["seconds"] >= 29  # its timer starts now
+    outages.answer(2, "continue")
+    _joined(threads)
+    assert done == {1: [], 2: [1, 2]} and ctxs[0].status == "cancelled"
+
+
+@pytest.mark.parametrize("choice", ["continue", "wait"])
+def test_an_answer_about_the_same_service_holds_for_both(down, monkeypatch, choice):
+    _ctxs, done, threads = _two_jobs(monkeypatch, down, (outages.DOWNLOAD, {"youtube"}), (outages.VIDEOS, {"youtube"}))
+    outages.answer(1, choice)
+    if choice == "wait":
+        _until(lambda: (outages.state(1) or {}).get("mode") == (outages.state(2) or {}).get("mode") == "waiting")
+        down.clear()
+    _joined(threads)
+    assert done == {1: [1, 2], 2: [1, 2]}
+
+
+def test_a_window_that_is_next_is_not_needed_when_the_service_is_back(down, monkeypatch):
+    _ctxs, done, threads = _two_jobs(monkeypatch, down, (outages.SEARCH, {"images"}), (outages.DOWNLOAD, {"youtube"}))
+    down.discard("youtube")
+    threads[1].join(5)
+    assert done[2] == [1, 2] or outages.state(2)["mode"] == "next"
+    outages.answer(1, "continue")
+    _joined(threads)
+    assert done[2] == [1, 2]
+
+
 # ---------------- the jobs ----------------
 
 def test_downloads_stop_instead_of_failing_one_by_one(down, asked, session, monkeypatch):

@@ -5,14 +5,22 @@ don't write, the open code review points; after the full library import).
 Planned: [audio-work.md](audio-work.md) (downloads beside searches, conversion to mp3, format label, even volume).
 
 ## Code
-- Cleaning up legacy code by allowing to wipe the histories of songs once 
+- **Old code clean-up, with a wipe of the History** (after the [matching rework](matching-rework.md), which needs a complete search of the
+  library anyway; decided 2027-01-01). Most entries are converted ones from before the History was rebuilt (2,164 of 2,195 on 2027-01-01), and the code that
+  reads them can only go when they do.
+  1. You: search the whole library, retry what is *Incomplete*, review, quit LibSync.
+  2. Back up `library.db`, then delete every History entry and the files kept for them; covers without a `cover_source` (16) get `youtube`.
+  3. Drop the columns `ChangeLog.undone` and `track.db_reset`.
+  4. Take out with tests and docs: the `legacy` branches of `history.py` (`same()`, `_put_back`, the video label of `undo_problem`, the labels `legacy` and
+     `cover_thumbnail`, `undone_by > 0`, `action_id is None`), the `.m3u8` clean-up, "hinted before that was kept" in `naming.py`, the fallbacks of
+     `verified.py`, the entry-preview route, `is_thumbnail` with an empty source. `_add_missing_columns` stays.
+  - The History is also read by `naming.category_is_guess` and `aliases._songs_named_through`: check what they lose.
 
 ## Jobs
 - **Waiting overnight** ([outages.md](../outages.md#sleep)): not yet tried whether the computer really stays awake while a
   job waits for a service.
 
 ## Searches
-- **Databases that fail now and then**: planned, [catching-up.md](catching-up.md).
 - **A service that always fails** (it changed its API: no outage) looks like an outage that never ends: bulk jobs keep
   asking about it, songs become Incomplete again and again, and keep entries a complete search would have taken away.
 - **An editable search pipeline** (idea for the above): the rough order of the steps is fixed (which anime song is it, then

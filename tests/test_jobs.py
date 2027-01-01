@@ -211,3 +211,99 @@ def test_moving_the_library_runs_alone(env):
     go_on.set()
     jobs.wait_idle(5)
     assert seen == ["song", "move"]
+
+
+# ---------------- the audio lane ----------------
+
+def _held(name, started, go_on, seen):
+    def work(ctx, *_a):
+        started.set()
+        go_on.wait(5)
+        seen.append(name)
+    return work
+
+
+def test_downloads_do_not_wait_for_a_search(env):
+    go_on, started, seen = threading.Event(), threading.Event(), []
+    jobs.submit_tracks("check", "Search", _held("search", started, go_on, seen), [1, 2])
+    assert started.wait(5)
+    jobs.submit_tracks("download", "Download", lambda ctx, ids: seen.append("download"), [3, 4])
+    jobs.submit("duplicates", "Compare", lambda ctx: seen.append("duplicates"))
+    _wait_for(lambda: seen == ["download", "duplicates"])  # one after the other
+    assert jobs.running_label() == "Search"
+    go_on.set()
+    jobs.wait_idle(5)
+
+
+def test_a_download_waits_for_the_song_a_search_works_on(env):
+    inside, seen = threading.Event(), []
+
+    def search(ctx, ids):
+        with jobs.track_scope("check", 7, ctx):
+            inside.set()
+            time.sleep(0.2)
+            seen.append("searched")
+
+    def download(ctx, ids):
+        for tid in ids:
+            with jobs.track_scope("download", tid, ctx):
+                seen.append(tid)
+    jobs.submit_tracks("check", "Search", search, [7, 8])
+    assert inside.wait(5)
+    jobs.submit_tracks("download", "Download", download, [7, 9])
+    jobs.wait_idle(5)
+    assert seen == ["searched", 7, 9]
+
+
+def test_while_a_move_waits_no_other_bulk_job_starts(env):
+    """Or it might never be its turn. The quick lane goes on meanwhile."""
+    go_on, started, seen = threading.Event(), threading.Event(), []
+    jobs.submit_tracks("download", "Download", _held("download", started, go_on, seen), [1, 2])
+    assert started.wait(5)
+    jobs.submit("move", "Move", lambda ctx: seen.append("move"))
+    jobs.submit_tracks("download", "Another", lambda ctx, ids: seen.append("another"), [3, 4])
+    jobs.submit_tracks("check", "One song", lambda ctx, ids: seen.append("one song"), [5])
+    _wait_for(lambda: seen == ["one song"])
+    go_on.set()
+    jobs.wait_idle(5)
+    assert seen == ["one song", "download", "move", "another"]
+
+
+def test_a_move_that_is_stopped_holds_nobody_up(env):
+    go_on, started, seen = threading.Event(), threading.Event(), []
+    jobs.submit_tracks("check", "Search", _held("search", started, go_on, seen), [1, 2])
+    assert started.wait(5)
+    jobs.submit_tracks("download", "Download", _held("download", threading.Event(), go_on, seen), [1, 2])
+    move = jobs.submit("move", "Move", lambda ctx: seen.append("move"))
+    jobs.cancel(move)
+    go_on.set()
+    jobs.wait_idle(5)
+    assert sorted(seen) == ["download", "search"]
+
+
+def test_the_bulk_lanes_are_idle_when_neither_has_a_job_left(env, monkeypatch):
+    """Your answers in the outage window are forgotten then (outages._job_ended)."""
+    go_on, started, told = threading.Event(), threading.Event(), {}
+    monkeypatch.setattr(jobs, "ended", [lambda job_id, idle: told.update({job_id: idle})])
+    search = jobs.submit_tracks("check", "Search", _held("search", started, go_on, []), [1, 2])
+    assert started.wait(5)
+    download = jobs.submit_tracks("download", "Download", lambda ctx, ids: None, [3, 4])
+    one = jobs.submit_tracks("check", "One song", lambda ctx, ids: None, [5])
+    _wait_for(lambda: len(told) == 2)
+    go_on.set()
+    jobs.wait_idle(5)
+    assert told == {download: False, one: False, search: True}
+
+
+def test_several_running_jobs_are_named_without_a_count(env):
+    from music_organizer.app import app
+    go_on, a, b = threading.Event(), threading.Event(), threading.Event()
+    with TestClient(app) as client:
+        jobs.submit_tracks("check", "Search", _held("", a, go_on, []), [1, 2])
+        jobs.submit_tracks("download", "Download", _held("", b, go_on, []), [3, 4])
+        assert a.wait(5) and b.wait(5)
+        try:
+            assert client.get("/app/health").json()["job"] == {"label": "Search and Download", "progress": 0, "total": 0}
+        finally:
+            go_on.set()
+        jobs.wait_idle(5)

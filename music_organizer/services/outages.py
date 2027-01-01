@@ -23,7 +23,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any, ContextManager, TypeVar
@@ -87,6 +87,7 @@ COVERS = Work((frozenset({"images"}),), {"images": "The songs keep the cover the
 
 _lock = threading.Lock()
 _watches: dict[int, Watch] = {}   # job id -> what it is doing about its services
+_turn = threading.Lock()          # held by the job whose window is open: one asks after the other
 _standing: dict[str, str] = {}    # service -> "continue" | "stop": your answer for the jobs that follow (forget)
 
 
@@ -126,7 +127,8 @@ class Watch:
             self.needs = [s for s in self.needs if s not in answers.AGES or http.budget_used(s)]
         self._looked = -1e9                   # (monotonic) _databases
         self.label = label
-        self.mode = ""                        # "" | asking | waiting
+        self.mode = ""                        # "" | next (another job's window is open) | asking | waiting
+        self.told_to_wait: set[str] = set()   # for these, by you: other jobs that need them wait too
         self.down: dict[str, str] = {}        # asking / waiting: service -> why it didn't respond
         self.skipped: dict[str, str] = {}     # the job goes on without them: service -> why
         self.left = 0                         # songs not done yet
@@ -274,17 +276,57 @@ class Watch:
         if all(s in self._since for s in down):  # back for a moment only: the waiting goes on
             return self.wait(down, by_timer=True)
         self.down = dict(down)
+        said = self._said()
+        if not said:
+            with self._my_turn():
+                said = self._said()  # (your answer to the other job)
+                choice = "" if said else self.ask()
+                # noted before the next window could open about the same services
+                if choice == "wait":
+                    self.told_to_wait = set(self.down)
+                elif choice == "continue" or choice == "timer" and self.default() == "continue":
+                    _standing.update(dict.fromkeys(self.down, "continue"))
+        if said == "stop":
+            return self.stop(self.down)
+        if not self.down:  # they are back, or the job goes on without them
+            return True
+        if said == "wait":
+            return self.wait(self.down, by_timer=False)
+        return self.act(self.default() if choice == "timer" else choice, self.down, by_timer=choice == "timer")
+
+    def _said(self) -> str:
+        """What you said already about these services (self.down): "stop", "wait", "continue": without all of them (then none is
+        left in self.down). "": the window."""
+        down = self.down
         if self.default() == "wait" and any(_standing.get(s) == "stop" for s in down):
-            return self.stop(down)
+            return "stop"
         known = {s: why for s, why in down.items() if _standing.get(s) == "continue" and (s != OFFLINE or self.work.offline)}
         self.skipped |= known
         self.down = {s: why for s, why in down.items() if s not in known}
         if not self.down:
-            return True
-        choice = self.ask()
-        if not self.down:  # they are back
-            return True
-        return self.act(self.default() if choice == "timer" else choice, self.down, by_timer=choice == "timer")
+            return "continue"
+        # another job waits for them because you said so: this one too
+        if any(w is not self and self.down.keys() <= w.told_to_wait for w in list(_watches.values())):
+            return "wait"
+        return ""
+
+    @contextmanager
+    def _my_turn(self) -> Iterator[None]:
+        """One window at a time: the next one opens, and its timer starts, when the other is answered."""
+        again = time.monotonic() + ASK_AGAIN
+        try:
+            while not _turn.acquire(blocking=False):
+                self.mode = "next"
+                jobs.sleep(TICK)
+                if OFFLINE in self.down or time.monotonic() >= again:
+                    self._still_down()
+                    again = time.monotonic() + ASK_AGAIN
+        finally:
+            self.mode = ""
+        try:
+            yield
+        finally:
+            _turn.release()
 
     def act(self, choice: str, down: dict[str, str], by_timer: bool) -> bool:
         reasons = ", ".join(f"{service_name(s)}: {why}" for s, why in down.items() if why)
@@ -338,6 +380,7 @@ class Watch:
         if any(http.budget_used(s) for s in down):
             self.until = max(self.until, now + _to_midnight())
         self.next_try, self.mode = now + RETRY, "waiting"
+        self.told_to_wait = set() if by_timer else set(down)
         try:
             while self.down:
                 before = time.monotonic()
@@ -348,7 +391,8 @@ class Watch:
                 choice = self._take()
                 if choice in ("stop", "continue"):
                     return self.act(choice, self.down, by_timer=False)
-                by_timer = by_timer and choice != "wait"
+                if choice == "wait":
+                    by_timer, self.told_to_wait = False, set(self.down)
                 now = time.monotonic()
                 if OFFLINE in self.down:
                     self._still_down()
@@ -368,7 +412,7 @@ class Watch:
             self.waited = True
             return True
         finally:
-            self.mode, self.down = "", {}
+            self.mode, self.down, self.told_to_wait = "", {}, set()
 
     def stop(self, down: dict[str, str]) -> bool:
         self.stopped = True
@@ -483,7 +527,7 @@ def connection_back(ctx: Any, left: int) -> bool:
 
 def _job_ended(job_id: int, idle: bool) -> None:
     _watches.pop(job_id, None)
-    if idle:  # your answers hold for the jobs that were waiting, not for one you start later
+    if idle:  # (no bulk job is left) your answers hold for the jobs that were waiting, not for one you start later
         _standing.clear()
 
 
@@ -525,7 +569,7 @@ def answer(job_id: int, choice: str) -> bool:
     """Your answer in the outage window: wait | continue | stop. Also later, while the job waits or goes on without a
     service. False: the job has nothing to decide any more."""
     watch = _watches.get(job_id)
-    if watch is None or choice not in ("wait", "continue", "stop") or not (watch.mode or watch.skipped):
+    if watch is None or choice not in ("wait", "continue", "stop") or watch.mode == "next" or not (watch.mode or watch.skipped):
         return False
     if choice == "continue" and watch.offline() and not watch.work.offline:
         return False

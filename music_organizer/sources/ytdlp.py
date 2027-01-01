@@ -3,13 +3,17 @@ from __future__ import annotations
 
 import re
 import shutil
+import time
+import uuid
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
+from pathlib import Path
 from typing import Any
 
 from music_organizer.config import Config, local_dir
 from music_organizer.services.tools import deno_path, ffmpeg_dir
 
+COOKIES_IN_USE = "cookies-in-use"
 DEAD_TITLES = {"[deleted video]", "[private video]", "[unavailable video]"}
 
 
@@ -23,12 +27,21 @@ class _QuietLogger:
 def cookies_copy(path: str) -> str:
     """yt-dlp writes the cookies back into the file it was given when it is done, and drops the ones YouTube
     expired: one failed sign-in would empty your file (and a synced copy on every computer). So it gets a copy in
-    this computer's folder, made fresh from yours each time; yours is only read. "" if yours can't be read."""
-    target = local_dir() / "cookies-in-use.txt"
+    this computer's folder, made fresh from yours each time; yours is only read. "" if yours can't be read.
+    Each call has its own (two lanes can ask at once); youtube_dl deletes it afterwards."""
+    folder = local_dir()
     try:
-        target.parent.mkdir(parents=True, exist_ok=True)
+        folder.mkdir(parents=True, exist_ok=True)
+        for left in folder.glob(f"{COOKIES_IN_USE}*.txt"):  # (LibSync ended during a call)
+            if time.time() - left.stat().st_mtime > 86400:
+                left.unlink(missing_ok=True)
+    except OSError:
+        pass
+    target = folder / f"{COOKIES_IN_USE}-{uuid.uuid4().hex}.txt"
+    try:
         shutil.copyfile(path, target)
     except OSError:
+        target.unlink(missing_ok=True)
         return ""
     return str(target)
 
@@ -61,6 +74,20 @@ def base_opts(cfg: Config, cookies: bool = False, **extra: Any) -> dict[str, Any
     return opts
 
 
+@contextmanager
+def youtube_dl(cfg: Config, cookies: bool = False, **extra: Any) -> Iterator[Any]:
+    """yt-dlp with `base_opts`; the copy of the cookies it used is deleted afterwards."""
+    import yt_dlp  # noqa: PLC0415
+    opts = base_opts(cfg, cookies=cookies, **extra)
+    try:
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            yield ydl
+    finally:
+        if cookies and opts.get("cookiefile"):
+            with suppress(OSError):
+                Path(opts["cookiefile"]).unlink(missing_ok=True)
+
+
 _CONNECTION = ("timed out", "timeout", "connection", "unreachable", "getaddrinfo", "failed to resolve",
                "http error 403")  # (now and then a server refuses an address it was just given for)
 
@@ -76,7 +103,7 @@ def download(url: str, cfg: Config, cookies: bool = False, **extra: Any) -> dict
 
     def fetch(**more: Any) -> dict[str, Any]:
         http.acquire("youtube")
-        with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, **(extra | more))) as ydl:
+        with youtube_dl(cfg, cookies=cookies, **(extra | more)) as ydl:
             return ydl.extract_info(url, download=True)
     with _asking_youtube():
         try:
@@ -224,11 +251,9 @@ def watch_url(video_id: str) -> str:
 
 def fetch_video_info(url: str, cfg: Config) -> dict:
     """Full metadata of one video (description etc.), counted against the YouTube budget."""
-    import yt_dlp  # noqa: PLC0415
-
     from music_organizer.metadata import http  # noqa: PLC0415
     http.acquire("youtube")
-    with yt_dlp.YoutubeDL(base_opts(cfg, skip_download=True, noplaylist=True)) as ydl:
+    with youtube_dl(cfg, skip_download=True, noplaylist=True) as ydl:
         return ydl.extract_info(url, download=False) or {}
 
 
@@ -268,8 +293,8 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
     try:
         with _asking_youtube():
             http.acquire("youtube")
-            with yt_dlp.YoutubeDL(base_opts(cfg, cookies=cookies, skip_download=True, noplaylist=True,
-                                            ignore_no_formats_error=True, logger=log)) as ydl:
+            with youtube_dl(cfg, cookies=cookies, skip_download=True, noplaylist=True,
+                                            ignore_no_formats_error=True, logger=log) as ydl:
                 info = ydl.extract_info(url, download=False) or {}
     except yt_dlp.utils.DownloadError as e:
         state, reason = classify_error(str(e))
@@ -289,12 +314,10 @@ def _read_video(url: str, cfg: Config, cookies: bool) -> tuple[dict[str, Any] | 
 
 def search(query: str, cfg: Config, n: int = 15) -> list[dict[str, Any]]:
     """YouTube search, flat (id, title, channel, duration of each result): one call."""
-    import yt_dlp  # noqa: PLC0415
-
     from music_organizer.metadata import http  # noqa: PLC0415
     with _asking_youtube():
         http.acquire("youtube")
-        with yt_dlp.YoutubeDL(base_opts(cfg, extract_flat=True, skip_download=True)) as ydl:
+        with youtube_dl(cfg, extract_flat=True, skip_download=True) as ydl:
             info = ydl.extract_info(f"ytsearch{n}:{query}", download=False) or {}
     return [e for e in info.get("entries") or [] if e and e.get("id")]
 

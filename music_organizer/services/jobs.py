@@ -1,9 +1,11 @@
-"""Tiny background job runner: two worker threads (lanes), progress stored in SQLite.
+"""Tiny background job runner: three worker threads (lanes), progress stored in SQLite.
 
 - The long lane runs the jobs one after another, as they come.
+- The audio lane does the same for the jobs that work on audio files (AUDIO_KINDS: downloads, comparing the sound): they
+  don't wait for a search, and only one of them uses the processor at a time.
 - The quick lane runs the jobs of one song (a search, a download, a video check) and the export of the playlists:
   they don't wait hours behind a bulk check. Two jobs never work on the same song at once (`track_scope` waits for
-  the other lane), and moving the library or renaming every file runs alone (EXCLUSIVE).
+  the other lanes), and moving the library or renaming every file runs alone (EXCLUSIVE).
 
 A job can be stopped (✕ Stop in the jobs panel, or the app closing). It stops at the next `ctx.progress()` (the
 start of a song) or while it waits for a service (`jobs.sleep`, used by `metadata/http.py`); the song it was on
@@ -38,6 +40,7 @@ class JobRefused(Exception):
 
 
 QUICK_KINDS = {"export", "notice"}  # jobs that are short whatever they are given
+AUDIO_KINDS = {"download", "sound", "duplicates"}  # they work on audio files
 EXCLUSIVE = {"move", "rename"}  # nothing else runs meanwhile
 
 
@@ -48,10 +51,13 @@ class _Lane:
         self.thread: threading.Thread | None = None
         self.current: tuple[int, str] | None = None  # (job id, label) of the running job
         self.kind = ""  # of the running job
+        self.todo = 0   # its jobs that haven't ended
+        self.alone = False  # its next job is EXCLUSIVE and waits for the other lanes
         self.wake = threading.Event()  # set: the running job should stop now
 
 
-_lanes = {"long": _Lane("long"), "quick": _Lane("quick")}
+_lanes = {name: _Lane(name) for name in ("long", "audio", "quick")}
+BULK = ("long", "audio")             # the lanes whose jobs may take hours
 _state = threading.Condition()       # guards everything below and the lanes
 _unfinished = 0                      # submitted, not finished
 _cancelled: set[int] = set()         # jobs asked to stop
@@ -61,7 +67,9 @@ _local = threading.local()           # .job_id and .lane on a worker thread whil
 
 def _lane_for(kind: str, args: tuple) -> _Lane:
     one_song = bool(args) and isinstance(args[0], list) and len(args[0]) == 1
-    return _lanes["quick"] if kind not in EXCLUSIVE and (kind in QUICK_KINDS or one_song) else _lanes["long"]
+    if kind not in EXCLUSIVE and (kind in QUICK_KINDS or one_song):
+        return _lanes["quick"]
+    return _lanes["audio" if kind in AUDIO_KINDS else "long"]
 
 
 class JobContext:
@@ -95,6 +103,7 @@ def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: boo
     lane = _lanes["quick"] if quick else _lane_for(kind, args)
     with _state:
         _unfinished += 1
+        lane.todo += 1
         if lane.thread is None:
             lane.thread = threading.Thread(target=_work, args=(lane,), name=f"job-{lane.name}", daemon=True)
             lane.thread.start()
@@ -116,8 +125,8 @@ def current_id() -> int | None:
     return getattr(_local, "job_id", None)
 
 
-def in_long_lane() -> bool:
-    return current_id() is not None and _local.lane.name == "long"
+def in_bulk_lane() -> bool:
+    return current_id() is not None and _local.lane.name in BULK
 
 
 def sleep(seconds: float) -> None:
@@ -154,10 +163,10 @@ def stopping(job_id: int) -> bool:
 
 
 def running_label() -> str | None:
-    """The label of the job running now (Quit / Restart say what they would stop); two: both."""
+    """The label of the job running now (Quit / Restart say what they would stop); several: all of them."""
     with _state:
         labels = [lane.current[1] for lane in _lanes.values() if lane.current]
-    return " and ".join(labels) or None
+    return " and ".join(", ".join(labels).rsplit(", ", 1) if len(labels) > 2 else labels) or None
 
 
 def label_of(job_id: int) -> str:
@@ -167,7 +176,7 @@ def label_of(job_id: int) -> str:
 
 
 def running() -> tuple[int, str] | None:
-    """(id, label) of the job running now (the long lane's first)."""
+    """(id, label) of the job running now (the long lane's first, then the audio lane's)."""
     with _state:
         return next((lane.current for lane in _lanes.values() if lane.current), None)
 
@@ -204,12 +213,12 @@ def resume() -> None:
 
 # ---- the worker ----
 
-# Called after each job with (its id, whether the long lane has nothing more to do): services/outages.py
+# Called after each job with (its id, whether the bulk lanes have nothing more to do): services/outages.py
 ended: list[Callable[[int, bool], None]] = []
 
 
 def _keep_awake(on: bool) -> None:
-    """Windows doesn't put the computer to sleep by itself while this thread asks for it (the long lane's jobs may
+    """Windows doesn't put the computer to sleep by itself while this thread asks for it (the bulk lanes' jobs may
     run all night). The screen may turn off."""
     if sys.platform == "win32":
         import ctypes  # noqa: PLC0415
@@ -229,21 +238,28 @@ def _work(lane: _Lane) -> None:
         finally:
             with _state:
                 _unfinished -= 1
+                lane.todo -= 1
                 _state.notify_all()
 
 
 def _may_start(lane: _Lane, kind: str) -> bool:
-    """(under _state) An exclusive job starts when nothing else runs; nothing starts while one runs."""
+    """(under _state) An exclusive job starts when nothing else runs; nothing starts while one runs. While one waits for a
+    bulk lane, no other bulk job starts, or it might never be its turn; the quick lane goes on until the bulk lanes are idle."""
     others = [x for x in _lanes.values() if x is not lane]
-    if kind in EXCLUSIVE:
+    lane.alone = kind in EXCLUSIVE
+    if lane.alone:
         return all(x.current is None for x in others)
-    return all(x.kind not in EXCLUSIVE for x in others if x.current)
+    if any(x.kind in EXCLUSIVE for x in others if x.current):
+        return False
+    return not any(x.alone for x in others) or lane.name == "quick" and any(_lanes[name].current for name in BULK)
 
 
 def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any], args: tuple) -> None:
     with _state:
         _state.wait_for(lambda: _may_start(lane, kind) or _stopping.is_set() or job_id in _cancelled)
         skip = _stopping.is_set() or job_id in _cancelled
+        lane.alone = False
+        _state.notify_all()
         if not skip:
             lane.current, lane.kind = (job_id, label), kind
             lane.wake.clear()
@@ -262,7 +278,7 @@ def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any]
         status, message = "done", None
         _local.job_id = job_id
         ctx = JobContext(job_id)
-        if lane.name == "long":
+        if lane.name in BULK:
             _keep_awake(True)
         try:
             result = fn(ctx, *args)
@@ -279,10 +295,12 @@ def _run(lane: _Lane, job_id: int, kind: str, label: str, fn: Callable[..., Any]
             log.exception("Job '%s' failed", label)
         finally:
             _local.job_id = None
-            if lane.name == "long":
+            if lane.name in BULK:
                 _keep_awake(False)
+            with _state:  # (this job is still counted)
+                idle = lane.name in BULK and sum(_lanes[name].todo for name in BULK) == 1
             for tell in ended:
-                tell(job_id, lane.name == "long" and lane.queue.empty())
+                tell(job_id, idle)
         if getattr(ctx, "calls", None):  # (app.for_song: the online calls of its songs)
             from music_organizer.metadata import http  # noqa: PLC0415 - (http imports jobs)
             n = ctx.songs_counted
@@ -450,7 +468,7 @@ _songs_at_work: dict[int, threading.Thread] = {}  # (under _state) song -> the w
 
 @contextmanager
 def track_scope(kind: str, track_id: int, ctx: JobContext):
-    """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done. While the other lane
+    """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done. While another lane
     works on the same song, this one waits for it (a stop ends the wait)."""
     me = threading.current_thread()
     with _state:

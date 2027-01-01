@@ -61,7 +61,9 @@ It is short: the other answers are [kept](apis.md#kept-answers).
   cover images for *Automatic Cover*), else Continue.
 - Waiting too long: Stop if vital, else Continue. If you didn't answer, it also goes on as soon as nothing vital is silent.
 - The window closes by itself when the services respond.
-- An answer holds for the jobs already waiting in the long lane; cleared when the lane is empty. A wait that ended in
+- **Two jobs ask at once** (one in each bulk lane): one window after the other (`Watch._my_turn`). The second opens, and its timer starts, when the first is
+  answered; not at all if that answer (Wait, Continue) was about the same services.
+- An answer holds for the jobs already waiting in the bulk lanes; cleared when both are empty. A wait that ended in
   Stop stops them too, if the service is vital for them.
 - A notification with a sound and a flashing taskbar button; the window never comes to the front by itself
   ([app-lifecycle.md](app-lifecycle.md#window-and-tray)).
@@ -80,5 +82,5 @@ It is short: the other answers are [kept](apis.md#kept-answers).
 *Search DB* of one song lifts every pause (`http.lift_pauses`): the services are really asked.
 
 ## Sleep
-The long lane keeps the computer awake (`jobs._keep_awake`); the screen may turn off. On battery, a laptop with Modern
+The bulk lanes keep the computer awake (`jobs._keep_awake`); the screen may turn off. On battery, a laptop with Modern
 Standby ends that 5 minutes after its sleep timeout. Closing the lid or choosing Sleep always works.

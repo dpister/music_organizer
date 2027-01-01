@@ -69,9 +69,9 @@ computer's; the quota holds for the Google app on all computers, so Google's "qu
 ### YouTube's hourly limit
 `Limit.per_hour` = 300 in any 60 min (`http.acquire`): every video, search and playlist read; not the small question of *Check now*.
 - The times of the last hour's calls are in `api_usage.json`: a restart doesn't forget them.
-- `HOUR_RESERVE` = 30 stay free for the quick lane and the pages: a job of the long lane stops at 270.
+- `HOUR_RESERVE` = 30 stay free for the quick lane and the pages: a job of the bulk lanes ([jobs.md](jobs.md)) stops at 270.
 - **A job waits**, with "YouTube's hourly limit: goes on at 14:32" in the jobs panel (`http.hour_wait`; a quiet job is shown
-  there while it waits). It reserves no slot meanwhile, so the other lane's calls go on. No outage window; ✕ Stop ends it at once.
+  there while it waits). It reserves no slot meanwhile, so the quick lane's calls go on. No outage window; ✕ Stop ends it at once.
 - **A page never waits**, nor a job that holds the database write lock: `HourUsedUp` (a `LimitReached`), its text says when it goes on.
 - So the first 270 songs of a download run at full speed; after that, calls go out as those of an hour ago drop out.
 
@@ -113,7 +113,7 @@ In search jobs of several songs the databases are asked once, and again in the b
 - **Nearly used up** (`http.near_limit`, from `NEAR_LIMIT` = 80 % of a day's budget): a triangle at "Services" in the navigation bar,
   with the numbers on hover, and at the service on the page. Per-minute limits don't count: LibSync waits for them.
 - The page (`http.status_report`): today's calls or units against the budget, per-minute limit, basis, state; hover: last
-  minute, last hour (YouTube) and all time. While the long lane's jobs have to wait: "hourly limit until 14:32". `http.is_down(provider)`: paused or out of budget.
+  minute, last hour (YouTube) and all time. While the bulk lanes' jobs have to wait: "hourly limit until 14:32". `http.is_down(provider)`: paused or out of budget.
 
 ## What is sent
 - Search terms (titles, artists, anime names, video ids/URLs). AcoustID: fingerprint, length and your key. VocaDB: the

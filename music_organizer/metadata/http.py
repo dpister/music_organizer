@@ -75,7 +75,7 @@ LIMITS: dict[str, Limit] = {
     "vocadb": Limit(1.0, 40, 2000, "VocaDB: ours (no published limit; 1 / second)"),
 }
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
-HOUR_RESERVE = 30  # calls of an hourly limit that the long lane's jobs leave to the quick lane and the pages
+HOUR_RESERVE = 30  # calls of an hourly limit that the bulk lanes' jobs leave to the quick lane and the pages
 NEAR_LIMIT = 0.8  # the part of a day's budget from which on the pages warn (near_limit)
 
 # Services whose certificate chain Python's strict check (on by default since 3.13) refuses although it is valid:
@@ -468,7 +468,7 @@ def waiting_for_the_hour() -> list[int]:
 
 def _wait_for_the_hour(provider: str, at: float) -> None:
     """The job waits (HourUsedUp: this isn't a job, or it would keep the database locked meanwhile). No slot is reserved:
-    the other lane's calls go on, and the caller asks again afterwards."""
+    the quick lane's calls go on, and the caller asks again afterwards."""
     job_id, words = jobs.current_id(), _hour_words(provider, at)
     if job_id is None or replay.writing():
         raise HourUsedUp(words)
@@ -489,7 +489,7 @@ def acquire(provider: str, min_interval: float = 0.0, cost: int = 1) -> None:
     held (services/replay.py)."""
     replay.guard(provider)
     hourly = _limit(provider).per_hour is not None and cost > 0  # (the small question of check() reads no video)
-    reserve = HOUR_RESERVE if jobs.in_long_lane() else 0
+    reserve = HOUR_RESERVE if jobs.in_bulk_lane() else 0
     try:
         while True:
             with _lock:

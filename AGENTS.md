@@ -43,9 +43,9 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **Alternative names only through `aliases.add` / `aliases.join`**; song titles use kind `aliases.title_kind(track)`,
   never `"title"`; `guess=True` for concluded names ([docs/aliases.md](docs/aliases.md)).
 - **What YouTube's errors mean** is decided only in `sources/ytdlp.classify_error` / `read_video`; "try again later"
-  never marks a video dead. Cookies only via `ytdlp.base_opts(cookies=True)` where needed.
+  never marks a video dead. yt-dlp only through `ytdlp.youtube_dl`; `cookies=True` only where needed.
 - **A new `Track` column** you set or the app concludes belongs in `services/file_info.KEPT` (the `LIBSYNC` tag).
-- **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope` (two lanes run at once: it keeps two jobs off one song), call `ctx.progress()`
+- **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope` (three lanes run at once: it keeps two jobs off one song), call `ctx.progress()`
   at the start of each song, go online before renaming files, commit per song. `JobCancelled` is a `BaseException`
   ([docs/jobs.md](docs/jobs.md)). Several songs online: loop with `outages.songs` ([docs/outages.md](docs/outages.md));
   searches with `collect=True`: what a database doesn't answer is asked again in the background ([docs/collector.md](docs/collector.md)).

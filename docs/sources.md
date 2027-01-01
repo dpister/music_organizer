@@ -22,7 +22,7 @@ Decided only in `ytdlp.classify_error` / `read_video` (import, *Check Video*, do
 
 ## 18+ and cookies
 Cookies only where needed (`ytdlp.base_opts(cookies=True)`): an 18+ video (asked without them first) and a playlist
-that can't be read otherwise. yt-dlp gets a fresh copy each time (`ytdlp.cookies_copy`): it rewrites the file and
+that can't be read otherwise. yt-dlp gets a fresh copy each time (`ytdlp.cookies_copy`; deleted after the call, `ytdlp.youtube_dl`): it rewrites the file and
 drops cookies YouTube expired. Signed-in requests need YouTube's JavaScript challenge solved: `yt-dlp-ejs` (from
 `yt-dlp[default]`) plus Deno (`tools.deno_path`, downloaded like ffmpeg). A failed 18+ download with cookies says
 they may have expired or the account isn't age-verified. Firefox cookies can be read directly; Chrome/Edge need a
