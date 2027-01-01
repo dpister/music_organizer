@@ -2,7 +2,8 @@
 
 Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
 don't write, the open code review points; after the full library import).
-Planned: [audio-work.md](audio-work.md) (downloads beside searches, conversion to mp3, format label, even volume).
+Planned: [audio-work.md](audio-work.md) (file types, conversion to mp3, normalizing) and, before it,
+[storage.md](storage.md) (what is kept on this computer, Undo without the kept file).
 
 ## Code
 - **Old code clean-up, with a wipe of the History** (after the [matching rework](matching-rework.md), which needs a complete search of the

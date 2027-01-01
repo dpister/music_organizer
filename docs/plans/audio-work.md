@@ -1,16 +1,16 @@
-# Audio work: faster downloads, conversion, even volume (steps 1 to 3 built)
+# Audio work: faster downloads, file types, normalizing (steps 1 to 3 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
 [steps](#steps) that each work on their own.
 
 ## Decided
-- The library stays **mp3**.
-- Conversion only **to mp3**. An mp3 never becomes m4a or opus (that loses quality twice): those songs get
-  *Re-download as …* instead.
-- A song whose audio file isn't in the format of the settings gets the orange label **Format** in the Audio File part.
-- **Even volume changes the audio itself**, so a file plays at the right volume in every player. No volume tags
-  (ReplayGain) a player has to understand.
+- The library holds **mp3 and opus**, nothing else. The setting *File type* is one of them; no m4a any more.
+- Everything else you import is converted to the chosen type, after a warning. mp3 and opus stay what they are, whatever is chosen.
+- LibSync never converts an mp3 to opus: the way back is downloading again, or the old file where it is kept (songs without a working video).
+- **Normalizing** (never "even volume") brings songs to the same loudness by itself, for both types, without encoding the sound again, and can be taken
+  back exactly. No label for it. All songs equally loud matters, not how loud.
+- No volume tags (ReplayGain, `R128_TRACK_GAIN`): a player may ignore them, or add something of its own ([F](#f-normalizing)).
 - Not threaded: searches ([matching-rework.md](matching-rework.md), section 7), tags, renaming, database writes, playlist
   export, several YouTube downloads at once. [Measured](#measured): nothing to gain, or a service's limit sets the pace.
 
@@ -33,7 +33,7 @@ On this computer (32 threads), 187 files; downloads 2026-12-25, the rest 2027-01
   turning them down ends that.
 - Changing the gain values of 8 mp3s: all within 0.7 dB of -14, no decoding error, 0.02-0.04 s per song in plain Python; taken back,
   the files were the same byte for byte.
-- 185 files are mp3, one is m4a, one opus.
+- All 185 songs are mp3 (2027-01-01). YouTube had opus for all of 24 songs looked at.
 
 ## The parts
 
@@ -51,68 +51,98 @@ Built: [jobs.md](../jobs.md#work-beside-the-job).
 ### D. Downloads (`sources/download.py`, `app.job_download`)
 Built: [files.md](../files.md#audio-files).
 
-### E. Format label and conversion
-**Label** (Audio File part, `_light_view`): the file's format isn't `Config.audio_format`. Worked out on each render from
-`AudioFile.format` (empty: the path's extension), nothing stored.
+### E. File types and conversion
+**Imports**
 
-| Label | When |
-|---|---|
-| **Format** (orange) | Another format, and it can be converted or downloaded again. *Unresolved state*. Tooltip: "opus; the library's format is mp3". |
-| **Format** (dashed, green) | Another format, and neither is possible (an mp3, the video is gone). Nothing to resolve, as with [local playlists](../states.md#local-playlists). |
+| File | Setting mp3 | Setting opus |
+|---|---|---|
+| mp3, opus | stays | stays |
+| Lossless: flac, wav, aiff, m4a with ALAC | → mp3 | → opus |
+| Other lossy: m4a, aac, ogg, wma | → mp3 | → opus |
 
-Filter: a new part *Audio File* with *Format* (`FILTERS`), so the songs can be chosen and converted together.
+- mp3: V0, as downloads (`libmp3lame -q:a 0`). opus: 160 kbps (ffmpeg's default of 96 is too little).
+- **Warning** before the import, only if something is converted: how many files, to what, and what is lost: lossless "a little, hardly to be heard", lossy "a second
+  time". With the two kinds counted apart.
+- Names, cover, link and `LIBSYNC` are read from the file you gave before the conversion (`tagger.read_tags`: new for flac, ogg, wav, aiff, wma; reading only).
+- Picked files: yours stays where it is. A file in the library folder goes to the Recycle Bin after the conversion; the warning says so (a lossless one may
+  be your only perfect copy). The list of untracked files shows these types too.
+- A file ffmpeg can't read (copy protection) isn't imported, with the reason. Conversions run beside the job (`services/beside.py`).
+
+**Downloads:** mp3 as today. opus: YouTube's stream, copied. No opus there: the best other stream is converted to opus, and the song's History says so.
+
+**Label Format** (Audio File part, `_light_view`): the file's type isn't the chosen one. Worked out on each render.
+
+| Label | When | Menu |
+|---|---|---|
+| orange, *Unresolved state* | It can be converted, restored or downloaded again; also a file you imported | what applies of the actions below |
+| dashed, green | Nothing can be done: an mp3 in an opus library whose video is gone or that has none | why |
+
+Filter: a new part *Audio File*. **Changing the setting converts nothing**; Settings says how many songs have the other type and links to the filter.
+A library set to m4a becomes opus. Re-downloaded files follow the setting, so the label goes.
 
 **Actions**
 
-| File | Settings | Offered |
+| File | Setting | Offered |
 |---|---|---|
-| m4a, opus | mp3 | **Convert to mp3**; *Re-download as mp3* |
-| mp3 | m4a, opus | *Re-download as …* |
-| m4a ↔ opus | | *Re-download as …* |
+| opus | mp3 | *Convert to mp3*, *Re-download as mp3* |
+| mp3 | opus | *Restore opus file* while the old one is kept, else *Re-download as opus* |
 
-- *Convert to mp3* (`ACTIONS["convert"]`, `job_convert`): menu of the label, song page, Actions box. Offline, no YouTube call.
-  The result is as good as a download as mp3: both are made from the same kind of stream.
+- *Convert to mp3* (`ACTIONS["convert"]`, `job_convert`): offline, one or many songs. Asks first: encoded a second time, and how to get
+  back. As good as a download as mp3: both are made from the same stream.
+- *Restore opus file*: the Undo of the conversion, where you look for it. Only for songs whose old file is kept: your imports and those whose video is gone, 30 days
+  ([storage.md](storage.md#a-undo-without-the-kept-file-historypy)). With a working video the old file isn't kept: *Re-download as opus*.
 - *Re-download as …* is `job_download(again=True)`, greyed out with the reason without a working video. When the file's
   sound isn't from the song's video (`AudioFile.source_id` empty or another source), the confirmation says that the sound may change.
 - Prepare copies the file into staging: ffmpeg never holds the library's file open, so tags and renames meanwhile aren't blocked.
   Finish checks that the song still has the same `AudioFile` (source, format).
-- The old file goes to `history.keep_file`, so Undo brings it back. Kept 30 days: the confirmation of a bulk conversion says how
-  much space that takes (all 187 songs: 1.4 GB).
 - Entry, names, cover, sources and playlists stay. `fingerprint` is emptied, as after a download.
-- **Changing the setting converts nothing.** The Settings page says how many songs have another format and links to the filter.
-- An import keeps the file as it is; it gets the label.
 
-### F. Even volume
-Every mp3 of the library is brought to about -14 LUFS, the level streaming services use.
+### F. Normalizing
+Songs are brought to about -14 LUFS, the level streaming services use.
 
-**How** (`metadata/mp3_gain.py`, new): an mp3 is a row of short frames, each with a gain value the decoder multiplies by. Adding the same
-number to all of them makes the song louder or quieter. Nothing is encoded again, so **no quality is lost** and it can
-be taken back exactly. One step is 1.5 dB, so a song ends at most 0.75 dB from the target, which is hardly heard.
+| Type | How | Depends on the player | Undo |
+|---|---|---|---|
+| mp3 | the gain value in every frame | no: every decoder needs it for the sound | exact, at any time |
+| opus | the gain value in the header (`OpusHead`, "output gain") | a little: RFC 7845 says players SHOULD apply it by default | exact, at any time |
+
+**mp3** (`metadata/mp3_gain.py`, new): an mp3 is a row of short frames, each with a gain value the decoder multiplies by. Adding the same
+number to all of them makes the song louder or quieter. One step is 1.5 dB, so a song ends at most 0.75 dB from the target, which is hardly heard.
 - Not ffmpeg's `loudnorm` / `volume`: they would encode the existing mp3s a second time. `loudnorm` may also flatten the
   difference between quiet and loud parts of a song; this never does.
 - Mono and stereo, MPEG 1 and 2, variable bitrate; the Xing / LAME frame at the start is skipped. A file with a checksum per frame (rare)
   gets it recalculated. If a value would leave 0-255, fewer steps are taken for the whole song: only then is it reversible.
-  A file the parser doesn't understand all through stays as it is.
-- **Quiet songs** are turned up only until their peak reaches -1 dB (6 of the 8 stop there, still a little quiet), and by 12 dB at most (a
-  nearly silent recording would only become loud noise).
+  A file the parser doesn't understand all through stays as it is (in the job's message; no label).
+
+**opus** (`metadata/opus_gain.py`, new): one value, steps of 1/256 dB; the page's checksum is written anew. Tried
+2027-01-01 on a real file with ffmpeg: -10 dB in the header, measured -13.0 → -23.0 LUFS; taken back, the same bytes.
+
+**Your players** (looked up 2027-01-01)
+- **MusicBee** (3.7.1 here) plays opus with BASSOPUS, which applies the header's gain. MusicBee puts its own volume analysis there too: don't run it on the library.
+  Nothing found about an extra 5 dB. A 3.5 build ignored the header for a while; fixed.
+- **Poweramp:** its developer says that the header's gain is always applied, tags or not. It adds 5 dB (a setting of its own) when a volume tag is present, because the
+  opus tag aims 5 dB lower than ReplayGain. So LibSync writes no tag. (Read as search excerpts: the forum refuses programs.)
+- **Try before building:** one song as mp3 and as opus, both normalized to the same loudness, in both players, ReplayGain on and off: equally loud.
+
+**Volume tags in a file** (an import, `REPLAYGAIN_*` and `R128_*`, ID3 `RVA2`) are wrong once it is normalized, and a player would add them: taken out, kept in `LIBSYNC`, and
+written back when the normalizing is taken back.
+
+**Quiet songs** are turned up only until their peak reaches -1 dB (6 of the 8 stop there, still a little quiet), and by 12 dB at most (a
+nearly silent recording would only become loud noise).
 
 **Measure first, always.** ffmpeg's `ebur128` gives loudness and true peak. It answers "does it need it?", and a song that
 fits is left alone, so running it twice changes nothing.
 - A conversion measures on the way (one ffmpeg run); then the steps are applied in staging, before the file is in the library.
-- Files without a conversion (today's library, imported mp3s): `job_volume` in the audio lane, 4 at once, about a minute
+- Files without a conversion (today's library, imported mp3s, opus): `job_volume` in the audio lane, 4 at once, about a minute
   for 187 songs. Prepare copies the file to staging, work measures it, finish writes the gain through `safe_files`.
 
-**Remembered** in the file's `LIBSYNC` tag and in `AudioFile.gain`: the steps taken (0: measured, it fits; none: never looked at).
-- An import without it counts as not evened out: it is measured.
+**Remembered** in the file's `LIBSYNC` tag and in `AudioFile.gain`: what was changed (0: measured, it fits; none: never looked at).
+- An import without it counts as not normalized: it is measured.
 - An import with it is measured too (0.9 s): the mark says what can be taken back, not that the file is still right (another
   program may have changed it).
 - `gain` belongs in `history.FILE_COLUMNS`: an Undo that brings an old file back brings its value too. A new file starts without one.
 
-**When:** setting *Even volume* (library setting, off at first). Turning it on asks, then starts `job_volume` for every song without
-`gain`; afterwards downloads, conversions and imports do it by themselves. Turning it off offers to take the steps
+**When:** by itself after every download, conversion and import. Setting *Normalize* (library setting): on for a new library; in yours it is off until you turn it on. That asks, then starts `job_volume` for every song without `gain`. Turning it off offers to take it
 back. Never at app start. No History entry per song: like a renamed file, it follows a setting and is taken back there.
-
-m4a and opus files aren't touched: they get the [Format label](#e-format-label-and-conversion), and the right volume with *Convert to mp3*.
 
 ### G. Fingerprints (`duplicates.check_sound`)
 The missing ones through C, 4 at once. 187 songs on a first run: 28 s → 9 s.
@@ -126,28 +156,31 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 | 2 | B: audio lane. **Built 2027-01-01**: [jobs.md](../jobs.md) | medium | |
 | 3 | C + D: work beside the job, downloads. **Built 2027-01-01**: [jobs.md](../jobs.md#work-beside-the-job), [files.md](../files.md#audio-files) | large; the core | 1 |
 | 4 | G: fingerprints | small | 3 |
-| 5 | E: format label, *Convert to mp3* | medium | 3; 2 to run beside a search |
-| 6 | F: even volume | medium | 3 |
+| 5 | [storage.md](storage.md): cleaning up, Undo without the kept file, sizes in Settings | medium | |
+| 6 | E: mp3 and opus only, imports of other types, the label, *Convert to mp3*, *Restore* | large | 3, 5 |
+| 7 | F: normalizing mp3 | medium | 3 |
+| 8 | F: normalizing opus | small | 7; the try in MusicBee and Poweramp |
 
 For F, `download.convert` has to return loudness and peak too (today: the file's path).
 
 ## Tests
 Without network and without real conversions: `procs` replaced by a fake program that can be held, fail or write a file.
-- **E:** label and filter per format and setting; the green dashed case; Undo brings the old file back; mp3 → opus is never converted.
+- **E:** every cell of the tables, with the names and cover that were in the file; the warning only when something is converted; a library set to m4a; an mp3 is never
+  converted to opus; *Restore* only while the old file is there.
 - **F:** small real mp3s in `tests/` (mono, stereo, MPEG 2, with checksum): the right frames change, taking back gives the same bytes, a
   damaged file stays as it is; quiet songs stop at the peak; a second run changes nothing; an import with and without the mark; Undo
-  of a *Re-download*.
+  of a *Re-download*. opus: ffmpeg measures the new loudness, taken back the bytes are the same; volume
+  tags go and come back.
 - **By hand, once:** a bulk download beside a bulk search, with the page open.
 
 ## Docs to change with it
 [jobs.md](../jobs.md) (lanes, work beside the job, stopping) · [apis.md](../apis.md) (hourly limit) ·
-[outages.md](../outages.md) (two jobs asking) · [files.md](../files.md) (conversion, even volume, the `LIBSYNC` mark) · [states.md](../states.md) (Format) ·
+[outages.md](../outages.md) (two jobs asking) · [files.md](../files.md) (types, normalizing, the `LIBSYNC` mark) · [states.md](../states.md) (the labels) · [sync.md](../sync.md) (imports) ·
 [actions.md](../actions.md) (*Convert to mp3*) · [ui.md](../ui.md) (filter) · [history.md](../history.md) (kept files) ·
-[vocabulary.md](../vocabulary.md): rows for **Format** (label) and **even volume** first.
+[vocabulary.md](../vocabulary.md): rows for **Format** and **normalize** first.
 
 ## Later (not part of this)
 Removing silence and intros: [open.md](open.md#files). They need the parts above, and loudness should be measured after a cut.
 
 ## Left open
-**mp3s you want to keep in an opus library:** the label stays orange while the video is there. A *Keep Format*, like
-*Keep File Cover*, only if that comes up; with mp3 as the format it can't.
+- The try in MusicBee and Poweramp (F), before step 8.
