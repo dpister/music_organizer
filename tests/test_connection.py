@@ -44,7 +44,7 @@ def _gone(net, down, *services):  # noqa: F811
     net.up = False
     down.update(services)
     for s in services:
-        http._note_status(s, False, "no connection")
+        http.note_status(s, False, "no connection")
 
 
 def _back(net, down):  # noqa: F811
@@ -75,9 +75,9 @@ def test_a_network_without_internet_is_tested(net):
 
 def test_a_fresh_answer_replaces_the_test_until_something_fails(net):
     net.up = False
-    http._note_status("deezer", True)
+    http.note_status("deezer", True)
     assert not connection.offline(sure=True) and net.tests == 0
-    http._note_status("youtube", False, "no connection")
+    http.note_status("youtube", False, "no connection")
     http._usage["status"]["deezer"]["at"] -= 1
     assert connection.offline(sure=True)
 
@@ -91,7 +91,7 @@ def test_one_answer_is_a_connection(net, monkeypatch, said, reached):
     def check(service):
         seen.append(service)
         what = said.get(service, "no connection")
-        http._note_status(service, what is True, "" if what is True else what)
+        http.note_status(service, what is True, "" if what is True else what)
         return what is True
     monkeypatch.setattr(http, "check", check)
     assert REACHED() is reached
@@ -113,7 +113,7 @@ def test_the_services_were_not_at_fault(net):
     net.level = connection.NONE
     assert connection.offline()
     for s, why in (("deezer", "no connection"), ("itunes", "HTTP 500")):
-        http._note_status(s, False, why)
+        http.note_status(s, False, why)
         http._down_until[s] = time.monotonic() + 300
     net.level = connection.INTERNET
     assert not connection.offline()
@@ -161,7 +161,7 @@ def test_a_silent_service_alone_is_an_outage(net, down, asked):  # noqa: F811
 def test_what_a_connection_does_not_explain_is_not_tested(net, down, asked, why):  # noqa: F811
     asked[1].append("stop")
     down.add("youtube")
-    http._note_status("youtube", False, why)
+    http.note_status("youtube", False, why)
     _run(Ctx(), [1, 2], outages.DOWNLOAD, ["youtube"])
     assert net.tests == 0 and asked[0] == [({"youtube"}, "wait")]
 

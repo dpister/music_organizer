@@ -88,8 +88,9 @@ def env(tmp_path, monkeypatch):
     # Background jobs a test started (an export after an edit) finish here, in this test's database: otherwise
     # they run during the next test, while its database is being created ("no such table").
     from music_organizer.metadata import http
-    from music_organizer.services import follow_up
+    from music_organizer.services import collector, follow_up
     follow_up.drop()
+    collector.clear()
     http._song_search_off_until = 0.0
     jobs.wait_idle()
     # songs marked as worked on by jobs a test faked (jobs.submit monkeypatched: they never run): the next test's

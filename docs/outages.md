@@ -1,7 +1,8 @@
 # Service outages during a job
 
 `services/outages.py`. A job of several songs asks you what to do when a service it needs doesn't respond; a job of one
-song never does (the song becomes [Incomplete](states.md#incomplete)). No internet connection at all: [connection.md](connection.md). Tests: `tests/test_outage_window.py`.
+song never does (the song becomes [Incomplete](states.md#incomplete)). In searches, a database that
+doesn't respond opens no window: [collector.md](collector.md). No internet connection at all: [connection.md](connection.md). Tests: `tests/test_outage_window.py`.
 
 ## For a job
 `for done, tid in outages.songs(ctx, ids, work, needs, again)` instead of a plain loop. A song can come twice: count by
@@ -17,12 +18,14 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
   starts without one ([connection.md](connection.md#jobs)).
 
 ## When it asks
+In a search (`collect=True`) the databases are left out of all this: only YouTube, cover images, a used up daily budget, no internet
+connection, and Deezer, iTunes and MusicBrainz all silent at once (looked at every 30 s at most, `LOOK_AGAIN`).
 - Before the first song: every service in `needs` gets one small question (`http.check`); silent: once more after 3 s.
 - After a song: the services that didn't respond to it are asked the small question. Silent, or the third song in a row
   without a response (YouTube takes LibSync for a bot, but the site is up): the window. It names every silent service.
 - The title, the table and the job's message say what is wrong (`http.problem`, from `_refusal`): overloaded, too many requests, busy or
   in maintenance. Everything else "does not respond".
-- The log has every failure with its reason (`http._note_status`), also when no window opens, and your answer with the
+- The log has every failure with its reason (`http.note_status`), also when no window opens, and your answer with the
   reasons (`Watch.act`).
 - yt-dlp's errors count through `ytdlp.no_answer` → `http.note_result`.
 
@@ -36,13 +39,14 @@ small question, still work. No outage:
 - Over before the job ends: its songs come again at the end of it. Else they follow:
 
 ### Follow-up
-`services/follow_up.py`: the search job ends ("12 songs follow at 04:24, when AnisongDB's song search is back"), nothing waits, other jobs run. At
-that time a job of its own (`app.job_follow_up`) searches those that are still Incomplete for this reason, not approved, deleted or in another job.
+`services/follow_up.py`: the search job ends ("12 songs follow at 04:24, when AnisongDB's song search is back", "3 songs follow when VocaDB answers"),
+nothing waits, other jobs run. When it is time, or their requests are answered ([collector.md](collector.md)), a job of its own (`app.job_follow_up`) searches
+those that are still Incomplete for this reason, not approved, deleted or in another job. Songs that are ready wait up to `GATHER` (1 min) for the others.
 It is short: the other answers are [kept](apis.md#kept-answers).
 - It goes on with the song's History entry, if that is still its newest one ([history.md](history.md)).
 - A line in the jobs panel, with *Drop*. Only in memory: after Quit the songs stay Incomplete.
-- Refused again: it follows again, `MOST_TRIES` (3) times at most.
-- Not for a search of one song, *Add own DB Entry* / *Use found DB Entry*, a stopped job, the search after choosing a source (`job_after_pick`).
+- Refused again: it follows again, `MOST_TRIES` (3) times at most. A new question without an answer: `MOST_ROUNDS` (20).
+- Not for a search of one song, *Add own DB Entry* / *Use found DB Entry*, a stopped job.
 
 ## The outage window
 `_outage.html`, opened by the jobs panel (`base.html`), once per question; *Decide* / *Change* in the panel open it again.

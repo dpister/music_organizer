@@ -26,6 +26,7 @@ in [failures/](failures/) (one file per run), ideas not built in [plans/open.md]
 | [app-lifecycle.md](app-lifecycle.md) | Launcher, server, window, tray, quit/restart, logs, setup/uninstall |
 | [data-locations.md](data-locations.md) | Library vs computer data, settings, backups, sync conflicts, moving, programs |
 | [jobs.md](jobs.md) | Background jobs, lanes, stopping, the jobs panel |
+| [collector.md](collector.md) | Databases that fail now and then: unanswered requests are asked again in the background, their songs searched again |
 | [outages.md](outages.md) | A service that does not respond during a job: the outage window, defaults, timers |
 | [connection.md](connection.md) | No internet connection: how it is found out, what jobs and pages do |
 | [replay.md](replay.md) | Replay units: no database write lock while online |

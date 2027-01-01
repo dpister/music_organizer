@@ -152,6 +152,28 @@ class SongSearchOff(ProviderDown):
     """AnisongDB refuses searches by song, artist or composer while Anime Music Quiz plays ranked; searches by anime work."""
 
 
+class Waiting(ProviderDown):
+    """No answer: the request is on the service's waiting list (services/collector.py). Its text says why."""
+
+
+@dataclass(frozen=True)
+class Request:
+    """A question to a database that can be asked again later."""
+    key: tuple  # of its answer (metadata/answers.py)
+    url: str
+    provider: str
+    min_interval: float
+    data: bytes | None
+    accept: str
+    content_type: str
+
+    @property
+    def song_search(self) -> bool:
+        return _is_song_search(self.provider, self.data)
+
+
+collecting = threading.local()  # .ask: Request -> bytes, in a search that puts unanswered requests on a list (services/collector.py)
+
 _lock = threading.RLock()
 _last_call: dict[str, float] = {}
 _recent: dict[str, deque] = {}       # timestamps of calls in the last minute
@@ -256,7 +278,7 @@ def note_outage(provider: str, e: Exception) -> None:
 def note_result(provider: str, error: str = "") -> None:
     """How a call went that didn't come from get_bytes (yt-dlp), for asking() and the service's last known state.
     error: why it gave no answer ("": it did)."""
-    _note_status(provider, not error, error)
+    note_status(provider, not error, error)
     log = getattr(_asking, "log", None)
     if log is not None:
         log.note(provider, error)
@@ -514,12 +536,12 @@ def _reserve(provider: str, min_interval: float, cost: int, hourly: bool) -> flo
     return at
 
 
-def _note_status(provider: str, ok: bool, note: str = "") -> None:
-    """Remember what the provider did last: answered (ok) or failed (note says how)."""
+def note_status(provider: str, ok: bool, note: str = "", quiet: bool = False) -> None:
+    """Remember what the provider did last: answered (ok) or failed (note says how). quiet: not in the log."""
     with _lock:
         _load_usage()
         _usage.setdefault("status", {})[provider] = {"ok": ok, "at": time.time(), "note": note}
-    if not ok:
+    if not ok and not quiet:
         service = SERVICES.get(provider)
         log.info("%s did not respond: %s", service.name if service else provider, note or "no answer")
 
@@ -558,6 +580,10 @@ def problem(name: str, why: str) -> str:
     if TOO_MANY in why:
         return f"{name} got too many requests"
     return next((f"{name} is {words}" for words in (OVERLOADED, BUSY) if words in why), f"{name} does not respond")
+
+
+def _is_song_search(provider: str, data: bytes | None) -> bool:
+    return provider == "anisongdb" and b'"anime_search_filter"' not in (data or b"")
 
 
 def song_search_off() -> bool:
@@ -656,6 +682,8 @@ def error_words(provider: str, e: Exception) -> str:
         return "today's budget is used up"
     if isinstance(e, SongSearchOff):
         return SONG_SEARCH_OFF
+    if isinstance(e, Waiting):
+        return str(e)
     if isinstance(e, ProviderDown):
         with _lock:
             note = ((_usage.get("status") or {}).get(provider) or {}).get("note", "")
@@ -688,14 +716,14 @@ def check(provider: str) -> bool | None:
             if _answered(e):
                 break
             if isinstance(e, urllib.error.HTTPError) and e.code in (429, 503) and attempt < 2:
-                jobs.sleep(min(3.0, _retry_after(e, 1.5 * (attempt + 1))))
+                jobs.sleep(min(3.0, retry_after(e, 1.5 * (attempt + 1))))
                 continue
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
-            _note_status(provider, False, _failure(e, provider))
+            note_status(provider, False, _failure(e, provider))
             return False
         break
     _down_until.pop(provider, None)
-    _note_status(provider, True)
+    note_status(provider, True)
     return True
 
 
@@ -708,7 +736,8 @@ def check_all() -> None:
 def status_report() -> list[dict]:
     """For the Services page: every service with today's calls against its budget, the other limits (per minute,
     all time, what the limit is based on) and its last known state:
-    'up' | 'down' | 'paused' (failed, skipped for a few minutes) | 'budget' (today's calls used up) | 'unknown'."""
+    'up' | 'down' | 'flaky' (asked again in the background, services/collector.py) | 'paused' (failed, skipped for a few minutes) | 'budget' (today's calls used up) | 'unknown'."""
+    from music_organizer.services import collector  # noqa: PLC0415 - (it imports http)
     with _lock:
         _load_usage()
         now, out = time.monotonic(), []
@@ -728,6 +757,8 @@ def status_report() -> list[dict]:
             at = datetime.fromtimestamp(last["at"]) if last else None
             when = at.strftime("%d %b %Y, %H:%M") if at else ""
             note = (last or {}).get("note", "")
+            if state in ("down", "paused") and (n := collector.flaky(key)):
+                state, note = "flaky", f"{n} request{'' if n == 1 else 's'} waiting: {note}"
             if key == "anisongdb" and state == "up" and song_search_off():
                 note = f"song search is off until {_clock(_song_search_off_until)}"
             elif state in ("up", "unknown") and (goes_on := _hour_goes_on(key, HOUR_RESERVE)):
@@ -825,7 +856,12 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
             if body is not None:
                 _calls_now(provider + " kept")
                 return body
-        body = _get_bytes(url, provider, min_interval, data, accept, breaker, content_type, headers, method, cost)
+        collect = getattr(collecting, "ask", None)
+        if collect is not None and method is None and provider in answers.AGES:
+            replay.guard(provider)
+            body = collect(Request(key, url, provider, min_interval, data, accept, content_type))
+        else:
+            body = _get_bytes(url, provider, min_interval, data, accept, breaker, content_type, headers, method, cost)
         if method is None:
             answers.keep(provider, key, body)
         return body
@@ -843,36 +879,43 @@ def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None,
     replay.guard(provider)
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
-    if provider == "anisongdb" and song_search_off() and b'"anime_search_filter"' not in (data or b""):
+    if _is_song_search(provider, data) and song_search_off():
         raise SongSearchOff(provider)
     try:
         body = _fetch(url, provider, min_interval, data, accept, content_type, headers, method, cost)
     except LimitReached:
         raise
     except SongSearchOff:  # the service itself works
-        _note_status(provider, True)
+        note_status(provider, True)
         raise
     except urllib.error.HTTPError as e:
         # 404 / 400 are answers ("no such entry"), not an outage: the provider stays usable
         if _answered(e):
-            _note_status(provider, True)
+            note_status(provider, True)
         else:
-            _note_status(provider, False, _failure(e, provider))
+            note_status(provider, False, _failure(e, provider))
             if breaker:
                 _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
     except Exception as e:
-        _note_status(provider, False, _failure(e, provider))
+        note_status(provider, False, _failure(e, provider))
         if breaker:
             _down_until[provider] = time.monotonic() + DOWN_PAUSE
         raise
-    _note_status(provider, True)
+    note_status(provider, True)
     return body
+
+
+def try_once(request: Request, timeout: float) -> bytes:
+    """Ask once, whatever the service's pause: no second try, and a failure starts no pause."""
+    return _fetch(request.url, request.provider, request.min_interval, request.data, request.accept, request.content_type,
+                  once=timeout)
 
 
 def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, accept: str,
            content_type: str = "application/json", more: dict[str, str] | None = None,
-           method: str | None = None, cost: int = 1) -> bytes:
+           method: str | None = None, cost: int = 1, once: float = 0.0) -> bytes:
+    """once: one try that waits that many seconds."""
     headers = {"User-Agent": UA, "Accept": accept, **(more or {})}
     if data is not None:
         headers["Content-Type"] = content_type
@@ -884,7 +927,7 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
         acquire(provider, min_interval, cost)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
-                                        timeout=TIMEOUTS.get(provider, TIMEOUT),
+                                        timeout=once or TIMEOUTS.get(provider, TIMEOUT),
                                         context=_tls_context(provider)) as resp:
                 return resp.read()
         except urllib.error.HTTPError as e:
@@ -893,14 +936,16 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
             if e.code == 503 and _refusal(e, provider) == SONG_SEARCH_OFF:  # no use asking again now
                 _song_search_refused()
                 raise SongSearchOff(provider) from e
+            if once:
+                raise
             busy = attempt - lost
             if e.code in (429, 503) and busy < 3:
-                jobs.sleep(_retry_after(e, 1.5 * (busy + 1)))
+                jobs.sleep(retry_after(e, 1.5 * (busy + 1)))
                 continue
             if not _short_failure(e) or lost >= len(repeats):
                 raise
         except Exception as e:  # noqa: BLE001
-            if not _short_failure(e) or lost >= len(repeats) or provider in ONE_PATIENT_TRY and _timed_out(e):
+            if once or not _short_failure(e) or lost >= len(repeats) or provider in ONE_PATIENT_TRY and _timed_out(e):
                 raise
         jobs.sleep(repeats[lost])
         lost += 1
@@ -933,13 +978,13 @@ def download(url: str, provider: str, dest, on_progress=None) -> int:
     except jobs.JobCancelled:
         raise
     except Exception as e:
-        _note_status(provider, _answered(e), "" if _answered(e) else _failure(e, provider))
+        note_status(provider, _answered(e), "" if _answered(e) else _failure(e, provider))
         raise
-    _note_status(provider, True)
+    note_status(provider, True)
     return done
 
 
-def _retry_after(e: urllib.error.HTTPError, default: float) -> float:
+def retry_after(e: urllib.error.HTTPError, default: float) -> float:
     try:
         return min(65.0, max(default, float(e.headers.get("Retry-After") or 0)))
     except (TypeError, ValueError, AttributeError):

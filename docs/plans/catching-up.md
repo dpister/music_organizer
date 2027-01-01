@@ -1,4 +1,4 @@
-# Catching up: databases that fail now and then (part A and B are built)
+# Catching up: databases that fail now and then (built)
 
 Written 2027-01-01. Waiting and working are taken apart: a search job never waits for a database that fails for a moment. The
 missing requests are asked in the background, and the song is searched again when they are answered.
@@ -67,61 +67,9 @@ job (B) the collectors use too.
 - In memory only. Quit: they stay *Incomplete* and you search them yourself (nothing changes at app start).
 - Not for a job of one song (you wait for that answer) nor *Add own DB Entry* / *Use found DB Entry*.
 
-### C. The collector (`services/collector.py`, new)
-- One per service for the whole app, not per job: two jobs that miss the same request wait for one. In memory only.
-- Entry: the request (`url, provider, data, accept, content_type, min_interval`) under `get_bytes`' key, and who waits for it: (job, song).
-- One thread per service, started with the first entry, ended when its list is empty. It asks through `http.acquire`, so
-  the limits stay shared. No job belongs to it: `jobs.sleep` ends when the app closes. It never opens a database session
-  and never works on a song.
-- **Answer** → `answers.keep`; whoever waits for it is told.
-- **404 / 400** are answers too, but aren't kept: remembered while a song waits for them and raised by the next `get_bytes` with that key.
-  Otherwise the song asks again, and could go round for ever.
-- **Failure** → the next request of the list (a single bad one doesn't block it), after a pause by what went wrong:
-
-| | Pause | Timeout |
-|---|---|---|
-| 503 / 429 | `Retry-After`, at least 2 s | 8 s |
-| Timeout, 5xx, lost connection | 5, 10, 20, 40, 60 s; back to 5 after an answer | VocaDB 35 s, others 15 s |
-| Daily budget used up | not collected, as today | |
-
-- One request that failed 20 times while others were answered in between is given up (a query the service can't do).
-- No answer at all for `GIVE_UP` (1 h; nothing is blocked meanwhile): the list is dropped, its songs stay *Incomplete*.
-
-### D. Asking in a job (`metadata/http.py`)
-- On in a thread only inside `outages.songs` with a search (`collector.collecting(job, song)`); buttons and jobs of one song stay as
-  they are.
-- In `get_bytes`, where the call is made: the service is *flaky* now (its list isn't empty and its last answer was a failure) →
-  not asked, straight on the list. Else **one** try of 8 s, then on the list. Raises `Waiting(ProviderDown)`: the search goes on
-  with the other services, so that all missing requests of a song are known at once.
-- `DOWN_PAUSE`, `ONE_PATIENT_TRY` and the retries of `_fetch` don't apply there; elsewhere they stay.
-
-### E. The job's loop (`outages.songs`) and saving
-- Two sets: songs to do, songs that wait. After each song, those whose requests are all answered go to the front of the first.
-- **A waiting song isn't saved:** its run is thrown away as a replay unit does ([replay.md](../replay.md)) and repeated later. So there is one History entry,
-  nothing is learned from a half-finished search (alternative names), and nothing extra has to be stored: the answers are.
-  Nothing piles up at the end either: each song is saved as soon as its answers are there.
-- **The job ends:** what still waits is saved as *Incomplete* (a run without online calls: ms per song), so you see what was
-  found. Ranked time is the usual case: up to 53 min.
-- **History:** the follow-up job goes on with that entry (`history.action(join=...)`) if it is still the song's last one and not undone.
-  Else it gets its own.
-- While a song waits nobody holds it: `track_scope` is closed, you can edit it. The next run reads it anew.
-- Out: the question before the first song for these services, `_odd`, `IN_A_ROW`, `song_search_back`.
-
-### F. Stopping
-| | Songs | Requests |
-|---|---|---|
-| ✕ Stop | Waiting ones stay as they were, like those not reached. No follow-up | Dropped, unless another job waits for them |
-| Drop the follow-up (jobs panel) | Stay *Incomplete* | the same |
-| Quit | Of a running job: as they were. Of a follow-up: *Incomplete* | Gone |
-
-Answers that are there stay kept in every case: searching these songs later is quick.
-
-### G. What you see
-- Jobs panel, in a running job: "Waiting for VocaDB: 7 songs". A follow-up: a line of its own with the songs, the reason, the time if it is known, and a
-  button to drop it.
-- The count is of **finished** songs; a waiting one isn't finished.
-- Services page: "flaky: 7 requests waiting" instead of *Down*; "song search is off until 04:24".
-- No window, no notification.
+### C to G. The collector, the job's loop, stopping, what you see
+Built: [collector.md](../collector.md). Different from the plan: the lookup after choosing a source has a follow-up too; `_odd` and
+`IN_A_ROW` stay in `outages.py` (YouTube needs them), and so does the second search of ranked songs when it is over before the job ends.
 
 ## Cross-check with audio-work.md
 [audio-work.md](audio-work.md) was written the same night. Nothing contradicts; both change the same loop, so the order matters.
@@ -146,11 +94,9 @@ too: a song searched later sees names the others taught LibSync meanwhile, as wi
 **Order across both plans:**
 1. Ranked time and the follow-up job (A, B here): built.
 2. The hourly limit for YouTube (audio A): built.
-3. The collectors (C to G here). Takes code out of `outages.py` that the audio lane would otherwise have to make fit for two lanes.
+3. The collectors (C to G here): built.
 4. One complete search of the library, then the clean-up of old code ([open.md](open.md#code)), which needs it.
 5. Audio lane (audio B), work beside the job and downloads (audio C, D), then fingerprints, *Format*, even volume (audio G, E, F).
-
-If downloads are more urgent, 5's first two can come before 3: then the collectors replace what the audio lane changed in `outages.songs`.
 
 ## Steps
 Each leaves the app working, with tests and docs, as its own commit.
@@ -158,31 +104,9 @@ Each leaves the app working, with tests and docs, as its own commit.
 | # | What | Size |
 |---|---|---|
 | 1 | A + B: ranked time, the follow-up job, its line in the panel; one History entry with it. **Built 2027-01-01**: [outages.md](../outages.md#anisongdbs-song-search) | medium |
-| 2 | C: collectors, without anyone using them | medium |
-| 3 | D + E + F: jobs use them, waiting songs aren't saved; the exceptions in `outages.py` go | medium; the core |
-| 4 | G: the rest of the panel, Services page | small |
+| 2 | C: collectors. **Built 2027-01-01** with 3 and 4: [collector.md](../collector.md) | medium |
+| 3 | **Built.** D + E + F: jobs use them, waiting songs aren't saved; the exceptions in `outages.py` go | medium; the core |
+| 4 | **Built.** G: the rest of the panel, Services page | small |
 
-## Tests
-No network: a fake service with a script of answers, clocks that run fast.
-- **Ranked:** the status gives the end; without it the schedule, in summer and winter time and across midnight; no song search is sent before the end; the
-  follow-up starts then, without songs that were approved, deleted or completed meanwhile.
-- **Flaky:** a service that answers every fourth request: all songs end complete, each request is answered once.
-- Two services fail: a slow timeout of one doesn't delay the other; a song that needs both comes back once.
-- Silent for good: given up after `GIVE_UP`, songs *Incomplete*, the job ended long before.
-- An answer leads to a new question that fails: back on the list, ends in the end. 404 from the collector: the song doesn't go round.
-- Two songs, and two jobs, that wait for the same request: asked once, both go on. Stop of one: the other still gets it.
-- Saving: nothing is written while a song waits (row, cover, file, alternative names); one History entry, also with the follow-up; a second one after an edit
-  or Undo in between.
-- Limits: collector and job together stay within `Limit`.
-- Stop and quit while songs wait; a song edited while it waits; the connection is lost (the window; collectors rest).
-- All of `MUSIC` silent: the window.
-- **By hand, once:** the full search on a bad evening; compare calls and *Incomplete* songs with the log of 2027-01-01.
-
-## Docs to change with it
-[outages.md](../outages.md) · [jobs.md](../jobs.md) · [apis.md](../apis.md) (failures) · [states.md](../states.md) (Incomplete) · [history.md](../history.md) ·
-[vocabulary.md](../vocabulary.md): rows for **waiting list**, **flaky** and **follow-up** first · `AGENTS.md`: the collector beside `outages.songs`.
-
-## To check while building
-- A run that is thrown away although it needs no write lock: `replay.unit` only does that on `NeedOnline` today.
-- A cover that is loaded by a waiting song's run is asked again by the next one (images aren't kept): keep it in memory until the song is saved.
-- New songs of an import show their video's names until they are saved: fine for minutes, and the job's end bounds it.
+## Still to do
+**By hand, once:** the full search on a bad evening; compare calls and *Incomplete* songs with the log of 2027-01-01.

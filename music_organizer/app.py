@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -603,7 +603,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             outage=outages.state, follow_up=follow_up.waiting, hour_wait=http.hour_wait, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
+                             outage=outages.state, follow_up=follow_up.waiting, hour_wait=http.hour_wait, waits_for=lambda job_id: waits_for(job_id), sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
                              near_limit=http.near_limit,
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
@@ -724,7 +724,7 @@ def _session() -> Session:
 def for_song(ctx: jobs.JobContext, done: int, total: int, track_id: int, work, label=None):
     """One song of a job, in a replay unit (services/replay.py): `work(s, track)` runs again after each online answer
     it needs while it holds the write lock, so it counts and collects nothing itself: what it returns is the song's
-    result, committed. None: the song is gone. No commit before its last online call."""
+    result, committed. None: the song is gone, or comes again. No commit before its last online call."""
     title = ""
 
     def run(s: Session):
@@ -737,8 +737,10 @@ def for_song(ctx: jobs.JobContext, done: int, total: int, track_id: int, work, l
         result = work(s, track)
         s.commit()
         return result
+    result = None  # (also when the run is thrown away: the song comes again, services/collector.py)
     with http.counting() as calls:  # the calls per song and service, in the log (docs/jobs.md, Behaviour)
-        result = replay.unit(run)
+        with contextlib.suppress(collector.SongWaits):
+            result = replay.unit(run, seen=collector.seen())
     if calls:
         logging.getLogger("libsync").info("Calls for song %s “%s”: %s", track_id, title, http.calls_text(calls))
         ctx.calls = getattr(ctx, "calls", Counter()) + calls  # type: ignore[attr-defined]
@@ -751,6 +753,12 @@ def job_export(ctx: jobs.JobContext) -> str:
         r = export_all(s, cfg())
     return (f"{r.playlists_written} playlists, {r.entries_written} entries, {r.missing_files} not downloaded yet, "
             f"{r.tags_updated} audio files retagged.")
+
+
+def waits_for(job_id: int) -> str:
+    """For the jobs panel: 'Waiting for VocaDB: 7 songs', the answers a running search still gets."""
+    waits = collector.services(job_id)
+    return "Waiting for " + ", ".join(f"{search_log.service_name(s)}: {_songs(n)}" for s, n in waits.items()) if waits else ""
 
 
 def request_export() -> None:
@@ -777,8 +785,9 @@ def search_needs(tracks: list[Track], c: Config) -> list[str]:
     return needs
 
 
-def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config, refuse: bool = True):
-    """outages.songs for a job that searches: a song that is Incomplete is searched again when the service is back."""
+def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config, refuse: bool = True, follow: bool = False):
+    """outages.songs for a job that searches: a song that is Incomplete is searched again when the service is back. follow: it
+    is a follow-up."""
     needs: list[str] = []
     if len(track_ids) > 1:
         with _session() as s:
@@ -788,7 +797,7 @@ def _searched_songs(ctx: jobs.JobContext, track_ids: list[int], c: Config, refus
         with _session() as s:
             track = s.get(Track, tid)
             return track is not None and bool(track.incomplete)
-    return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete, refuse)
+    return outages.songs(ctx, track_ids, outages.SEARCH, needs, incomplete, refuse, collect=True, follow=follow)
 
 
 def read_owners(only_unknown: bool = False) -> None:
@@ -1124,6 +1133,7 @@ def run_check(s: Session, track: Track, c: Config, chosen: str = "", entry: musi
     if log.silent("video"):  # also with an entry: the video might have said something else
         log.open.insert(0, "video")
     track.incomplete = search_log.pack(log, log.open, names_verified(track))
+    collector.finish(bool(track.incomplete))  # an answer is missing: nothing of this is saved, the song comes again
     if status != "unavailable":
         track.db_edited = False  # your hints and locks have been searched with
     return status
@@ -1176,7 +1186,7 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
         return _Checked(status, not_read, bool(status and track.incomplete),
                         bool(status) and search_log.lacks_song_search(track.incomplete), rec.row.id if rec.row else join)
 
-    for done, tid in _searched_songs(ctx, track_ids, c):
+    for done, tid in _searched_songs(ctx, track_ids, c, follow=bool(follows)):
         with jobs.track_scope("check", tid, ctx):
             result = for_song(ctx, done, len(track_ids), tid, check,
                               lambda t: f"{t.artist} - {t.title}".strip(" -"))
@@ -1190,14 +1200,9 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
                     twins.append(f"{track.artist} - {track.title}".strip(" -"))
     counts = Counter(r.status for r in results.values() if r.status)
     unread = [text for r in results.values() for text in r.not_read]
-    # the songs AnisongDB's song search was off for come again when it is back. Not one song you wait for, an entry you
-    # gave, or after you stopped
-    later, at = {}, http.song_search_until()
-    if getattr(ctx, "status", "done") == "done" and not own and not accept and (follows or len(track_ids) > 1):
-        later = {tid: follow_up.Open(r.entry, follows[tid].tries + 1 if follows and tid in follows else 0)
-                 for tid, r in results.items() if r.song_search}
-    later = {tid: o for tid, o in later.items() if o.tries < follow_up.MOST_TRIES}
-    follow_up.add(later, at)
+    later: dict[int, follow_up.Open] = {}
+    if not own and not accept:
+        later = _follow(ctx, {tid: (r.entry, r.song_search) for tid, r in results.items() if r.incomplete}, len(track_ids), follows)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
@@ -1210,23 +1215,51 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
             + (f", {counts['approved']} skipped (DB approved)" if counts.get("approved") else "")
             + _incomplete_note(len(open_), sum(r.song_search for r in open_))
             + (f". {unread_note}" if unread else ".")
-            + (f" {_songs(len(later))} follow{'s' if len(later) == 1 else ''} at {follow_up.clock(at)}, when AnisongDB's "
-               "song search is back." if later else "")
+            + _follow_note(later)
             + (" " + _twice(twins) if twins else ""))
+
+
+def _follow(ctx: jobs.JobContext, open_: dict[int, tuple[int | None, bool]], total: int,
+            follows: dict[int, follow_up.Open] | None = None) -> dict[int, follow_up.Open]:
+    """Those of a job's Incomplete songs that are searched again by themselves (services/follow_up.py): AnisongDB's song search was
+    off, or a database still owes an answer. Not one song you wait for, nor after you stopped.
+    open_: {song: (its History entry, the song search was off)}. total: the job's songs."""
+    if getattr(ctx, "status", "done") != "done" or not follows and total < 2:
+        return {}
+    later = {tid: follow_up.Open(entry, follows[tid].tries + 1 if follows and tid in follows else 0, off)
+             for tid, (entry, off) in open_.items() if off or collector.lacks((ctx.job_id, tid))}
+    later = {tid: o for tid, o in later.items() if follow_up.may_follow(o)}
+    follow_up.add(later, http.song_search_until(), ctx.job_id)
+    return later
+
+
+def _follow_note(later: dict[int, follow_up.Open]) -> str:
+    """' 12 songs follow at 04:24, when AnisongDB's song search is back. 3 songs follow when VocaDB answers.'"""
+    def songs(n: int) -> str:
+        return f" {_songs(n)} follow{'s' if n == 1 else ''} "
+    off = sum(o.song_search for o in later.values())
+    return (f"{songs(off)}at {follow_up.clock(http.song_search_until())}, when AnisongDB's song search is back." if off else "") \
+        + (f"{songs(len(later) - off)}{follow_up.services() or 'in a moment'}." if len(later) > off else "")
 
 
 def job_follow_up(ctx: jobs.JobContext, track_ids: list[int], songs: dict[int, follow_up.Open]) -> str:
     """The songs an earlier search left open (services/follow_up.py), searched again: nearly every answer is kept."""
-    return _job_check_db(ctx, track_ids, False, "", "auto", songs)
+    try:
+        return _job_check_db(ctx, track_ids, False, "", "auto", songs)
+    finally:
+        follow_up.finished(track_ids)
 
 
 def start_follow_up(songs: dict[int, follow_up.Open]) -> None:
     """Their time has come: those that still need it (not approved, deleted or searched since, or in another job)."""
+    def needs_it(t: Track) -> bool:
+        return search_log.lacks_song_search(t.incomplete) if songs[t.id].song_search else bool(t.incomplete)
     with _session() as s:
         ids = [t.id for t in s.exec(select(Track).where(Track.id.in_(list(songs))).order_by(Track.id))
-               if not t.user_approved and search_log.lacks_song_search(t.incomplete) and not jobs.pending_for(t.id)]
+               if not t.user_approved and needs_it(t) and not jobs.pending_for(t.id)]
     if ids:
         jobs.submit_tracks("check", f"Finish the search of {_songs(len(ids))}", job_follow_up, ids, {i: songs[i] for i in ids})
+    follow_up.finished([i for i in songs if i not in ids])
 
 
 follow_up.start = start_follow_up
@@ -2963,20 +2996,27 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
     """join: {song: the History entry of the change of video}: the lookup is part of it (else an entry of its own).
     changed: False: only the file is made again (overwrite), the video is the same."""
     c, failed, filed = cfg(), [], set()
+    open_: dict[int, tuple[int | None, bool]] = {}  # Incomplete songs (_follow)
     offline = len(track_ids) == 1 and connection.offline(sure=True)  # (several: outages.songs waits)
     # (offline too: its video was changed already, and the new file may be here from the source window)
     for done, tid in _searched_songs(ctx, track_ids, c, refuse=False):
         origin = "you" if join else "auto"
 
-        def lookup(s: Session, track: Track) -> int | None:
+        def lookup(s: Session, track: Track) -> tuple[int, dict]:
             with history.action(s, track, "lookup", join=(join or {}).get(tid), origin=origin) as rec:
                 lookup_after_pick(s, track, c, changed, offline)
             sync_track_file(s, track, c)
-            return rec.row.id if rec.row is not None else (join or {}).get(tid) or 0
+            return rec.row.id if rec.row is not None else (join or {}).get(tid) or 0, dict(track.incomplete or {})
 
         with jobs.track_scope("check", tid, ctx):
-            entry = for_song(ctx, done, len(track_ids), tid, lookup)  # online: no write lock meanwhile
-            if entry is None or tid in filed:  # (searched again: it has its file)
+            looked_up = for_song(ctx, done, len(track_ids), tid, lookup)  # online: no write lock meanwhile
+            if looked_up is None:
+                continue
+            entry, incomplete = looked_up
+            open_.pop(tid, None)
+            if incomplete:
+                open_[tid] = entry or None, search_log.lacks_song_search(incomplete)
+            if tid in filed:  # (searched again: it has its file)
                 continue
             filed.add(tid)
             with _session() as s:  # the file (a download): the same History entry
@@ -2986,13 +3026,14 @@ def job_after_pick(ctx: jobs.JobContext, track_ids: list[int], overwrite: bool =
                 with history.action(s, track, "lookup", join=entry or None, origin=origin):
                     failed += filter(None, [file_after_pick(s, track, c, overwrite)])
                 s.commit()
+    later = _follow(ctx, open_, len(track_ids))
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     if failed:
         return "The audio file wasn't overwritten, the old one is still there. " + " | ".join(failed[:5])
     if offline:
         return "No internet connection: the song has its new video, but the databases weren't searched. Search DB does it later."
-    return f"Looked up {len(track_ids)} songs with their new video: database search and cover{' and audio file' if overwrite else ''}."
+    return f"Looked up {len(track_ids)} songs with their new video: database search and cover{' and audio file' if overwrite else ''}." + _follow_note(later)
 
 
 @app.post("/tracks/{track_id}/sources")

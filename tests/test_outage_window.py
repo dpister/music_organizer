@@ -303,27 +303,6 @@ def test_stop_in_the_jobs_panel_ends_the_waiting(down):
 
 # ---------------- the jobs ----------------
 
-def test_a_search_job_searches_incomplete_songs_again(two, down, asked, session):  # noqa: F811
-    first, second = _song(session), _song(session, "Lemon", "Kenshi Yonezu", "Kenshi Yonezu - Lemon")
-    asked[1].append("continue")
-    two["deezer"] = DOWN
-    down.add("deezer")
-    seen = []
-
-    def progress(done, total, message=""):
-        seen.append(message)
-        if "Lemon" in message:  # Deezer is back for the second song
-            two["deezer"] = _found("Gurenge", "LiSA")
-            down.clear()
-    ctx = Ctx()
-    ctx.progress = progress
-    message = app_module.job_check_db(ctx, [first.id, second.id])
-    session.expire_all()
-    assert "Searched 2: 1 found" in message and "Incomplete" not in message
-    assert session.get(Track, first.id).db_status == "matched" and not session.get(Track, first.id).incomplete
-    assert [m for m in seen if m].count("LiSA - Gurenge") >= 2
-
-
 def test_downloads_stop_instead_of_failing_one_by_one(down, asked, session, monkeypatch):
     songs = [_song(session, f"Song {i}") for i in range(10)]
     tried = []
@@ -384,9 +363,9 @@ def test_a_search_of_one_song_knows_what_was_silent_a_moment_ago(env, session, m
     save_config(replace(env, music_db_lookup=True))
     http.reset()
     t = _song(session)
-    http._note_status("deezer", False, "no connection")
+    http.note_status("deezer", False, "no connection")
     http._usage["status"]["deezer"]["at"] -= 185
-    http._note_status("itunes", False, "no connection")
+    http.note_status("itunes", False, "no connection")
     http._usage["status"]["itunes"]["at"] -= http.SILENT_FOR + 1  # too long ago to say
     try:
         assert app_module.silent_services() == {"deezer": "Deezer did not respond 3 minutes ago"}

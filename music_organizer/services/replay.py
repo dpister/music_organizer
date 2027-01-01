@@ -198,15 +198,15 @@ def active() -> bool:
     return _answers() is not None
 
 
-def unit(fn: Callable[[Any], T], max_runs: int = MAX_RUNS) -> T:
+def unit(fn: Callable[[Any], T], max_runs: int = MAX_RUNS, seen: dict | None = None) -> T:
     """Run fn(session) until it gets through without needing a new online answer while it holds the write lock.
     fn commits at its end; what it returns is the unit's result. Count and collect only from the result: a run can
-    be thrown away."""
+    be thrown away. seen: answers of an earlier unit of this song, to go on with (services/collector.py); gets the new ones."""
     from sqlmodel import Session  # noqa: PLC0415
     from music_organizer.db.session import get_engine  # noqa: PLC0415
     if active():
         raise RuntimeError("replay units don't nest")
-    _local.answers, _local.files = {}, {}
+    _local.answers, _local.files = {} if seen is None else seen, {}
     try:
         for _run in range(max_runs):
             try:

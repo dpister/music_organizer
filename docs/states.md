@@ -80,6 +80,8 @@ and the services asked; `{}`: complete.
 
 - All responded and nothing found: Not in DB. A service is silent, another gives a match: Database. No entry and every
   service responded: the anime was looked up with unconfirmed names; that is not Incomplete, the Data note says it.
+- In a job of several songs, a song that misses an answer is only saved as Incomplete if the answer isn't there when the job ends; it then
+  follows ([collector.md](collector.md)).
 - The entry, names and cover the song had stay (*Databases unreachable*, above).
 - Ends with a complete search, or when you remove the entry, mark it wrong or reset the song. *Approve DB* only covers the
   label. An open `cover` also ends with a cover loaded by

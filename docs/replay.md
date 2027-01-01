@@ -10,6 +10,7 @@ after 30 s.
   for the unit. With a write open it raises `NeedOnline` (a `BaseException`): the session closes (lock released), the
   call is made, the song runs again from the start. Kept answers return at once, so the last run is local work only
   (a few ms) and commits.
+- A search that misses an answer throws its last run away too (`collector.SongWaits`); `seen` gives the next unit its answers ([collector.md](collector.md)).
 - After `MAX_RUNS` (60) the song runs holding the lock, with a warning in the log.
 - `app.for_song(ctx, done, total, track_id, work)` (jobs) / `app.song_change` (buttons): load the song, show progress,
   commit, return `work`'s result (None: the song is gone).

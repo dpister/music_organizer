@@ -71,7 +71,7 @@ def test_the_job_ends_and_its_songs_follow_when_ranked_is_over(ranked, session):
     at = follow_up.clock(http.song_search_until())
     message = _message(session, _search(ids))
     assert f"2 songs follow at {at}, when AnisongDB's song search is back." in message and "Incomplete" not in message
-    assert follow_up.waiting() == {"songs": 2, "at": at}
+    assert follow_up.waiting() == {"songs": 2, "when": f"at {at}", "off": 2, "at": at, "services": ""}
     assert jobs.running() is None  # nothing waits
     _ranked_ends(ranked)
     session.expire_all()

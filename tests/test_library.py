@@ -311,4 +311,4 @@ def test_a_not_found_answer_does_not_pause_the_provider(monkeypatch):
         http.get_bytes("u", "anilist")
     assert http._down_until.get("anilist") and http.is_down("anilist")
     http.reset()
-    assert http._retry_after(urllib.error.HTTPError("u", 429, "x", {"Retry-After": "60"}, None), 1.5) == 60
+    assert http.retry_after(urllib.error.HTTPError("u", 429, "x", {"Retry-After": "60"}, None), 1.5) == 60

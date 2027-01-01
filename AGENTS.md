@@ -47,7 +47,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 - **A new `Track` column** you set or the app concludes belongs in `services/file_info.KEPT` (the `LIBSYNC` tag).
 - **Jobs:** long work runs in `services/jobs.py`; song jobs use `submit_tracks` + `track_scope` (two lanes run at once: it keeps two jobs off one song), call `ctx.progress()`
   at the start of each song, go online before renaming files, commit per song. `JobCancelled` is a `BaseException`
-  ([docs/jobs.md](docs/jobs.md)). Several songs online: loop with `outages.songs` ([docs/outages.md](docs/outages.md)).
+  ([docs/jobs.md](docs/jobs.md)). Several songs online: loop with `outages.songs` ([docs/outages.md](docs/outages.md));
+  searches with `collect=True`: what a database doesn't answer is asked again in the background ([docs/collector.md](docs/collector.md)).
 - **Never online while holding the database write lock:** a song job that goes online runs each song in a replay unit
   (`app.for_song` / `app.song_change`, `services/replay.py`); it returns its result instead of collecting it, and
   doesn't commit before its last online call. Tests raise `OnlineWhileWriting` otherwise
@@ -88,4 +89,4 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, follow_up, connection, tools, jobs, time_left) · `export/` (playlists) · `templates/` · `static/`.
+file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, collector, follow_up, connection, tools, jobs, time_left) · `export/` (playlists) · `templates/` · `static/`.

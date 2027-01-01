@@ -26,6 +26,7 @@
       <td><div class="state">
         {% if s.state == 'up' %}<span class="pill good" title="It answered the last time it was asked"><span class="dot"></span>Up</span>
         {% elif s.state == 'down' %}<span class="pill bad" title="It failed the last time it was asked"><span class="dot"></span>Down</span>
+        {% elif s.state == 'flaky' %}<span class="pill warnp" title="It didn't answer the last time. It is asked again in the background until it does"><span class="dot"></span>Flaky</span>
         {% elif s.state == 'paused' %}<span class="pill bad" title="It failed and is skipped for a few minutes, so one outage doesn't slow down every song"><span class="dot"></span>Down</span>
         {% elif s.state == 'budget' %}<span class="pill warnp" title="Today's budget is used up: skipped until {{ s.resets|day_time }}"><span class="dot"></span>Budget used</span>
         {% else %}<span class="pill" title="Not asked yet since this was first tracked"><span class="dot hollow"></span>Unknown</span>{% endif %}

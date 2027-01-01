@@ -9,6 +9,8 @@
 - Between two songs only: a song is never left half-way. The ones a silent service cost something (`again`) are done
   again when it is back: right after waiting, else at the end of the job.
 - A job of one song never asks. Without an internet connection it doesn't start (connection.require).
+- A search (`collect`) doesn't ask you about a database: what one doesn't answer is asked again in the background, and its song
+  comes again when it did (services/collector.py). The window is left for the others, and for all of MUSIC silent at once.
 - No service responds because there is no internet connection (services/connection.py): the window says so, and the job
   waits for the connection (OFFLINE, in the place of the services).
 """
@@ -21,12 +23,13 @@ import uuid
 from collections import deque
 from collections.abc import Callable, Hashable, Iterable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any, TypeVar
+from typing import Any, ContextManager, TypeVar
 
-from music_organizer.metadata import http
-from music_organizer.services import connection, jobs, time_left
+from music_organizer.metadata import answers, http
+from music_organizer.services import collector, connection, jobs, time_left
 from music_organizer.services.search_log import service_name
 
 log = logging.getLogger("libsync")
@@ -39,6 +42,7 @@ WAIT_AT_MOST = 3 * 3600   # then the job does what makes sense without the servi
 IN_A_ROW = 3              # songs in a row it didn't respond to, although it answers the small question
 SECOND_LOOK = 3           # before the first song: a service that didn't respond is asked again after that
 TICK = 0.5
+LOOK_AGAIN = 30           # a search: how often it is made sure that the internet connection or all of MUSIC isn't gone
 ASLEEP = 60                # a longer gap between two ticks: the computer slept, that time doesn't count
 
 MUSIC = frozenset({"deezer", "itunes", "musicbrainz"})
@@ -115,8 +119,12 @@ def _back(silent: set[str]) -> set[str]:
 class Watch:
     """What one job does about services that don't respond."""
 
-    def __init__(self, ctx: Any, work: Work, needs: Iterable[str], label: str = ""):
+    def __init__(self, ctx: Any, work: Work, needs: Iterable[str], label: str = "", collect: bool = False):
         self.ctx, self.work, self.needs = ctx, work, list(dict.fromkeys(needs))
+        self.collect = collect                # the databases are asked again in the background (services/collector.py)
+        if collect:                           # (a used up budget isn't: nothing would answer today)
+            self.needs = [s for s in self.needs if s not in answers.AGES or http.budget_used(s)]
+        self._looked = -1e9                   # (monotonic) _databases
         self.label = label
         self.mode = ""                        # "" | asking | waiting
         self.down: dict[str, str] = {}        # asking / waiting: service -> why it didn't respond
@@ -210,8 +218,10 @@ class Watch:
     def after_song(self, asked: http.AskLog) -> bool:
         errors: dict[str, str] = {}
         for (_step, service), a in asked.asked.items():
-            if a.error and a.error != http.SONG_SEARCH_OFF:  # (that is no outage: the song comes again at the end, songs)
+            if a.error and a.error != http.SONG_SEARCH_OFF and not self.collected(service):  # (that is no outage: the song comes again at the end, songs)
                 errors.setdefault(service, a.error)
+        if self.collect and not self._databases(asked):
+            return False
         for s in {service for _step, service in asked.asked} - errors.keys():
             self._row.pop(s, None)
             self._since.pop(s, None)
@@ -232,6 +242,23 @@ class Watch:
                 down[s] = errors[s]
                 self._odd.add(s)
         return self.decide(down) if down else True
+
+    def collected(self, service: str) -> bool:
+        """Its requests are asked again in the background: no reason to ask you."""
+        return self.collect and service in answers.AGES and not http.budget_used(service)
+
+    def _databases(self, asked: http.AskLog) -> bool:
+        """After a song with unanswered requests: the window only if there is no internet connection, or none of MUSIC
+        responds. False: the job stops."""
+        why = {service: a.error for (_step, service), a in asked.asked.items() if a.error and self.collected(service)}
+        if not why or self.last_round or OFFLINE in self.skipped or time.monotonic() - self._looked < LOOK_AGAIN:
+            return True
+        self._looked = time.monotonic()
+        if connection.windows() == connection.NONE or any(map(http.no_connection, why.values())) and connection.offline(sure=True):
+            return self.decide({OFFLINE: ""})
+        if MUSIC <= self.skipped.keys() or not all(map(collector.flaky, MUSIC)) or any(_asked(MUSIC).values()):
+            return True
+        return self.decide({s: http.last_error(s) or "no answer" for s in sorted(MUSIC)})
 
     def decide(self, down: dict[str, str]) -> bool:
         """These don't respond: ask you, unless you said already. False: the job stops."""
@@ -361,8 +388,8 @@ def _to_midnight() -> float:
 
 # ---------------- for the jobs ----------------
 
-def _open(ctx: Any, work: Work, needs: Iterable[str]) -> Watch:
-    watch = Watch(ctx, work, needs, jobs.label_of(ctx.job_id))
+def _open(ctx: Any, work: Work, needs: Iterable[str], collect: bool = False) -> Watch:
+    watch = Watch(ctx, work, needs, jobs.label_of(ctx.job_id), collect)
     _watches[ctx.job_id] = watch
     return watch
 
@@ -377,20 +404,24 @@ def ready(ctx: Any, work: Work, needs: Iterable[str]) -> bool:
 
 
 def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
-          again: Callable[[K], bool] = lambda _key: True, refuse: bool = True) -> Iterator[tuple[int, K]]:
+          again: Callable[[K], bool] = lambda _key: True, refuse: bool = True, collect: bool = False,
+          follow: bool = False) -> Iterator[tuple[int, K]]:
     """(how many songs are done, the next one) for each song of a job. again(song): what a silent service cost it is
     worth doing it again. A song can come twice: count by song, at the end. It just ends when the job stops.
-    refuse: a job of one song isn't started without an internet connection (jobs.JobRefused)."""
+    refuse: a job of one song isn't started without an internet connection (jobs.JobRefused).
+    collect: the songs are searched: one that misses an answer comes again when it is there (collector.finish throws its run
+    away), at the latest at the end, to be saved as it is. follow: nobody waits for this job: also with one song."""
     queue = deque(keys)
     total = len(queue)
-    if total < 2:
+    if total < 2 and not follow:
         if queue and refuse and not work.offline:
             connection.require()
         for key in queue:
             yield 0, key
         return
-    watch = _open(ctx, work, needs)
+    watch = _open(ctx, work, needs, collect)
     watch.left = total
+    waiting: dict[K, None] = {}  # thrown away, until the requests of the song are answered
     later: list[tuple[K, set[str]]] = []  # done without a service that may be back
     try:
         go = watch.look_around()
@@ -401,13 +432,19 @@ def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
                 if go and not watch.waited:
                     key = queue.popleft()
                     asked = http.AskLog()
-                    with http.asking(asked):
+                    with http.asking(asked), _collecting(collect, ctx, key) as run:
                         yield total - watch.left, key
                     silent = {http.SONG_SEARCH if a.error == http.SONG_SEARCH_OFF else service
-                              for (_step, service), a in asked.asked.items() if a.error}
-                    if silent and not watch.last_round and again(key):
+                              for (_step, service), a in asked.asked.items() if a.error and not watch.collected(service)
+                              or a.error == http.SONG_SEARCH_OFF}
+                    if run is not None and run.put_off:
+                        waiting[key] = None
+                    elif silent and not watch.last_round and again(key):
                         later.append((key, silent))
-                    watch.left = len(queue) + len(later)
+                    for answered in [k for k in waiting if not collector.waits((ctx.job_id, k))]:
+                        del waiting[answered]
+                        queue.appendleft(answered)
+                    watch.left = len(queue) + len(later) + len(waiting)
                     go = watch.after_song(asked)
                 if watch.waited:  # they are back: first the songs they didn't respond to
                     songs_off = [x for x in later if x[1] == {http.SONG_SEARCH}]  # (not waited for: at the end)
@@ -417,9 +454,18 @@ def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
                 back = _back({s for _key, silent in later for s in silent} - watch._odd)
                 queue = deque(key for key, silent in later if silent & back)
                 later, watch.last_round = [], True
-                watch.left = len(queue)
+                watch.left = len(queue) + len(waiting)
+        if go:  # only songs that wait are left: saved as they are, the job doesn't wait for them
+            for key in waiting:
+                with _collecting(collect, ctx, key, final=True):
+                    yield total - watch.left, key
+                watch.left -= 1
     finally:
         _watches.pop(ctx.job_id, None)
+
+
+def _collecting(collect: bool, ctx: Any, key: Hashable, final: bool = False) -> ContextManager[collector.Song | None]:
+    return collector.collecting(ctx.job_id, key, final) if collect else nullcontext()
 
 
 def connection_back(ctx: Any, left: int) -> bool:

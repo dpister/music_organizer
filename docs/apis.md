@@ -76,6 +76,7 @@ computer's; the quota holds for the Google app on all computers, so Google's "qu
 - So the first 270 songs of a download run at full speed; after that, calls go out as those of an hour ago drop out.
 
 ## Failures
+In search jobs of several songs the databases are asked once, and again in the background: [collector.md](collector.md). Everywhere else:
 - Daily budget used: `LimitReached`, the service is skipped until tomorrow; the check goes on with the others.
 - 429 / 503: up to 3 retries, waiting `Retry-After` (≤ 65 s) or 1.5 / 3 / 4.5 s.
 - Timeout, no or a lost connection, 502 / 504: asked again after 1 s and 3 s (`REPEAT_AFTER`); only the databases with

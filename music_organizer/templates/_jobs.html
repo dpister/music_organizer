@@ -18,6 +18,8 @@
   {% if j.message %}<div class="small jobmsg">{{ j.message }}</div>{% endif %}
   {% set h = hour_wait(j.id) if j.status == 'running' and not stopping(j.id) %}
   {% if h %}<div class="small outageline" title="YouTube blocks computers that ask for more than about 300 videos an hour">{{ icon('clock') }}<span>{{ h }}</span></div>{% endif %}
+  {% set w = waits_for(j.id) if j.status == 'running' and not stopping(j.id) %}
+  {% if w %}<div class="small outageline" title="It didn't answer. It is asked again in the background, and these songs are searched again when it did. The other songs go on.">{{ icon('clock') }}<span>{{ w }}</span></div>{% endif %}
   {% set o = outage(j.id) if j.status == 'running' and not stopping(j.id) %}
   {% if o %}<div class="small outageline" data-window="/outage/{{ j.id }}" data-question="{{ o.question }}">{{ icon('triangle-alert', 'warn') }}
     <span>{% if o.mode == 'asking' %}{{ o.title }}. The job waits for your decision.
@@ -31,9 +33,10 @@
 </div>
 {% endfor %}
 {% set f = follow_up() %}
-{% if f %}<div class="job"><div class="jobhead"><strong>{{ f.songs }} song{{ '' if f.songs == 1 else 's' }} follow{{ 's' if f.songs == 1 }} at {{ f.at }}</strong>
+{% if f %}<div class="job"><div class="jobhead"><strong>{{ f.songs }} song{{ '' if f.songs == 1 else 's' }} follow{{ 's' if f.songs == 1 }}{{ ' ' + f.when if f.when }}</strong>
   <button type="button" class="ghost jobstop" title="Don't search them again: they stay Incomplete" hx-post="/jobs/follow-up/drop" hx-target="closest .jobs" hx-swap="innerHTML">{{ L.follow_up_drop }}</button></div>
-  <div class="small jobmsg">AnisongDB's song search is off while Anime Music Quiz plays ranked. Other jobs run meanwhile.</div></div>{% endif %}
+  <div class="small jobmsg">{% if f.off %}{% if not f.when %}{{ f.off }} at {{ f.at }}: {% endif %}AnisongDB's song search is off while Anime Music Quiz plays ranked. {% endif %}
+    {%- if f.services %}{% if not f.when %}The others {{ f.services }}. {% else %}It is asked again in the background. {% endif %}{% endif %}Other jobs run meanwhile.</div></div>{% endif %}
 <span hidden class="silent-services" data-silent="{{ silent_services()|tojson|forceescape }}"></span>{# "Search anyway?" (base.html, data-asks) #}
 {# the numbers at "Library" and "Import" and the mark at "Services" in the navigation bar, kept up to date with the panel #}
 {% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% include "_services_badge.html" %}{% include "_offline.html" %}{% endwith %}
