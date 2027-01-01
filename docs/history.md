@@ -18,6 +18,7 @@ with history.action(session, track, "db_wrong"):
   its own (`history.field_written`: anime names that spread to other songs of the anime).
 - `origin`: `you`, or `auto` ("by LibSync": the first search after an import, the format clean-up).
 - `batch`: the same for every song of one bulk action; the entry then offers *Undo for all N*.
+- A song searched twice by one job, or again by its [follow-up](outages.md#follow-up), has one entry (`join`), if that is still its newest (`history.last_entry`).
 - `join`: a job that finishes what a button started goes on with the button's entry. *Replace source link locally* /
   *Add source link* and the lookup after it (`job_after_pick`: search, cover, file) are one entry. The job is
   submitted once the button's entry is saved (`history.after_commit`).

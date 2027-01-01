@@ -25,7 +25,9 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
+from datetime import time as day_time
 from functools import lru_cache, wraps
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from music_organizer.metadata import answers
 from music_organizer.services import jobs, replay
@@ -147,7 +149,7 @@ _lock = threading.RLock()
 _last_call: dict[str, float] = {}
 _recent: dict[str, deque] = {}       # timestamps of calls in the last minute
 _down_until: dict[str, float] = {}
-_song_search_off_until = 0.0           # AnisongDB refused a search by song: none is sent before that (SongSearchOff)
+_song_search_off_until = 0.0           # (time.time()) AnisongDB refused a search by song: none is sent before that
 _usage: dict = {}                    # {"date": "2026-11-29", "calls": {provider: n}, "total": {provider: n},
                                      #  "units": {provider: {"date": Google's day, "spent": n}}}  (Limit.units)
 _usage_path = None
@@ -446,8 +448,12 @@ def _note_status(provider: str, ok: bool, note: str = "") -> None:
 
 SONG_SEARCH = "anisongdb songs"  # AnisongDB's search by song, artist or composer, where it counts as a service of its own
 SONG_SEARCH_OFF = "song search is off while Anime Music Quiz plays ranked"
-SONG_QUESTION = (b'{"song_name_search_filter": {"search": "Gurenge", "partial_match": false}, "and_logic": false, '
-                 b'"ignore_duplicate": true, "opening_filter": true, "ending_filter": false, "insert_filter": false}')
+RANKED_STATUS = "https://anisongdb.com/api/ranked_time_status"  # {"active", "region", "remaining_minutes", "remaining_seconds", ...}
+# Once a day in each region, at its local time (from AnisongDB's source code)
+RANKED_ZONES = ("Europe/Copenhagen", "America/Chicago", "Asia/Tokyo")
+RANKED_TIMES = (day_time(20, 30), day_time(21, 23))
+RANKED_AT_MOST = 2 * 3600  # seconds: a longer time left is no answer to trust
+RANKED_MARGIN = 60
 # Why a service refuses (429, 503), in words: the outage window's title looks for them (problem)
 OVERLOADED = "overloaded"
 BUSY = "busy or in maintenance"
@@ -477,35 +483,55 @@ def problem(name: str, why: str) -> str:
 
 
 def song_search_off() -> bool:
-    """AnisongDB refused a search by song less than DOWN_PAUSE ago. The next one after that finds out again."""
-    return _song_search_off_until > time.monotonic()
+    """AnisongDB refused a search by song, and ranked isn't over yet: none is sent (SongSearchOff)."""
+    return _song_search_off_until > time.time()
+
+
+def song_search_until() -> float:
+    """(time.time()) Until when it is off."""
+    return _song_search_off_until
 
 
 def _song_search_refused() -> None:
     global _song_search_off_until
-    if not song_search_off():
-        log.info("AnisongDB: %s", SONG_SEARCH_OFF)
-    _song_search_off_until = time.monotonic() + DOWN_PAUSE
+    _song_search_off_until = _ranked_end()
+    log.info("AnisongDB: %s, until %s", SONG_SEARCH_OFF, _clock(_song_search_off_until))
 
 
-def song_search_back() -> bool:
-    """Ask AnisongDB one small question by song (`check` asks by anime, which always works)."""
-    global _song_search_off_until
-    service = SERVICES["anisongdb"]
+def _clock(at: float) -> str:
+    return f"{datetime.fromtimestamp(at):%H:%M}"
+
+
+def _ranked_end() -> float:
+    """(time.time()) When AnisongDB takes searches by song again: it says so itself, else by the schedule, else try
+    again after DOWN_PAUSE."""
+    now = time.time()
     try:
         acquire("anisongdb")
-        _open(urllib.request.Request(service.probe, data=SONG_QUESTION, headers={
-            "User-Agent": UA, "Accept": "*/*", "Content-Type": service.content_type}), TIMEOUT, "anisongdb")
-    except Exception as e:  # noqa: BLE001
-        if isinstance(e, urllib.error.HTTPError) and e.code == 503 and _refusal(e, "anisongdb") == SONG_SEARCH_OFF:
-            _song_search_refused()
-            _note_status("anisongdb", True)  # (the service itself works)
-        elif not isinstance(e, LimitReached):
-            _note_status("anisongdb", _answered(e), "" if _answered(e) else _failure(e, "anisongdb"))
-        return False
-    _song_search_off_until = 0.0
-    _note_status("anisongdb", True)
-    return True
+        status = json.loads(_open(urllib.request.Request(RANKED_STATUS, headers={"User-Agent": UA, "Accept": "application/json"}),
+                                  TIMEOUT, "anisongdb"))
+        minutes, seconds = int(status.get("remaining_minutes") or 0), int(status.get("remaining_seconds") or 0)
+        # (not documented: seconds are all that is left, or what is left beside the minutes)
+        left = seconds if seconds >= 60 else minutes * 60 + seconds
+        if status.get("active") and 0 < left <= RANKED_AT_MOST:
+            return now + left + RANKED_MARGIN
+    except Exception:  # noqa: BLE001 - no answer, or one that can't be read
+        log.info("AnisongDB didn't say when ranked ends", exc_info=True)
+    end = ranked_schedule(datetime.now(UTC))
+    return end.timestamp() + RANKED_MARGIN if end else now + DOWN_PAUSE
+
+
+def ranked_schedule(now: datetime) -> datetime | None:
+    """The end of the ranked games played at `now` (with a time zone); None: none are."""
+    for zone in RANKED_ZONES:
+        try:
+            there = now.astimezone(ZoneInfo(zone))
+        except ZoneInfoNotFoundError:  # (Windows: the package tzdata is missing)
+            return None
+        begin, end = (datetime.combine(there.date(), t, there.tzinfo) for t in RANKED_TIMES)
+        if begin <= there < end:
+            return end
+    return None
 
 
 def _failure(e: Exception, provider: str = "") -> str:
@@ -625,7 +651,7 @@ def status_report() -> list[dict]:
                         "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
                         "unit": "units" if lim.units else "calls", "near": _near(lim, today), "resets": resets_at(key),
                         "state": state,
-                        "note": "song search is off" if key == "anisongdb" and state == "up" and song_search_off()
+                        "note": f"song search is off until {_clock(_song_search_off_until)}" if key == "anisongdb" and state == "up" and song_search_off()
                         else (last or {}).get("note", ""), "when": when,
                         "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0,
                         "per_minute": lim.per_minute, "total": _usage["total"].get(key, 0), "source": lim.source,
@@ -691,10 +717,9 @@ def recently_silent() -> dict[str, float]:
 
 
 def lift_pauses() -> None:
-    """You want to ask again now: no service is skipped because of a failure a moment ago."""
-    global _song_search_off_until
+    """You want to ask again now: no service is skipped because of a failure a moment ago. (AnisongDB's song search
+    stays off: when it is back is known.)"""
     _down_until.clear()
-    _song_search_off_until = 0.0
 
 
 def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None) -> dict:

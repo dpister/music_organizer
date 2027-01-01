@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -201,6 +201,7 @@ ACTIONS = {
     "job_stop": ("square-filled", "Stop"),
     "job_dismiss": ("x", "Dismiss"),
     "jobs_clear": ("x", "Clear finished jobs"),
+    "follow_up_drop": ("x", "Drop"),
     "app_restart": ("rotate-cw", "Restart LibSync"),
     "app_quit": ("power", "Quit LibSync"),
     "jobs_hide": ("panel-right-close", "Hide the jobs panel"),
@@ -602,7 +603,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             outage=outages.state, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
+                             outage=outages.state, follow_up=follow_up.waiting, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
                              near_limit=http.near_limit,
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
@@ -1140,66 +1141,105 @@ def job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool = Fals
         return _job_check_db(ctx, track_ids, accept, own, by)
 
 
-def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own: str, by: str) -> str:
+@dataclass
+class _Checked:
+    """What a search job found out about one song."""
+    status: str              # its db_status | approved | "" (your entry couldn't be read)
+    not_read: list[str]
+    incomplete: bool = False
+    song_search: bool = False  # incomplete, and AnisongDB's song search was off: it follows (services/follow_up.py)
+    entry: int | None = None   # its History entry
+
+
+def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own: str, by: str,
+                  follows: dict[int, follow_up.Open] | None = None) -> str:
+    """follows: a follow-up of these songs (job_follow_up)."""
     c, batch = cfg(), history.new_batch()
     key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
         return "Database search is turned off in Settings."
-    results: dict[int, tuple[str, list[str], str]] = {}  # (by song: one can be searched twice, outages.songs)
+    results: dict[int, _Checked] = {}  # (by song: one can be searched twice, outages.songs)
+    opened = {tid: o.entry for tid, o in (follows or {}).items()}  # the entry a song's second search goes on with
 
-    def check(s: Session, track: Track) -> tuple[str, list[str], str]:
-        """(result, entries not read, incomplete: "" | "song search" | "service")"""
+    def check(s: Session, track: Track) -> _Checked:
         if track.user_approved and not own and not accept:
             # "Approve DB": you are done searching (your own entry, or using the found one, would still count)
             track.db_edited = False
-            return "approved", [], ""
+            return _Checked("approved", [])
         not_read: list[str] = []
-        with history.action(s, track, key, batch=batch, origin=by):
+        join = opened.get(track.id)
+        if join != history.last_entry(s, track.id):  # (you changed the song since)
+            join = None
+        with history.action(s, track, key, batch=batch, origin=by, join=join) as rec:
             status = _check_one(s, track, c, accept, own, not_read)
         sync_track_file(s, track, c)
-        open_ = "" if not status or not track.incomplete else "song search" if search_log.song_search_only(track.incomplete) else "service"
-        return status, not_read, open_
+        return _Checked(status, not_read, bool(status and track.incomplete),
+                        bool(status) and search_log.lacks_song_search(track.incomplete), rec.row.id if rec.row else join)
 
     for done, tid in _searched_songs(ctx, track_ids, c):
         with jobs.track_scope("check", tid, ctx):
             result = for_song(ctx, done, len(track_ids), tid, check,
                               lambda t: f"{t.artist} - {t.title}".strip(" -"))
         if result is not None:
-            results[tid] = result
+            results[tid], opened[tid] = result, result.entry
     twins = []
     if by == "auto":  # new songs: only now they have their names
         with _session() as s:
             for tid in track_ids:
                 if (track := s.get(Track, tid)) is not None and untracked.same_names(s, track) is not None:
                     twins.append(f"{track.artist} - {track.title}".strip(" -"))
-    counts = Counter(status for status, _unread, _open in results.values() if status)
-    unread = [text for _status, not_read, _open in results.values() for text in not_read]
-    incomplete = Counter(open_ for _status, _unread, open_ in results.values() if open_)
+    counts = Counter(r.status for r in results.values() if r.status)
+    unread = [text for r in results.values() for text in r.not_read]
+    # the songs AnisongDB's song search was off for come again when it is back. Not one song you wait for, an entry you
+    # gave, or after you stopped
+    later, at = {}, http.song_search_until()
+    if getattr(ctx, "status", "done") == "done" and not own and not accept and (follows or len(track_ids) > 1):
+        later = {tid: follow_up.Open(r.entry, follows[tid].tries + 1 if follows and tid in follows else 0)
+                 for tid, r in results.items() if r.song_search}
+    later = {tid: o for tid, o in later.items() if o.tries < follow_up.MOST_TRIES}
+    follow_up.add(later, at)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
     if unread and not counts:
         return unread_note
+    open_ = [r for tid, r in results.items() if r.incomplete and tid not in later]
     return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found"
             + (f", {counts['approved']} skipped (DB approved)" if counts.get("approved") else "")
-            + _incomplete_note(incomplete)
+            + _incomplete_note(len(open_), sum(r.song_search for r in open_))
             + (f". {unread_note}" if unread else ".")
+            + (f" {_songs(len(later))} follow{'s' if len(later) == 1 else ''} at {follow_up.clock(at)}, when AnisongDB's "
+               "song search is back." if later else "")
             + (" " + _twice(twins) if twins else ""))
 
 
-def _incomplete_note(songs: Counter) -> str:
-    """'. Incomplete: 12 (...)' for a search job's message. songs: how many, by what was missing (_job_check_db)."""
+def job_follow_up(ctx: jobs.JobContext, track_ids: list[int], songs: dict[int, follow_up.Open]) -> str:
+    """The songs an earlier search left open (services/follow_up.py), searched again: nearly every answer is kept."""
+    return _job_check_db(ctx, track_ids, False, "", "auto", songs)
+
+
+def start_follow_up(songs: dict[int, follow_up.Open]) -> None:
+    """Their time has come: those that still need it (not approved, deleted or searched since, or in another job)."""
+    with _session() as s:
+        ids = [t.id for t in s.exec(select(Track).where(Track.id.in_(list(songs))).order_by(Track.id))
+               if not t.user_approved and search_log.lacks_song_search(t.incomplete) and not jobs.pending_for(t.id)]
+    if ids:
+        jobs.submit_tracks("check", f"Finish the search of {_songs(len(ids))}", job_follow_up, ids, {i: songs[i] for i in ids})
+
+
+follow_up.start = start_follow_up
+
+
+def _incomplete_note(songs: int, off: int) -> str:
+    """'. Incomplete: 12 (...)' for a search job's message. off: those AnisongDB's song search was off for."""
     if not songs:
         return ""
-    off = songs["song search"]
     why = "a service did not respond, search again later"
-    if off == songs.total():
+    if off == songs:
         why = f"AnisongDB's song search was off, search {'it' if off == 1 else 'them'} again later"
-    elif off:
-        why += f"; {off} only because AnisongDB's song search was off"
-    return f". Incomplete: {songs.total()} ({why})"
+    return f". Incomplete: {songs} ({why})"
 
 
 def _fetch_own_entry(track: Track) -> musicdb.DbCandidate | None:
@@ -3560,6 +3600,13 @@ def dismiss_job(request: Request, job_id: int, session: SessionDep):
 def clear_jobs(request: Request, session: SessionDep):
     """Clear: every finished job leaves the jobs panel."""
     jobs.dismiss(session)
+    return jobs_panel(request, session)
+
+
+@app.post("/jobs/follow-up/drop", response_class=HTMLResponse)
+def drop_follow_up(request: Request, session: SessionDep):
+    """Drop: the songs that would follow stay Incomplete."""
+    follow_up.drop()
     return jobs_panel(request, session)
 
 

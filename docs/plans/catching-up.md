@@ -1,4 +1,4 @@
-# Catching up: databases that fail now and then (not built)
+# Catching up: databases that fail now and then (part A and B are built)
 
 Written 2027-01-01. Waiting and working are taken apart: a search job never waits for a database that fails for a moment. The
 missing requests are asked in the background, and the song is searched again when they are answered.
@@ -124,7 +124,7 @@ Answers that are there stay kept in every case: searching these songs later is q
 - No window, no notification.
 
 ## Cross-check with audio-work.md
-[audio-work.md](audio-work.md) is on the branch `audio-work-plan`. Nothing contradicts; both change the same loop, so the order matters.
+[audio-work.md](audio-work.md) was written the same night. Nothing contradicts; both change the same loop, so the order matters.
 
 | Audio plan | With this plan |
 |---|---|
@@ -144,7 +144,7 @@ once) gains less than before, as nobody waits for a slow service any more: measu
 too: a song searched later sees names the others taught LibSync meanwhile, as with today's second search.
 
 **Order across both plans:**
-1. Ranked time and the follow-up job (A, B here): small, useful at once.
+1. Ranked time and the follow-up job (A, B here): built.
 2. The hourly limit for YouTube (audio A): small, independent; needed before faster downloads.
 3. The collectors (C to G here). Takes code out of `outages.py` that the audio lane would otherwise have to make fit for two lanes.
 4. One complete search of the library, then the clean-up of old code ([open.md](open.md#code)), which needs it.
@@ -157,7 +157,7 @@ Each leaves the app working, with tests and docs, as its own commit.
 
 | # | What | Size |
 |---|---|---|
-| 1 | A + B: ranked time, the follow-up job, its line in the panel; one History entry with it | medium |
+| 1 | A + B: ranked time, the follow-up job, its line in the panel; one History entry with it. **Built 2027-01-01**: [outages.md](../outages.md#anisongdbs-song-search) | medium |
 | 2 | C: collectors, without anyone using them | medium |
 | 3 | D + E + F: jobs use them, waiting songs aren't saved; the exceptions in `outages.py` go | medium; the core |
 | 4 | G: the rest of the panel, Services page | small |

@@ -18,7 +18,7 @@ from music_organizer.db.models import Job
 # Seconds per song (or per file, video, MB: what the job counts), by the name of the job's function. At the higher end:
 # a job should rather end early than late. Measured: search, download, reset; the others follow from http.LIMITS.
 DEFAULTS = {
-    "job_check_db": 7.0, "job_after_pick": 8.0, "job_download": 5.0,
+    "job_check_db": 7.0, "job_follow_up": 2.0, "job_after_pick": 8.0, "job_download": 5.0,
     "job_reset": 2.0, "job_reset_fields": 1.0, "job_covers": 3.0, "job_bulk_wrong": 2.0,
     "job_check_videos": 6.0, "job_find_sources": 15.0, "job_compare_sources": 20.0,
     "job_change_playlist": 2.0, "job_replace_on_youtube": 4.0, "job_local_only": 2.0, "job_undo": 3.0,

@@ -8,6 +8,7 @@ mutagen
 pillow
 rapidfuzz
 pykakasi
+tzdata
 pytest
 httpx
 pywebview

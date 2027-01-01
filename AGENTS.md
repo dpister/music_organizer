@@ -88,4 +88,4 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, connection, tools, jobs, time_left) · `export/` (playlists) · `templates/` · `static/`.
+file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, follow_up, connection, tools, jobs, time_left) · `export/` (playlists) · `templates/` · `static/`.

@@ -30,6 +30,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | A database's record of a song | **entry**, *DB Entry* | `db_id`, entry | match (for the entry) |
 | A search in which a service didn't respond and no other gave a sure answer | **Incomplete** (label), *Incomplete search* | `Track.incomplete`, open steps | unfinished, unavailable (UI) |
 | The question of a job about a service that doesn't respond | **outage window** | `outages.Watch.ask`, `_outage.html` | |
+| Songs a job left open that a small job finishes later | **follow** ("12 songs follow at 04:24") | `follow_up`, `job_follow_up` | retry queue |
 | AnisongDB refuses searches by song (Anime Music Quiz plays ranked), the rest of it works | **AnisongDB's song search is off** | `http.SONG_SEARCH_OFF`, `SongSearchOff` | outage, not responding |
 | No service can be reached, the internet connection itself is gone | **no internet connection** | `connection`, `offline`, `outages.OFFLINE` | offline (UI; see Local only) |
 | The question of a job that changes YouTube when the sign-in has ended | **sign-in window** | `sign_in.ask`, `_sign_in_window.html` | |

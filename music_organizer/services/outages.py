@@ -107,9 +107,9 @@ def _names(services: Iterable[str]) -> str:
 
 
 def _back(silent: set[str]) -> set[str]:
-    """Those that respond again. AnisongDB's song search is asked a question by song."""
+    """Those that respond again. When AnisongDB's song search is back is known."""
     back = {s for s, ok in _asked(silent - {http.SONG_SEARCH}).items() if ok}
-    return back | {http.SONG_SEARCH} if http.SONG_SEARCH in silent and http.song_search_back() else back
+    return back | {http.SONG_SEARCH} if http.SONG_SEARCH in silent and not http.song_search_off() else back
 
 
 class Watch:

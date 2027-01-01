@@ -28,6 +28,10 @@
     <button type="button" class="ghost jobstop" data-opens>{{ L.outage_open }}</button></div>{% endif %}
 </div>
 {% endfor %}
+{% set f = follow_up() %}
+{% if f %}<div class="job"><div class="jobhead"><strong>{{ f.songs }} song{{ '' if f.songs == 1 else 's' }} follow{{ 's' if f.songs == 1 }} at {{ f.at }}</strong>
+  <button type="button" class="ghost jobstop" title="Don't search them again: they stay Incomplete" hx-post="/jobs/follow-up/drop" hx-target="closest .jobs" hx-swap="innerHTML">{{ L.follow_up_drop }}</button></div>
+  <div class="small jobmsg">AnisongDB's song search is off while Anime Music Quiz plays ranked. Other jobs run meanwhile.</div></div>{% endif %}
 <span hidden class="silent-services" data-silent="{{ silent_services()|tojson|forceescape }}"></span>{# "Search anyway?" (base.html, data-asks) #}
 {# the numbers at "Library" and "Import" and the mark at "Services" in the navigation bar, kept up to date with the panel #}
 {% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% include "_services_badge.html" %}{% include "_offline.html" %}{% endwith %}

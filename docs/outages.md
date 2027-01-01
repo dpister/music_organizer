@@ -29,10 +29,20 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
 ## AnisongDB's song search
 AnisongDB refuses searches by song, artist or composer while Anime Music Quiz plays ranked; searches by anime, and so the
 small question, still work. No outage:
-- The refusal isn't retried; only these searches are skipped for `http.DOWN_PAUSE` (`http.SongSearchOff`). No window.
-- In a job the songs it made Incomplete come again at the end, if a question by song is answered (`http.song_search_back`).
-  Else the job's message says how many, and the songs say "AnisongDB's song search was off".
-- Searched again later (several songs), the [kept answers](apis.md#kept-answers) leave little more than what was missing.
+- The refusal isn't retried. These searches are off until ranked is over + 1 min (`http.SongSearchOff`, `song_search_until`): none is sent, also
+  not by *Search DB* of one song. No window. The songs say "AnisongDB's song search was off".
+- **When it is over** (`http._ranked_end`): AnisongDB says so itself (`/api/ranked_time_status`, asked once per refusal), else the
+  schedule (20:30-21:23 in Copenhagen, Chicago and Tokyo; needs `tzdata`), else a new try after `http.DOWN_PAUSE`.
+- Over before the job ends: its songs come again at the end of it. Else they follow:
+
+### Follow-up
+`services/follow_up.py`: the search job ends ("12 songs follow at 04:24, when AnisongDB's song search is back"), nothing waits, other jobs run. At
+that time a job of its own (`app.job_follow_up`) searches those that are still Incomplete for this reason, not approved, deleted or in another job.
+It is short: the other answers are [kept](apis.md#kept-answers).
+- It goes on with the song's History entry, if that is still its newest one ([history.md](history.md)).
+- A line in the jobs panel, with *Drop*. Only in memory: after Quit the songs stay Incomplete.
+- Refused again: it follows again, `MOST_TRIES` (3) times at most.
+- Not for a search of one song, *Add own DB Entry* / *Use found DB Entry*, a stopped job, the search after choosing a source (`job_after_pick`).
 
 ## The outage window
 `_outage.html`, opened by the jobs panel (`base.html`), once per question; *Decide* / *Change* in the panel open it again.

@@ -476,6 +476,11 @@ def _undoable(rows: list[ChangeLog]) -> list[ChangeLog]:
             and not (r.kind == "source" and r.old_data is None)]
 
 
+def last_entry(session: Session, track_id: int) -> int | None:
+    """The id of the song's newest entry (an Undo is one too)."""
+    return session.exec(select(Action.id).where(Action.track_id == track_id).order_by(Action.id.desc())).first()
+
+
 def entries(session: Session, track_id: int) -> list[Action]:
     return list(session.exec(select(Action).where(Action.track_id == track_id).order_by(Action.id.desc())))
 

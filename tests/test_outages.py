@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import http.client
 import json
+import time
 import urllib.error
 from dataclasses import replace
+from datetime import UTC, datetime
 
 import pytest
 from conftest import step
@@ -618,23 +620,56 @@ def _ranked():
 def test_ranked_time_turns_off_only_the_song_search(wire, monkeypatch):
     """AnisongDB refuses searches by song while Anime Music Quiz plays ranked; searches by anime go on."""
     todo, asked = wire
+    monkeypatch.setattr(net, "_ranked_end", lambda: time.time() + 600)
     by_song, by_anime = {"song_name_search_filter": {"search": "x"}}, {"anime_search_filter": {"search": "x"}}
     todo[:] = [_ranked()]
     with pytest.raises(net.SongSearchOff) as e:
         anime._anisong_request(by_song)
     assert len(asked) == 1 and net.is_outage(e.value)  # not asked again
     assert net.error_words("anisongdb", e.value) == net.SONG_SEARCH_OFF
+    net.lift_pauses()  # (Search DB of one song: when it is back is known)
     with pytest.raises(net.SongSearchOff) as e:
         anime._anisong_request({"artist_search_filter": {"search": "y"}})
     assert len(asked) == 1 and net.is_outage(e.value)  # not even asked
     anime._anisong_request(by_anime)
     assert len(asked) == 2 and not net.is_down("anisongdb") and net.last_error("anisongdb") == ""
     state = next(s for s in net.status_report() if s["provider"] == "anisongdb")
-    assert (state["state"], state["note"]) == ("up", "song search is off")
-    todo[:] = [_ranked()]
-    assert not net.song_search_back() and net.song_search_off()
-    assert net.song_search_back() and not net.song_search_off()
+    assert state["state"] == "up" and state["note"] == f"song search is off until {net._clock(net.song_search_until())}"
+    monkeypatch.setattr(net, "_song_search_off_until", time.time() - 1)  # over
     anime._anisong_request(by_song)
+    assert len(asked) == 3
+
+
+@pytest.mark.parametrize("status, left", [
+    ({"active": True, "remaining_minutes": 23, "remaining_seconds": 1385}, 1385),  # all that is left, in seconds
+    ({"active": True, "remaining_minutes": 23, "remaining_seconds": 5}, 1385),     # minutes and seconds
+    ({"active": True, "remaining_minutes": 0, "remaining_seconds": 40}, 40),
+    ({"active": False, "remaining_minutes": None, "remaining_seconds": None}, None),
+    ({"active": True, "remaining_minutes": 9000, "remaining_seconds": 0}, None), ([], None), (TimeoutError("timed out"), None)])
+def test_when_ranked_ends(wire, monkeypatch, status, left):
+    def opened(request, timeout, provider=""):
+        assert request.full_url == net.RANKED_STATUS
+        if isinstance(status, Exception):
+            raise status
+        return json.dumps(status).encode()
+    monkeypatch.setattr(net, "_open", opened)
+    monkeypatch.setattr(net, "ranked_schedule", lambda now: None)
+    assert abs(net._ranked_end() - time.time() - (net.DOWN_PAUSE if left is None else left + net.RANKED_MARGIN)) < 5
+    if left is None:
+        end = datetime(2027, 1, 1, 3, 23, tzinfo=UTC)
+        monkeypatch.setattr(net, "ranked_schedule", lambda now: end)
+        assert net._ranked_end() == end.timestamp() + net.RANKED_MARGIN
+
+
+@pytest.mark.parametrize("now, end", [
+    ("2027-01-01T02:42", "2027-01-01T03:23"),  # America: seen that night; there it is still 2026
+    ("2027-01-01T02:29", None), ("2027-01-01T03:23", None),
+    ("2027-01-01T19:30", "2027-01-01T20:23"), ("2027-07-01T18:30", "2027-07-01T19:23"),  # Europe, winter and summer
+    ("2027-07-01T01:30", "2027-07-01T02:23"),  # America, summer
+    ("2027-01-01T11:30", "2027-01-01T12:23"), ("2027-07-01T11:30", "2027-07-01T12:23")])  # Japan: no summer time
+def test_the_schedule_of_ranked(now, end):
+    found = net.ranked_schedule(datetime.fromisoformat(now).replace(tzinfo=UTC))
+    assert found == (datetime.fromisoformat(end).replace(tzinfo=UTC) if end else None)
 
 
 def test_what_an_incomplete_search_says_about_ranked_time():
@@ -643,16 +678,5 @@ def test_what_an_incomplete_search_says_about_ranked_time():
     off = {"open": ["anime"], "log": [row("anisongdb", net.SONG_SEARCH_OFF)]}
     both = {"open": ["anime"], "log": [*off["log"], row("anilist", "no answer (timeout)")]}
     assert search_log.message(off) == "Incomplete search: AnisongDB's song search was off"
-    assert search_log.song_search_only(off) and not search_log.song_search_only(both) and not search_log.song_search_only({})
+    assert search_log.lacks_song_search(off) and search_log.lacks_song_search(both) and not search_log.lacks_song_search({})
     assert search_log.message(both) == "Incomplete search: 2 services did not respond"
-
-
-def test_the_job_says_how_many_songs_ranked_time_cost():
-    from collections import Counter
-
-    from music_organizer.app import _incomplete_note
-    assert _incomplete_note(Counter()) == ""
-    assert _incomplete_note(Counter({"song search": 12})) == \
-        ". Incomplete: 12 (AnisongDB's song search was off, search them again later)"
-    assert _incomplete_note(Counter({"song search": 2, "service": 3})) == \
-        ". Incomplete: 5 (a service did not respond, search again later; 2 only because AnisongDB's song search was off)"

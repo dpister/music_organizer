@@ -79,9 +79,9 @@ def message(incomplete: dict | None) -> str:
     return "Incomplete search: " + (_did_not_respond(silent) if len(silent) == 1 else f"{len(silent)} services did not respond")
 
 
-def song_search_only(incomplete: dict | None) -> bool:
-    """Incomplete only because AnisongDB's song search was off (http.SongSearchOff)."""
-    return bool(incomplete) and _silent(incomplete, *(c for s in incomplete["open"] for c in CAUSES[s])) == [http.SONG_SEARCH]
+def lacks_song_search(incomplete: dict | None) -> bool:
+    """Incomplete because AnisongDB's song search was off (http.SongSearchOff), maybe among others."""
+    return bool(incomplete) and http.SONG_SEARCH in _silent(incomplete, *(c for s in incomplete["open"] for c in CAUSES[s]))
 
 
 def _silent(incomplete: dict, *steps: str) -> list[str]:
