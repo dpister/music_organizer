@@ -14,6 +14,7 @@ import logging
 import queue
 import sys
 import threading
+from collections.abc import Iterable
 from contextlib import contextmanager
 from datetime import timedelta, timezone
 from typing import Any, Callable
@@ -105,9 +106,18 @@ def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: boo
 
 def check_stop() -> None:
     """In a job: raise JobCancelled if it was asked to stop or the app is closing. Elsewhere: nothing."""
-    job_id = getattr(_local, "job_id", None)
+    job_id = current_id()
     if job_id is not None and (_stopping.is_set() or job_id in _cancelled):
         raise JobCancelled
+
+
+def current_id() -> int | None:
+    """The job this thread runs; None: a page, or another thread."""
+    return getattr(_local, "job_id", None)
+
+
+def in_long_lane() -> bool:
+    return current_id() is not None and _local.lane.name == "long"
 
 
 def sleep(seconds: float) -> None:
@@ -115,7 +125,7 @@ def sleep(seconds: float) -> None:
     raises) when the app is closing."""
     if seconds <= 0:
         return
-    in_job = getattr(_local, "job_id", None) is not None
+    in_job = current_id() is not None
     if (_local.lane.wake if in_job else _stopping).wait(seconds):
         if not in_job:
             raise JobCancelled
@@ -384,11 +394,12 @@ def _finished_at(job: Job):
     return fin.replace(tzinfo=timezone.utc) if fin.tzinfo is None else fin  # SQLite keeps no time zone
 
 
-def recent_jobs(session: Session, limit: int = 6) -> list[Job]:
-    """The jobs panel: what is queued or running, and what finished a short while ago (not dismissed)."""
+def recent_jobs(session: Session, limit: int = 6, also: Iterable[int] = ()) -> list[Job]:
+    """The jobs panel: what is queued or running, and what finished a short while ago (not dismissed). also: jobs shown
+    although they are quiet (they hold up the others)."""
     now = utcnow()
     shown = []
-    for job in session.exec(select(Job).where(Job.dismissed == False).order_by(Job.id.desc()).limit(60)):  # noqa: E712
+    for job in session.exec(select(Job).where((Job.dismissed == False) | Job.id.in_(list(also))).order_by(Job.id.desc()).limit(60)):  # noqa: E712
         if job.status in ("queued", "running"):
             shown.append(job)
             continue

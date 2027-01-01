@@ -36,7 +36,8 @@ Not a service of the app: the launcher's daily `pip install -U yt-dlp[default]` 
 ## Limits
 At or below what each service publishes; "ours" where nothing is published. Per minute = rolling 60 s; the daily budget
 resets at local midnight (also while running), the YouTube Data API's at midnight in California, as Google's
-(`http.resets_at`). A call waits for the gap and the per-minute limit; it is never dropped.
+(`http.resets_at`). A call waits for the gap and the per-minute limit; it is never dropped. YouTube also has an
+[hourly limit](#youtubes-hourly-limit).
 `http.acquire` reserves the next free slot under its lock and waits outside it: a wait for one service never holds
 up a call to another. The limits are per computer (IP address, key), not per connection: threads share them.
 
@@ -52,7 +53,7 @@ up a call to another. The limits are per computer (IP address, key), not per con
 | Anime News Network | 1 s | 50 | 2 000 | ours |
 | AnisongDB | 1 s | 40 | 3 000 | ours |
 | VocaDB | 1 s | 40 | 2 000 | ours |
-| YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (avoids blocks) |
+| YouTube (yt-dlp) | 2 s | 25 | 3 000 | 300 / hour: the yt-dlp wiki's ~300 videos / hour without a sign-in |
 | YouTube Data API | 0.2 s | 60 | 10 000 units | 10 000 units/day per project; read 1 unit per 50 entries, insert/delete 50; 2 or more before a job changes your playlists (channel, owners) |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | 60 / h without account |
@@ -64,6 +65,15 @@ AniList and iTunes set the pace of a full search (a few seconds per song).
 **Units** (`Limit.units`): the YouTube Data API's budget counts what a call costs (`cost` of `get_bytes` / `acquire`), not calls.
 Signing in, a new access token and *Check now* cost none. A call that costs more than is left isn't made. The count is this
 computer's; the quota holds for the Google app on all computers, so Google's "quota exceeded" sets it to used up (`http.used_up`).
+
+### YouTube's hourly limit
+`Limit.per_hour` = 300 in any 60 min (`http.acquire`): every video, search and playlist read; not the small question of *Check now*.
+- The times of the last hour's calls are in `api_usage.json`: a restart doesn't forget them.
+- `HOUR_RESERVE` = 30 stay free for the quick lane and the pages: a job of the long lane stops at 270.
+- **A job waits**, with "YouTube's hourly limit: goes on at 14:32" in the jobs panel (`http.hour_wait`; a quiet job is shown
+  there while it waits). It reserves no slot meanwhile, so the other lane's calls go on. No outage window; ✕ Stop ends it at once.
+- **A page never waits**, nor a job that holds the database write lock: `HourUsedUp` (a `LimitReached`), its text says when it goes on.
+- So the first 270 songs of a download run at full speed; after that, calls go out as those of an hour ago drop out.
 
 ## Failures
 - Daily budget used: `LimitReached`, the service is skipped until tomorrow; the check goes on with the others.
@@ -102,7 +112,7 @@ computer's; the quota holds for the Google app on all computers, so Google's "qu
 - **Nearly used up** (`http.near_limit`, from `NEAR_LIMIT` = 80 % of a day's budget): a triangle at "Services" in the navigation bar,
   with the numbers on hover, and at the service on the page. Per-minute limits don't count: LibSync waits for them.
 - The page (`http.status_report`): today's calls or units against the budget, per-minute limit, basis, state; hover: last
-  minute and all time. `http.is_down(provider)`: paused or out of budget.
+  minute, last hour (YouTube) and all time. While the long lane's jobs have to wait: "hourly limit until 14:32". `http.is_down(provider)`: paused or out of budget.
 
 ## What is sent
 - Search terms (titles, artists, anime names, video ids/URLs). AcoustID: fingerprint, length and your key. VocaDB: the

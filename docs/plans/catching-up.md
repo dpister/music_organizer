@@ -145,7 +145,7 @@ too: a song searched later sees names the others taught LibSync meanwhile, as wi
 
 **Order across both plans:**
 1. Ranked time and the follow-up job (A, B here): built.
-2. The hourly limit for YouTube (audio A): small, independent; needed before faster downloads.
+2. The hourly limit for YouTube (audio A): built.
 3. The collectors (C to G here). Takes code out of `outages.py` that the audio lane would otherwise have to make fit for two lanes.
 4. One complete search of the library, then the clean-up of old code ([open.md](open.md#code)), which needs it.
 5. Audio lane (audio B), work beside the job and downloads (audio C, D), then fingerprints, *Format*, even volume (audio G, E, F).

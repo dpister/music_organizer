@@ -603,7 +603,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
-                             outage=outages.state, follow_up=follow_up.waiting, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
+                             outage=outages.state, follow_up=follow_up.waiting, hour_wait=http.hour_wait, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
                              near_limit=http.near_limit,
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
@@ -3585,7 +3585,7 @@ def start_export():
 
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_panel(request: Request, session: SessionDep):
-    shown = jobs.recent_jobs(session)
+    shown = jobs.recent_jobs(session, also=http.waiting_for_the_hour())
     return render(request, "_jobs.html", jobs=shown, stopping=jobs.stopping, times={j.id: time_left.text(j) for j in shown})
 
 

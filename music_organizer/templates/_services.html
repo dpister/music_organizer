@@ -8,14 +8,15 @@
       <span class="idle">{{ icon('refresh-cw') }} Check now</span><span class="busy">Checking…</span></button>
   </div>
   <p class="muted small">A service is skipped for the day when its budget is used up, and for 5 minutes when it fails.
-    Hover over today's numbers for the last minute and all-time counts.</p>
+    Jobs wait for YouTube's hourly limit.
+    Hover over today's numbers for the last minute, the last hour (YouTube) and all-time counts.</p>
   <div class="tablewrap"><table class="plain services">
     <thead><tr><th>Service</th><th>Used for</th><th>Today</th><th>Per minute</th><th>Limit based on</th><th>Status</th></tr></thead>
     {% for s in services %}
     <tr>
       <td><strong>{{ s.name }}</strong></td>
       <td class="muted small">{{ s.used_for }}</td>
-      <td class="budget" title="{% if s.per_minute %}{{ s.last_minute }} of {{ s.per_minute }} calls in the last minute · {% endif %}{{ s.total }} calls in all">
+      <td class="budget" title="{% if s.per_minute %}{{ s.last_minute }} of {{ s.per_minute }} calls in the last minute · {% endif %}{% if s.per_hour %}{{ s.last_hour }} of {{ s.per_hour }} in the last hour · {% endif %}{{ s.total }} calls in all">
         {% if s.per_day %}<progress value="{{ [s.today, s.per_day]|min }}" max="{{ s.per_day }}"
           title="{{ s.today }} of {{ s.per_day }} {{ s.unit }} today ({{ (100 * s.today / s.per_day)|round(1) }}%)"></progress>{% endif %}
         <span class="small {{ 'warn' if s.near else 'muted' }}"{% if s.near %} title="{{ 'Used up' if s.state == 'budget' else 'Nearly used up' }}: the budget starts again {{ s.resets|day_time }}"{% endif %}>{% if s.near %}{{ icon('triangle-alert') }} {% endif %}{{ s.today }}{% if s.per_day %} / {{ s.per_day }}{% endif %}{% if s.unit == 'units' %} units{% endif %}</span>

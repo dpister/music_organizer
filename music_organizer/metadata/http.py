@@ -2,7 +2,8 @@
 
 - Each provider has published (or, where none is published, conservative) limits: minimum gap between calls,
   calls per minute, calls per day. `acquire()` waits for the per-second/per-minute limits and refuses
-  (LimitReached) once the daily budget is used up - the caller then skips that provider.
+  (LimitReached) once the daily budget is used up - the caller then skips that provider. An hourly limit
+  (YouTube): a job waits until it may go on, a page is refused (HourUsedUp).
 - Usage is counted per provider and saved to %LOCALAPPDATA%/LibSync/api_usage.json (shown on the Services page).
 - Retries on 429/503 ("too many requests") and, for reads, on short failures (timeout, lost connection), and a
   circuit breaker: a provider that still fails is skipped for 5 minutes instead of slowing down every song.
@@ -30,7 +31,7 @@ from functools import lru_cache, wraps
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from music_organizer.metadata import answers
-from music_organizer.services import jobs, replay
+from music_organizer.services import jobs, replay, time_left
 
 log = logging.getLogger("libsync")
 
@@ -52,6 +53,7 @@ class Limit:
     per_day: int | None          # our own daily budget
     source: str                  # where the limit comes from
     units: bool = False          # per_day counts the units a call costs (acquire's `cost`), and Google's day
+    per_hour: int | None = None  # rolling 60 min
 
 
 # Published limits where they exist; otherwise conservative ones (marked "ours").
@@ -65,7 +67,7 @@ LIMITS: dict[str, Limit] = {
     "anilist": Limit(2.1, 28, 5000, "AniList: 90 / minute (30 while degraded)"),
     "ann": Limit(1.0, 50, 2000, "Anime News Network: ours (1 / second)"),
     "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
-    "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
+    "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ~300 videos / hour without a sign-in (yt-dlp wiki)", per_hour=300),
     "youtube_api": Limit(0.2, 60, 10000, "YouTube Data API: 10 000 units / day (reading costs 1 unit, adding or removing a video 50)", units=True),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
     "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
@@ -73,6 +75,7 @@ LIMITS: dict[str, Limit] = {
     "vocadb": Limit(1.0, 40, 2000, "VocaDB: ours (no published limit; 1 / second)"),
 }
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
+HOUR_RESERVE = 30  # calls of an hourly limit that the long lane's jobs leave to the quick lane and the pages
 NEAR_LIMIT = 0.8  # the part of a day's budget from which on the pages warn (near_limit)
 
 # Services whose certificate chain Python's strict check (on by default since 3.13) refuses although it is valid:
@@ -141,6 +144,10 @@ class LimitReached(ProviderDown):
     """Daily budget used up: skip this provider until tomorrow."""
 
 
+class HourUsedUp(LimitReached):
+    """The hourly limit is used up, and whoever asks can't wait for it (a page)."""
+
+
 class SongSearchOff(ProviderDown):
     """AnisongDB refuses searches by song, artist or composer while Anime Music Quiz plays ranked; searches by anime work."""
 
@@ -151,7 +158,9 @@ _recent: dict[str, deque] = {}       # timestamps of calls in the last minute
 _down_until: dict[str, float] = {}
 _song_search_off_until = 0.0           # (time.time()) AnisongDB refused a search by song: none is sent before that
 _usage: dict = {}                    # {"date": "2026-11-29", "calls": {provider: n}, "total": {provider: n},
-                                     #  "units": {provider: {"date": Google's day, "spent": n}}}  (Limit.units)
+                                     #  "units": {provider: {"date": Google's day, "spent": n}},  (Limit.units)
+                                     #  "hour": {provider: [time.time() of the last hour's calls]}}  (Limit.per_hour)
+_hour_waits: dict[int, str] = {}     # job id -> what the jobs panel says while it waits for an hourly limit
 _usage_path = None
 _unsaved = 0
 
@@ -382,6 +391,7 @@ def _load_usage() -> None:
     _usage.setdefault("calls", {})
     _usage.setdefault("total", {})
     _usage.setdefault("units", {})
+    _usage.setdefault("hour", {})
     # a new day: today's counts start again (also while the app keeps running over midnight)
     if _usage.get("date") != date.today().isoformat():
         _usage["date"] = date.today().isoformat()
@@ -401,18 +411,84 @@ def save_usage() -> None:
             pass
 
 
+def _last_hour(provider: str) -> list[float]:
+    """The times of the last hour's calls, in order (the newest may lie a moment ahead: reserved slots). (_lock held, usage
+    loaded.) Times far ahead (the clock was set back) don't count."""
+    now = time.time()
+    calls = _usage["hour"][provider] = [t for t in _usage["hour"].get(provider, ()) if now - 3600 < t < now + 300]
+    return calls
+
+
+def _hour_goes_on(provider: str, reserve: int = 0) -> float:
+    """time.time() from which the hourly limit, less `reserve` calls, allows another call; 0: now. (_lock held, usage
+    loaded.)"""
+    lim = _limit(provider)
+    if lim.per_hour is None:
+        return 0.0
+    calls, most = _last_hour(provider), lim.per_hour - reserve
+    return calls[len(calls) - most] + 3600 if len(calls) >= most else 0.0
+
+
+def _hour_words(provider: str, at: float) -> str:
+    service = SERVICES.get(provider)
+    return f"{service.name if service else provider}'s hourly limit: goes on at {_clock(at + 59)}"  # (never too early)
+
+
+def hour_wait(job_id: int) -> str:
+    """For the jobs panel: what the job waits for, if it is an hourly limit; else ""."""
+    return _hour_waits.get(job_id, "")
+
+
+def waiting_for_the_hour() -> list[int]:
+    """The jobs that wait for an hourly limit."""
+    return list(_hour_waits)
+
+
+def _wait_for_the_hour(provider: str, at: float) -> None:
+    """The job waits (HourUsedUp: this isn't a job, or it would keep the database locked meanwhile). No slot is reserved:
+    the other lane's calls go on, and the caller asks again afterwards."""
+    job_id, words = jobs.current_id(), _hour_words(provider, at)
+    if job_id is None or replay.writing():
+        raise HourUsedUp(words)
+    if job_id not in _hour_waits:
+        log.info("Job '%s' waits. %s", jobs.label_of(job_id), words)
+    _hour_waits[job_id] = words
+    with time_left.paused(job_id):
+        while (left := at - time.time()) > 0:
+            jobs.sleep(min(left, 30))  # (in pieces: the computer may sleep meanwhile)
+
+
 def acquire(provider: str, min_interval: float = 0.0, cost: int = 1) -> None:
     """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used (or too
     little of it is left). cost: its units, where the budget is counted in them (Limit.units).
+    An hourly limit that is used up is waited for first, by jobs only (_wait_for_the_hour).
     The next free slot is reserved under the lock and waited for outside it: a wait for one provider never holds
     up a call to another (or another thread's later slot of the same one). Never with the database write lock
     held (services/replay.py)."""
-    global _unsaved
     replay.guard(provider)
+    hourly = _limit(provider).per_hour is not None and cost > 0  # (the small question of check() reads no video)
+    reserve = HOUR_RESERVE if jobs.in_long_lane() else 0
+    try:
+        while True:
+            with _lock:
+                _load_usage()
+                goes_on = _hour_goes_on(provider, reserve) if hourly and not budget_used(provider) else 0.0
+                if not goes_on:
+                    at = _reserve(provider, min_interval, cost, hourly)
+                    break
+            _wait_for_the_hour(provider, goes_on)
+    finally:
+        if hourly:
+            _hour_waits.pop(jobs.current_id(), None)
+    jobs.sleep(at - time.monotonic())  # ends at once when the job is stopped or the app closes
+
+
+def _reserve(provider: str, min_interval: float, cost: int, hourly: bool) -> float:
+    """Take the next free slot and count the call: when it is (time.monotonic())."""
+    global _unsaved
     lim = _limit(provider)
     gap = max(min_interval, lim.min_interval)
     with _lock:
-        _load_usage()
         spent, cost = _spent(provider), cost if lim.units else 1
         if lim.per_day is not None and spent + cost > lim.per_day:
             raise LimitReached(f"{provider}: daily budget of {lim.per_day} {'units' if lim.units else 'calls'} used")
@@ -425,6 +501,8 @@ def acquire(provider: str, min_interval: float = 0.0, cost: int = 1) -> None:
             at = max(at, recent[-lim.per_minute] + 60)  # at most per_minute slots in any 60 s
         _last_call[provider] = at
         recent.append(at)
+        if hourly:
+            _last_hour(provider).append(round(time.time() + at - now, 1))
         _usage["calls"][provider] = _usage["calls"].get(provider, 0) + 1
         _usage["total"][provider] = _usage["total"].get(provider, 0) + 1
         if lim.units:
@@ -433,7 +511,7 @@ def acquire(provider: str, min_interval: float = 0.0, cost: int = 1) -> None:
         _unsaved += 1
         if _unsaved >= 10:
             save_usage()
-    jobs.sleep(at - time.monotonic())  # ends at once when the job is stopped or the app closes
+    return at
 
 
 def _note_status(provider: str, ok: bool, note: str = "") -> None:
@@ -572,6 +650,8 @@ def is_outage(e: Exception) -> bool:
 
 def error_words(provider: str, e: Exception) -> str:
     """Why a service gave no usable answer, in a few words (the search logs of the song page)."""
+    if isinstance(e, HourUsedUp):
+        return str(e)
     if isinstance(e, LimitReached):
         return "today's budget is used up"
     if isinstance(e, SongSearchOff):
@@ -647,12 +727,17 @@ def status_report() -> list[dict]:
                 state = "paused" if paused else "down"
             at = datetime.fromtimestamp(last["at"]) if last else None
             when = at.strftime("%d %b %Y, %H:%M") if at else ""
+            note = (last or {}).get("note", "")
+            if key == "anisongdb" and state == "up" and song_search_off():
+                note = f"song search is off until {_clock(_song_search_off_until)}"
+            elif state in ("up", "unknown") and (goes_on := _hour_goes_on(key, HOUR_RESERVE)):
+                note = f"hourly limit until {_clock(goes_on + 59)}"
             out.append({"provider": key, "name": service.name if service else key,
                         "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
                         "unit": "units" if lim.units else "calls", "near": _near(lim, today), "resets": resets_at(key),
                         "state": state,
-                        "note": f"song search is off until {_clock(_song_search_off_until)}" if key == "anisongdb" and state == "up" and song_search_off()
-                        else (last or {}).get("note", ""), "when": when,
+                        "note": note, "when": when,
+                        "per_hour": lim.per_hour, "last_hour": len(_last_hour(key)) if lim.per_hour else 0,
                         "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0,
                         "per_minute": lim.per_minute, "total": _usage["total"].get(key, 0), "source": lim.source,
                         "last_minute": sum(1 for t in _recent.get(key, ()) if now - t <= 60)})

@@ -1,4 +1,4 @@
-# Audio work: faster downloads, conversion, even volume (not built)
+# Audio work: faster downloads, conversion, even volume (step 1 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
@@ -40,16 +40,7 @@ On this computer (32 threads), 187 files; downloads 2026-12-25, the rest 2027-01
 ### A. Hourly limit for YouTube (`metadata/http.py`)
 Needed first: faster downloads only reach YouTube's limit sooner. The yt-dlp wiki gives about 300 videos / hour
 without a sign-in; today's 5 s per song is already 720 / hour.
-- `Limit.per_hour` (rolling 60 min), `youtube`: 300. Every `acquire("youtube")` counts, also searches and playlists.
-- The times of the last hour's calls go into `api_usage.json`, so a restart doesn't forget them.
-- **Don't reserve a slot an hour ahead.** `acquire` reserves the next slot and then waits; `_last_call` would push every later
-  call behind it. When the hour is used up: wait first, then ask again for a slot.
-- **Some calls stay free** (`HOUR_RESERVE` = 30) for the quick lane and the pages: only jobs of the other lanes stop at
-  270. A page (`app.py`, *Add source link* reads the video in the request) never waits for the hour: `LimitReached`, with the
-  time it goes on.
-- A waiting job shows "YouTube's hourly limit: goes on at 14:32", doesn't count the wait as its speed (`time_left.paused`),
-  stops at once on ✕ Stop, and opens no outage window.
-- Effect: up to 270 songs run at full speed, longer jobs settle at one song per 13 s whatever else is built.
+Built: [apis.md](../apis.md#youtubes-hourly-limit).
 
 ### B. Audio lane (`services/jobs.py`)
 A third lane beside long and quick, for jobs that work on audio files: kinds `download`, `convert`, `volume`,
@@ -179,7 +170,7 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 
 | # | What | Size | Needs |
 |---|---|---|---|
-| 1 | A: hourly limit | small | |
+| 1 | A: hourly limit. **Built 2027-01-01**: [apis.md](../apis.md#youtubes-hourly-limit) | small | |
 | 2 | B: audio lane | medium | |
 | 3 | C + D: work beside the job, downloads | large; the core | 1 |
 | 4 | G: fingerprints | small | 3 |

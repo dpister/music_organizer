@@ -30,7 +30,7 @@ In the panel, after the count: "about 14 min left"; a queued job: "takes about 1
 - **At first** from the seconds per song of earlier jobs of the same function (`Job.task`, `Job.pace`; the slowest of the last
   3), else `DEFAULTS`, at the higher end: rather early than late. A new job function gets its line there (missing: `DEFAULT`).
 - **Then** from its own speed (`RECENT`: its last 30 songs); after `OWN_SPEED` = 20 songs only from that.
-- Waiting for a service or the sign-in (`time_left.paused`) doesn't count; meanwhile no time is shown.
+- Waiting for a service, [YouTube's hourly limit](apis.md#youtubes-hourly-limit) or the sign-in (`time_left.paused`) doesn't count; meanwhile no time is shown.
 - Not shown for a job that takes less than a minute (`WORTH_IT`). Rounded up: minutes, above 20 in steps of 5.
 - Unknown to it: a service that will go down, a daily limit that runs out, another job using the same service.
 

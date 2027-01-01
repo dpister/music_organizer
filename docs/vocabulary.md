@@ -36,6 +36,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The question of a job that changes YouTube when the sign-in has ended | **sign-in window** | `sign_in.ask`, `_sign_in_window.html` | |
 | How long a job still takes | **time left** | `time_left`, `Job.pace` | ETA, remaining time |
 | What a service allows per day | **daily limit**; on the Services page **budget** | `Limit.per_day` | quota (UI) |
+| What LibSync asks YouTube in 60 minutes at most | **hourly limit** | `Limit.per_hour`, `HourUsedUp` | |
 | What the YouTube Data API counts it in | **units** | `Limit.units`, `cost`, `youtube_units` | |
 | The services a search asked, on the song page | **search logs** | `http.AskLog`, `search_log` | |
 | A title and artist from a matched entry, or locked | **verified**, unverified | `names_verified`, `search_log.unverified_fields` | |
