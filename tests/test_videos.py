@@ -551,6 +551,9 @@ def test_download_asks_again_when_the_server_does_not_answer(env, monkeypatch):
             if isinstance(answer, str):
                 raise yt_dlp.utils.DownloadError(answer)
             return answer
+
+        def process_info(self, info):
+            pass
     monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
     monkeypatch.setattr(videos.http, "acquire", lambda *a: None)
     answers[:] = ["[download] Got error: Connection to rr1 timed out. (connect timeout=10.0)", {"id": "x"}]
@@ -562,6 +565,65 @@ def test_download_asks_again_when_the_server_does_not_answer(env, monkeypatch):
     with pytest.raises(yt_dlp.utils.DownloadError):
         ytdlp.download("u", env)
     assert asked == ["0.0.0.0"]
+
+
+OWN, OTHER = "https://rr4---sn-ajhp55-53.googlevideo.com/videoplayback?", "https://rr3---sn-4g5ednly.googlevideo.com/videoplayback?"
+QUERY = "expire=1&mn=sn-ajhp55-53%2Csn-4g5ednly&fvip=3&sig=a%3D%3D"
+
+
+def test_the_other_server_youtube_names():
+    assert ytdlp.other_servers(OWN + QUERY) == [OTHER + QUERY]
+    for none in ("", "https://cf-media.sndcdn.com/a.mp3?mn=x,y", OWN + "expire=1", OWN + "mn=sn-ajhp55-53&fvip=3", OWN + "mn=sn-ajhp55-53,evil.com/x&fvip=3"):
+        assert ytdlp.other_servers(none) == []
+
+
+@pytest.mark.parametrize("speeds, asked", [
+    ({OWN: 5_000_000}, [OWN]),
+    ({OWN: 30_000, OTHER: 5_000_000}, [OWN, OTHER]),
+    ({OWN: 30_000, OTHER: 20_000}, [OWN, OTHER]),  # (your connection is slow: the last one may take its time)
+    ({OWN: "Read timed out.", OTHER: 5_000_000}, [OWN, OTHER]),
+])
+def test_a_slow_server_is_given_up_for_the_other(env, monkeypatch, speeds, asked):
+    """The next file starts at the other one."""
+    monkeypatch.setattr(ytdlp, "_slow_places", {})
+    seen, clock, stopped = [], [100.0], []
+
+    class FakeYDL:
+        def __init__(self, opts):
+            self.hooks = opts["progress_hooks"]
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            pass
+
+        def extract_info(self, url, download):
+            return {"id": "x", "url": OWN + QUERY}
+
+        def process_info(self, info):
+            server = info["url"].removesuffix(QUERY)
+            seen.append(server)
+            if isinstance(speeds[server], str):
+                raise yt_dlp.utils.DownloadError(speeds[server])
+            for second in range(20):
+                clock[0] += 1
+                for hook in self.hooks:
+                    hook({"status": "downloading", "downloaded_bytes": second * speeds[server]})
+            stopped.append(server)
+    monkeypatch.setattr(yt_dlp, "YoutubeDL", FakeYDL)
+    monkeypatch.setattr(videos.http, "acquire", lambda *a: None)
+    monkeypatch.setattr(ytdlp.time, "monotonic", lambda: clock[0])
+    assert ytdlp.download("u", env, progress_hooks=[lambda d: None])["id"] == "x"
+    assert seen == asked and stopped == asked[-1:]
+    seen.clear()
+    clock[0] += 60
+    ytdlp.download("u", env)
+    assert seen[0] == asked[-1]
+    clock[0] += ytdlp.SLOW_KEPT + 100
+    seen.clear()
+    ytdlp.download("u", env)
+    assert seen[0] == OWN
 
 
 def _dead_song(session, env, with_file):

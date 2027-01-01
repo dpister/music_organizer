@@ -75,13 +75,21 @@ page always; *Find more sources* beside it searches again and keeps the ones the
 - Actions box (several songs; only those whose video is gone, 18+ or missing and that have no sources to show yet): searches, fetches the first source of
   each and compares; nothing is replaced, the sources wait in each song's Video menu.
 
+## Slow servers
+YouTube decides which server sends a file. Some never answer, others (seen 2027-01-01: `sn-hp57…`, `sn-ajhp55…`, 120 ms away) send 7-40 KB per
+second, so one song takes minutes. Every address names a second server (`mn`); there the same file came with 3-5 MB per second.
+- `ytdlp.download`: slower than `SLOW` = 200 KB/s for `SLOW_FOR` = 4 s, or silent: the rest comes from the other server (`other_servers`); no new
+  question to YouTube. The last server isn't given up for being slow: your own connection may be it. The log names both.
+- Servers of the same place (`_place`: `sn-ajhp`) come last for an hour (`SLOW_KEPT`): only the first file pays for finding out.
+- Refused (403) or no server answers: YouTube is asked once more, without the choice of IPv4.
+
 ## The source window (`_picker.html`, `app.picker_*`)
 One source at a time (`videos.alternatives`): first the song's own sources (before an Undo, imported, your links),
 then found ones, best first; never wrong or dead ones. Shows thumbnail (opens YouTube), channel, length, "Sounds the
 same as your file (93 %)", an audio player, and *Your file* below when there is one (one pauses the other).
 - **Preview audio** (`videos.fetch_preview`): the source's best audio unconverted (`bestaudio/best`), kept a day in
-  `local_dir()\staging\previews`, played by LibSync (YouTube's embed refuses many sources). A server silent for ~20 s
-  is given up and another is asked (`ytdlp.download`).
+  `local_dir()\staging\previews`, played by LibSync (YouTube's embed refuses many sources). Slow servers:
+  [below](#slow-servers).
 - **In the background** (`app.job_compare_sources`): the first source's audio is fetched once the search is done,
   window open or not; with a file it is compared, then the others. Without a file the others are fetched when shown.
   A source that couldn't be compared says why (`Source.sound_note`, not its video's reason) and is tried again the
