@@ -8,7 +8,7 @@ from pathlib import Path
 import yt_dlp
 from sqlmodel import Session
 
-from music_organizer import procs, recycle
+from music_organizer import procs, recycle, safe_files
 
 from music_organizer.config import Config, get_data_dir, local_dir
 from music_organizer.db.models import AudioFile, Source, Track
@@ -35,6 +35,7 @@ class DownloadError(RuntimeError):
 
 AGE_HELP = ("The video is 18+: YouTube only plays it to a signed-in, age-verified account. Set YouTube cookies in "
             "Settings → This computer, or use another source.")
+IN_USE = "Its audio file is open in another program (is it being played?). Close it there and try again."
 NEEDS_DENO = ("Signed in with the YouTube cookies, YouTube only gives the audio to a program that can answer its "
               "JavaScript challenges: download Deno in Settings → This computer.")
 AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age with the cookies in Settings: the "
@@ -229,23 +230,22 @@ def file_song(session: Session, track: Track, cfg: Config, fetched: Fetched, aud
     rel = render_relative_path(track, cfg, fetched.format).as_posix()
     f, old = existing or AudioFile(track_id=track.id, path=rel), lib / existing.path if existing else None
     tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{fetched.format}".lstrip("/")
-    (lib / tmp_rel).parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(str(audio_path), str(lib / tmp_rel))
     try:
-        if old is not None and old.exists() and not history.keep_file(track.id, old):  # in an action: for its Undo
-            recycle.recycle(old) if to_bin else old.unlink()
-        f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
-        f.bitrate = (info or {}).get("abr")
-        f.tagged_playlists = ""
-        f.fingerprint = None  # a new file: its sound is taken again at the next search
-        session.add(f)
-        session.flush()
-        sync_track_file(session, track, cfg)
-        session.commit()
-    except BaseException:  # the old one is the song's file again
-        made = [lib / tmp_rel, lib / f.__dict__.get("path", tmp_rel)]
+        with safe_files.all_or_nothing():
+            safe_files.move(audio_path, lib / tmp_rel)
+            if old is not None and old.exists() and not history.keep_file(track.id, old):  # in an action: for its Undo
+                recycle.recycle(old) if to_bin else old.unlink()
+            f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
+            f.bitrate = (info or {}).get("abr")
+            f.tagged_playlists = ""
+            f.fingerprint = None  # a new file: its sound is taken again at the next search
+            session.add(f)
+            session.flush()
+            sync_track_file(session, track, cfg)
+            session.commit()
+    except BaseException as e:  # the old one is the song's file again
         session.rollback()
-        if old is not None:
-            history.take_back(track.id, old, made)
+        if isinstance(e, PermissionError):
+            raise DownloadError(IN_USE) from e
         raise
     return f

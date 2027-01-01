@@ -32,7 +32,7 @@ from markupsafe import Markup
 from sqlalchemy.orm import object_session
 from sqlmodel import Session, func, select
 
-from music_organizer import install, procs, recycle, server
+from music_organizer import install, procs, recycle, safe_files, server
 from music_organizer import countries
 from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
@@ -71,7 +71,7 @@ from music_organizer.services.naming import (
 )
 from music_organizer.services.youtube_first import Refused, Step, YouTubeFirst
 from music_organizer.sources import youtube_account
-from music_organizer.sources.download import DownloadError, Fetched, Overtaken, convert, download_track, fetch_again, fetch_song, file_song, usable_preview
+from music_organizer.sources.download import IN_USE, DownloadError, Fetched, Overtaken, convert, download_track, fetch_again, fetch_song, file_song, usable_preview
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
     base_opts,
@@ -1734,8 +1734,9 @@ SORT_KEYS = {
 
 
 def after_track_change(session: Session, track: Track) -> None:
-    sync_track_file(session, track, cfg())
-    session.commit()
+    with safe_files.all_or_nothing():
+        sync_track_file(session, track, cfg())
+        session.commit()
     request_export()
 
 
@@ -2851,13 +2852,30 @@ def cost_text(need: youtube_units.Estimate, thing: str = "song") -> str:
     return f"{text} That is enough for about {need.enough} of {need.songs} {thing}s."
 
 
+def undo_now(session: Session, act: Action, batch: str = "", loaded: history.Loaded | None = None,
+             in_job: bool = False, note: Callable[[int], None] = lambda _entry: None) -> Action:
+    """Undo of one History entry in LibSync, saved: all of it, or nothing (history.UndoError says why). note: gets the new entry."""
+    try:
+        with safe_files.all_or_nothing():
+            new = history.undo(session, act, batch, in_job, loaded)
+            note(new.id)
+            sync_track_file(session, session.get(Track, act.track_id), cfg())
+            session.commit()
+    except history.UndoError:
+        session.rollback()
+        raise
+    except Exception as e:
+        session.rollback()
+        logging.getLogger("libsync").warning("Undo of entry %s", act.id, exc_info=True)
+        raise history.UndoError(IN_USE if isinstance(e, PermissionError) else f"It didn't work: {str(e)[:200]}") from e
+    request_export()
+    return new
+
+
 def undo_entry(session: Session, act: Action, batch: str = "") -> str:
     """Undo of one History entry in LibSync (raises history.UndoError). Returns the note for the page ('' or how to keep an
     undone search from coming back)."""
-    new = history.undo(session, act, batch)
-    session.commit()
-    after_track_change(session, session.get(Track, act.track_id))
-    request_export()
+    new = undo_now(session, act, batch)
     base = history.base_of(session, act)
     notes = [UNDO_SEARCH_NOTE if base.key in history.SEARCHES and new.key == "undo" else "",
              COVER_LEFT if history.cover_left(session, act, new) else ""]
@@ -2912,7 +2930,7 @@ def undo_steps(session: Session, act: Action) -> list[Step]:
 
 
 def load_for_undo(s: Session, act: Action, track: Track) -> tuple[history.Loaded, Fetched | None]:
-    """What the Undo needs and LibSync doesn't keep: the audio file (raises DownloadError) and the cover (None: not to be had).
+    """What the Undo needs and LibSync doesn't keep: the audio file and the cover (None: not to be had any more). Raises DownloadError.
     The second one: to drop at the end."""
     need, loaded, fetched = history.to_load(s, act), history.Loaded(), None
     if "file" in need:
@@ -2923,7 +2941,13 @@ def load_for_undo(s: Session, act: Action, track: Track) -> tuple[history.Loaded
             fetched.drop()
             raise
     if "cover" in need:
-        loaded.cover = load_origin(need["cover"]["origin"])
+        log = http.AskLog()
+        with http.asking(log):
+            loaded.cover = load_origin(need["cover"]["origin"])
+        if loaded.cover is None and any(a.error for a in log.asked.values()):  # it may be there later: not undone without it
+            if fetched is not None:
+                fetched.drop()
+            raise DownloadError("The cover from before can't be loaded now. Try again later")
     return loaded, fetched
 
 
@@ -2951,11 +2975,9 @@ def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int]
 
     def change(s: Session, track: Track, note) -> None:
         act = entry(s, track)
-        new = history.undo(s, act, batch, in_job=True, loaded=loaded)
+        new = undo_now(s, act, batch, loaded, in_job=True, note=note)
         if history.cover_left(s, act, new):
             covers_left.append(track.title)
-        note(new.id)
-        after_track_change(s, track)
 
     def load(tid: int) -> Fetched | None:
         nonlocal loaded
@@ -2965,7 +2987,10 @@ def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int]
             act = entry(s, track) if track is not None else None
             if act is None or history.undo_problem(s, act):  # (run.song says it)
                 return None
-            title = track.title
+            title, f = track.title, audio_file_for(s, tid)
+            if f is not None and safe_files.in_use(cfg().library_path / f.path):  # (before the download, and before YouTube)
+                failed[tid] = title, IN_USE
+                return None
             try:
                 loaded, fetched = load_for_undo(s, act, track)
             except DownloadError as e:

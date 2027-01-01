@@ -382,8 +382,11 @@ def keep_file(track_id: int, path: Path) -> bool:
     folder = kept_dir("files")
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{uuid.uuid4().hex[:12]}-{path.name}"
-    shutil.move(str(path), str(target))
+    was = path.stat()
+    safe_files.on_failure(lambda: os.utime(path, (was.st_atime, was.st_mtime)))
+    safe_files.move(path, target)
     os.utime(target)  # kept from today (prune_kept), however old the file is
+    safe_files.on_failure(lambda: (setattr(rec, "kept_file", ""), setattr(rec, "again", False)))
     rec.kept_file, rec.again = str(target), again
     if again:
         after_commit(rec.session, lambda: _drop(track_id, target))
@@ -416,17 +419,6 @@ def _drop(track_id: int, kept: Path) -> None:
         path = s.exec(select(AudioFile.path).where(AudioFile.track_id == track_id)).first()
     if path is None or (load_config().library_path / path).is_file():
         kept.unlink(missing_ok=True)
-
-
-def take_back(track_id: int, path: Path, instead: list[Path]) -> None:
-    """The new file failed: the one keep_file moved away is the song's file again. instead: what there is of the new one."""
-    rec = current(track_id)
-    if rec is None or not rec.kept_file or not Path(rec.kept_file).is_file():
-        return
-    for p in instead:
-        p.unlink(missing_ok=True)
-    shutil.move(rec.kept_file, str(path))
-    rec.kept_file, rec.again = "", False
 
 
 def prune_kept() -> int:
@@ -690,6 +682,7 @@ def page(session: Session, track: Track, busy: bool) -> list[dict]:
                     "youtube": steps, "batch": batch if batch > 1 else 0,
                     "can_undo": not why_not and not act.undone_by,
                     "loads": to_load(session, act, rows[act.id]) if not why_not else {},
+                    "cover_lost": not why_not and cover_lost(track.id, rows[act.id]),
                     "merged": _merged_page(session, merged.get(act.id, [])),
                     "merged_from": next((r.new_value for r in rows[act.id] if r.kind == "merge"), "")})
     return [e for e in out if e["rows"] or e["a"].undo_of]
@@ -713,6 +706,12 @@ def undo_label(session: Session, act: Action) -> str:
     return ("Redo: " if act.undo_of is not None and act.key != "redo" else "Undo: ") + label_of(base_of(session, act))
 
 
+def cover_lost(track_id: int, rows: list[ChangeLog]) -> bool:
+    """The Undo of these rows will leave the cover as it is: your own one from before is no longer kept."""
+    return any(r.kind == "cover" and (old := r.old_data or {}).get("hash") and not old.get("origin")
+               and _kept_cover(track_id, old) is None for r in _undoable(rows))
+
+
 def cover_left(session: Session, act: Action, new: Action) -> bool:
     """new, the Undo of act, couldn't put back the cover: it is no longer kept."""
     return any(r.kind == "cover" for r in _undoable(rows_of(session, act))) and not any(r.kind == "cover" for r in rows_of(session, new))
@@ -721,7 +720,8 @@ def cover_left(session: Session, act: Action, new: Action) -> bool:
 def undo(session: Session, act: Action, batch: str = "", in_job: bool = False, loaded: Loaded | None = None) -> Action:
     """Put back what the entry changed, as a new entry (an undo; of an undo: a redo). Raises UndoError. The caller
     commits, then brings the file up to date (app.after_track_change). in_job: the job that works on the song does it. loaded: what to_load
-    asked for. A cover that isn't there any more stays out; the file must be there."""
+    asked for. A cover that isn't there any more stays out; the file must be there. Files are moved: inside
+    safe_files.all_or_nothing with the commit (app.undo_now)."""
     from music_organizer.services import jobs  # noqa: PLC0415
     problem = undo_problem(session, act, busy=not in_job and bool(jobs.pending_for(act.track_id)))
     if problem:
@@ -812,14 +812,21 @@ def _put_back_cover(track: Track, old: dict, loaded: bytes | None) -> None:
         if image is None:  # no longer kept: the cover stays as it is (cover_left)
             return
         rel = old.get("path") or f"covers/{track.id}.jpg"
+        _cover_back_on_failure(data / rel)
         (data / rel).parent.mkdir(parents=True, exist_ok=True)
         safe_files.write(data / rel, image)
         track.cover_path = rel
     else:
         if track.cover_path:  # kept by its hash (Recording.finish): a redo brings it back
+            _cover_back_on_failure(data / track.cover_path)
             (data / track.cover_path).unlink(missing_ok=True)
         track.cover_path = old.get("path")
     track.cover_source = old.get("source") or ""
+
+
+def _cover_back_on_failure(path: Path) -> None:
+    now = path.read_bytes() if path.is_file() else None
+    safe_files.on_failure(lambda: path.unlink(missing_ok=True) if now is None else safe_files.write(path, now))
 
 
 def _put_back_source(session: Session, source_id: int, old: dict | None) -> None:
@@ -860,8 +867,7 @@ def _put_back_file(session: Session, track: Track, old: dict, loaded: Path | Non
     if old.get("exists"):  # first into the library (the disk may be full), then the other one leaves
         back = loaded if old.get("again") else Path(old["kept"])
         incoming = lib / f".incoming-{track.id}{Path(old['path']).suffix}"
-        lib.mkdir(parents=True, exist_ok=True)
-        shutil.move(str(back), str(incoming))
+        safe_files.move(back, incoming)
     if f is not None and (lib / f.path).is_file():
         keep_file(track.id, lib / f.path)  # the file the action made: kept for a redo
     if incoming is None:
@@ -873,8 +879,7 @@ def _put_back_file(session: Session, track: Track, old: dict, loaded: Path | Non
     if target.exists():  # (another song took the name meanwhile)
         target = target.with_name(f"{target.stem} ({track.id}){target.suffix}")
         rel = target.relative_to(lib).as_posix()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    incoming.rename(target)
+    safe_files.move(incoming, target)
     if f is None:
         f = AudioFile(track_id=track.id, path=rel)
     for c in FILE_COLUMNS:

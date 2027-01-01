@@ -318,6 +318,7 @@
             <button title="The same action was done to {{ e.batch }} songs at once: undo it for all of them" {{ ask_undo_all(e) }}>{{ L.history_undo_all }} {{ e.batch }}</button>
           </form>{% endif %}
           {% if e.loads.file %}<div class="muted small">downloads the audio again</div>{% endif %}
+          {% if e.cover_lost %}<div class="muted small" title="Your own cover from before was kept for 30 days: the cover stays as it is">without the cover</div>{% endif %}
         {% endif %}</td>
       </tr>
       {% else %}<tr><td class="muted">No changes yet.</td></tr>{% endfor %}

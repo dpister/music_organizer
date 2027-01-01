@@ -301,3 +301,122 @@ def test_a_thumbnail_is_loaded_in_the_sizes_it_has(monkeypatch):
     monkeypatch.setattr(covers, "fetch_image", lambda urls: asked.append(urls))
     covers.load_origin(covers.cover_origin("youtube", covers.youtube_thumbnail_urls("abcdefghijk")))
     assert asked == [covers.youtube_thumbnail_urls("abcdefghijk")]
+
+
+# ---------------- all or nothing ----------------
+
+def _everything(session, env):
+    """Every file of the library and its data, which files are kept, and the song as the database has it."""
+    session.expire_all()
+    files = {p.relative_to(env.library_path).as_posix(): p.read_bytes() for p in env.library_path.rglob("*")
+             if p.is_file() and ".db" not in p.name and ".m3u" not in p.name}
+    return files, [p.name for p in _kept()], [f.model_dump() for f in session.exec(select(AudioFile))], [
+        (t.title, t.preferred_source_id, t.cover_path, t.cover_source) for t in session.exec(select(Track))]
+
+
+@pytest.mark.parametrize("kept", [True, False])
+@pytest.mark.parametrize("how", ["played", "tags", "saving", "disk"])
+def test_an_undo_that_fails_changes_nothing(net, env, session, monkeypatch, kept, how):
+    """kept: the file from before is a cut one."""
+    t = _song(session, env, frames=LONG - 60 if kept else LONG)
+    src = _source(session, t, "short1")
+    with history.action(session, t, "video_local"):
+        videos.use_source(session, t, src)
+        download.download_track(session, t, env, force=True)
+        t.cover_path, t.cover_source = covers.save_cover(get_data_dir(), t.id, covers.normalize_cover(_jpeg("red"))), "manual"
+        t.title = "Another name"
+    session.commit()
+    library.sync_track_file(session, t, env)
+    session.commit()
+    act = session.exec(select(Action)).one()
+    jobs.wait_idle()
+    before = _everything(session, env)
+    now = env.library_path / library.audio_file_for(session, t.id).path
+    with monkeypatch.context() as m:
+        opened = open(now, "rb") if how == "played" else None
+        if how == "tags":
+            m.setattr(library, "write_tags", lambda *a: 1 / 0)
+        elif how == "saving":  # the last moment: everything is in its place already
+            m.setattr(app_module, "sync_track_file", lambda s, t, c: (library.sync_track_file(s, t, c), 1 / 0))
+        elif how == "disk":
+            real, moves = app_module.safe_files._move, []
+
+            def full(a, b):  # the third move: the old file is in the library, the new one has left
+                moves.append(b)
+                if len(moves) == 3:
+                    raise OSError(28, "No space left on device")
+                real(a, b)
+            m.setattr(app_module.safe_files, "_move", full)
+        try:
+            r, job = _undo(session, act)
+        finally:
+            if opened:
+                opened.close()
+    said = r.headers["location"].replace("+", "%20") if kept else job.message
+    assert {"played": "open", "tags": "division", "saving": "division", "disk": "space"}[how] in said
+    assert _everything(session, env) == before and session.get(Action, act.id).undone_by is None and _clean(env) is True
+    if how == "played" and not kept:
+        assert net.fetched == ["short1"]  # found out before the download
+    _undo(session, act)  # and now it works
+    assert session.get(Action, act.id).undone_by and _file(session, env, t)[1] >= LONG - 60 and session.get(Track, t.id).title == "long1"
+
+
+def test_a_song_being_played_keeps_its_file(net, env, session):
+    t = _song(session, env)
+    before = _everything(session, env)
+    with open(env.library_path / "old.mp3", "rb"):
+        job = jobs.submit_tracks("download", "Download", app_module.job_download, [t.id], True)
+        jobs.wait_idle()
+        session.expire_all()
+        assert "open in another program" in session.get(Job, job).message
+    assert _everything(session, env) == before and _clean(env) is True and session.exec(select(Action)).all() == []
+
+
+def test_tags_that_fail_leave_the_old_name(env, session, monkeypatch):
+    t = _song(session, env)
+    monkeypatch.setattr(library, "write_tags", lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        library.sync_track_file(session, t, env)
+    assert (env.library_path / library.audio_file_for(session, t.id).path).is_file() and (env.library_path / "old.mp3").is_file()
+
+
+def test_youtube_is_not_asked_while_the_song_is_played(net, env, session, monkeypatch):
+    t = _song(session, env)
+    act = _replace(session, t)
+    monkeypatch.setattr(app_module.YouTubeFirst, "song", lambda *a, **k: pytest.fail("YouTube was changed"))
+    with open(env.library_path / library.audio_file_for(session, t.id).path, "rb"):
+        job = jobs.submit_tracks("youtube", "Undo", app_module.job_undo, [t.id], {t.id: act.id}, "", True)
+        jobs.wait_idle()
+    session.expire_all()
+    assert session.get(Job, job).status == "failed" and "open in another program" in session.get(Job, job).message
+
+
+def test_a_cover_that_may_be_there_later_is_waited_for(env, session, monkeypatch):
+    """The image service is down: nothing is undone, instead of everything but the cover."""
+    t = _with_cover(session, "database https://img.example/a.jpg")
+    with history.action(session, t, "cover_upload"):
+        t.cover_path, t.cover_source = covers.save_cover(get_data_dir(), t.id, covers.normalize_cover(_jpeg("blue"))), "manual"
+        t.title = "New"
+    session.commit()
+    _forget(t)
+
+    def down(urls):
+        app_module.http._asking.log.note("images", "timed out")
+    monkeypatch.setattr(covers, "fetch_image", down)
+    act = session.exec(select(Action)).one()
+    _r, job = _undo(session, act)
+    assert "Try again later" in job.message and not act.undone_by and t.title == "New"
+    monkeypatch.setattr(covers, "fetch_image", lambda urls: None)  # it answers: the picture is gone
+    _r, job = _undo(session, act)
+    assert "no longer kept" in job.message and act.undone_by and t.title == "Cover"
+
+
+def test_the_page_says_before_that_the_cover_is_lost(env, session):
+    t = _with_cover(session, "")
+    with history.action(session, t, "db_search"):
+        t.cover_path, t.cover_source, t.title = covers.save_cover(get_data_dir(), t.id, covers.normalize_cover(_jpeg("blue"))), "manual", "New"
+    session.commit()
+    with TestClient(app_module.app) as client:
+        assert "without the cover" not in client.get(f"/tracks/{t.id}").text
+        _forget(t)
+        assert "without the cover" in client.get(f"/tracks/{t.id}").text

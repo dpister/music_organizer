@@ -6,6 +6,7 @@ from pathlib import Path, PurePosixPath
 from sqlalchemy import func
 from sqlmodel import Session, select, or_
 
+from music_organizer import safe_files
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import Action, AudioFile, ChangeLog, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked
 from music_organizer.metadata.covers import forget_kept
@@ -92,12 +93,14 @@ def sync_track_file(session: Session, track: Track, cfg: Config) -> AudioFile | 
     taken = {p.lower() for p in session.exec(select(AudioFile.path).where(AudioFile.track_id != track.id))}
     new_rel = unique_relative_path(render_relative_path(track, cfg, ext), taken, track.id).as_posix()
     new_rel = _not_over_another_file(lib, f.path, new_rel, track.id)
-    move_file(lib, f.path, new_rel)
-    f.path = new_rel
-    data = tag_data_for(session, track)
-    write_tags(lib / new_rel, data)
-    f.tagged_playlists = PLAYLIST_SEP.join(data.playlists)
-    f.size = (lib / new_rel).stat().st_size
+    with safe_files.all_or_nothing():  # (the tags fail: it has its old name again)
+        safe_files.on_failure(lambda old=f.path: setattr(f, "path", old))
+        move_file(lib, f.path, new_rel)
+        f.path = new_rel
+        data = tag_data_for(session, track)
+        write_tags(lib / new_rel, data)
+        f.tagged_playlists = PLAYLIST_SEP.join(data.playlists)
+        f.size = (lib / new_rel).stat().st_size
     session.add(f)
     return f
 

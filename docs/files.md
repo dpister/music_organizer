@@ -23,6 +23,13 @@ forced to the disk (`fsync`) and swapped in, so a power cut leaves the old or th
 - Tags that are right already are not written again (`tagger.write_tags`).
 - A copy left behind is deleted by the next library folder check, once it is an hour old.
 
+## All or nothing
+Files that change together move inside `safe_files.all_or_nothing()` with the database's commit: an exception takes every `safe_files.move` back
+and runs the `on_failure` steps; the caller rolls the session back. Used by Undo (`app.undo_now`), a download (`file_song`) and a rename with its tags (`sync_track_file`).
+- A file that is being played can't be renamed: nothing changes, `download.IN_USE` says why. An Undo in a job looks before it downloads or changes YouTube
+  (`safe_files.in_use`).
+- Not covered: a power cut between two moves. The old file is then in `local_dir()\history\files`.
+
 ## File names and folders
 Templates in the library's `settings.json` (`Config`), rendered by `tagger.render_relative_path`:
 - `folder_template` (default `{category}/{group}`; "" = all in the library root; not on the Settings page).

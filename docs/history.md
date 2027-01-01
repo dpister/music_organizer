@@ -42,6 +42,15 @@ with history.action(session, track, "db_wrong"):
 a file renamed after a name change don't count as changes of the part.
 
 ## Undo (`history.undo`)
+In LibSync an Undo is done completely or not at all ([files.md](files.md#all-or-nothing)), except for what the table says.
+
+| Partly done | What happens |
+|---|---|
+| Your own cover, or an automatic one whose picture is gone, after 30 days | everything else is undone; the page says so before (*without the cover*, your own) and after. The picture can't be loaded just now: nothing is undone |
+| *Undo for all* | song by song: the ones that can't be undone stay as they are and are named |
+| YouTube did some steps and refused one, or LibSync's part failed after YouTube's | nothing is undone in LibSync; the job names the playlists, the History has the steps |
+| Not ticked: *Also undo on YouTube* | the song shows what differs |
+
 Puts back the "before" of every row, in this order: sources, video, playlists, file, cover, entry, wrong entries,
 approvals, local only, names (with their marks; a title follows `aliases.follow`). `state` columns are put back only where they are
 still as the action left them. Then the file is renamed and tagged (`after_track_change`).
@@ -89,7 +98,7 @@ computer that did the action.
 - `covers\<sha1>.jpg`: both images of every changed cover (by their hash: a redo needs the new one too). Replayed
   jobs: [replay.md](replay.md).
 - `files\<id>-<name>`: a song's file that an action replaced (`download_track` with *Overwrite*, `history.keep_file`)
-  instead of the Recycle Bin, and the file an Undo takes away. The new file fails: the old one goes back (`history.take_back`). Outside of an action, as before: Recycle Bin.
+  instead of the Recycle Bin, and the file an Undo takes away. Outside of an action, as before: Recycle Bin.
 - Kept for `KEEP_DAYS` (30) from the day they were replaced: `history.prune_kept`, whenever something new is kept and in the
   [daily clean-up](data-locations.md#the-daily-clean-up) (files to the Recycle Bin). An older Undo that needs the file is refused.
 

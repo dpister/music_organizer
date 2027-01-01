@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import re
-import shutil
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
@@ -105,11 +104,11 @@ def move_file(library: Path, old_rel: str, new_rel: str) -> None:
     src, dst = library / old_rel, library / new_rel
     dst.parent.mkdir(parents=True, exist_ok=True)
     if src.resolve() != dst.resolve():
-        shutil.move(str(src), str(dst))
+        safe_files.move(src, dst)
     elif old_rel != new_rel:  # case-only rename on Windows
         tmp = dst.with_name(dst.name + ".tmp-rename")
-        src.rename(tmp)
-        tmp.rename(dst)
+        safe_files.move(src, tmp)
+        safe_files.move(tmp, dst)
     remove_empty_dirs(src.parent, stop=library)
 
 

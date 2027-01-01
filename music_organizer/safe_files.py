@@ -1,12 +1,17 @@
 """Files changed so that a power cut leaves the old or the new version, never half of one: written to a copy beside it,
-forced to the disk (fsync), then swapped in (docs/files.md#power-cuts)."""
+forced to the disk (fsync), then swapped in (docs/files.md#power-cuts). And several files changed together, or none of them
+(docs/files.md#all-or-nothing)."""
 from __future__ import annotations
 
+import errno
 import logging
 import os
 import shutil
+import threading
 import time
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable
 
@@ -53,6 +58,81 @@ def write(path: Path, data: bytes, in_place: bool = True) -> None:
 
 def _write(path: Path, data: bytes) -> None:
     path.write_bytes(data)
+
+
+# ---------------- all or nothing ----------------
+
+_under_way = threading.local()  # .steps: how to take back what this thread did so far
+
+
+@contextmanager
+def all_or_nothing() -> Iterator[None]:
+    """An exception inside takes back what `move` did and runs the on_failure steps, the newest first. Nested: the outer one takes
+    back the inner one's too. The session's commit belongs inside, its rollback is the caller's."""
+    outer = getattr(_under_way, "steps", None)
+    steps = _under_way.steps = []
+    try:
+        yield
+    except BaseException:
+        _under_way.steps = None
+        for step in reversed(steps):
+            try:
+                step()
+            except Exception:  # noqa: BLE001 - the others still go back
+                log.exception("Taking back a file")
+        raise
+    else:
+        if outer is not None:
+            outer += steps
+    finally:
+        _under_way.steps = outer
+
+
+def on_failure(step: Callable[[], object]) -> None:
+    """Run if the all_or_nothing under way fails (outside of one: never)."""
+    steps = getattr(_under_way, "steps", None)
+    if steps is not None:
+        steps.append(step)
+
+
+def move(src: Path, dst: Path) -> None:
+    """Also to another drive. Open in another program: PermissionError, and it stays where it is, without a copy at dst."""
+    _move(src, dst)
+    on_failure(lambda: _move(dst, src))
+
+
+def _move(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    for attempt in range(1, SWAP_TRIES + 1):
+        try:
+            os.replace(src, dst)
+            return
+        except PermissionError:
+            if attempt == SWAP_TRIES:
+                raise
+            time.sleep(0.05)
+        except OSError as e:
+            if e.errno != errno.EXDEV and getattr(e, "winerror", 0) != 17:  # (17: another drive)
+                raise
+            break
+    try:
+        shutil.copy2(src, dst)
+        src.unlink()
+    except BaseException:
+        if src.exists():
+            dst.unlink(missing_ok=True)
+        raise
+
+
+def in_use(path: Path) -> bool:
+    """Open in another program that doesn't let it be renamed (it is being played)."""
+    try:
+        os.rename(path, path)
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
 
 
 def remove_left_over(root: Path) -> None:
