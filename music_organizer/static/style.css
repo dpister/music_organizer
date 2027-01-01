@@ -567,7 +567,13 @@ button.step.ok, button.step.ok:hover { background: transparent; border-color: va
 table.services td { padding: 10px 12px; }
 table.services td.budget { min-width: 240px; white-space: nowrap; }
 table.services progress { width: 150px; height: 8px; vertical-align: middle; margin-right: 8px; }
-table.services .pill { font-size: 12px; padding: 2px 9px; margin-right: 8px; }
+table.services .pill { font-size: 12px; padding: 2px 9px; margin-right: 8px; white-space: nowrap; flex: none; }
+table.services .state { display: flex; align-items: center; }  /* a long note wraps beside the pill */
+@container (max-width: 1150px) {  /* the bar over its numbers */
+  table.services td { padding: 9px 8px; }
+  table.services td.budget { min-width: 0; }
+  table.services progress { display: block; width: 110px; margin: 0 0 4px; }
+}
 button .busy { display: none; }
 button.htmx-request .idle { display: none; }
 button.htmx-request .busy { display: inline; }
