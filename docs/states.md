@@ -146,6 +146,8 @@ No song is searched and no name, entry or cover of a checked song changes (`app.
   a wrong link in a file is corrected; nothing imported;
 - sound comparison for [possible duplicates](duplicates.md).
 
+Later, once a day: the [daily clean-up](data-locations.md#the-daily-clean-up).
+
 Before that, the server makes the daily backup and checks the in-use marker ([data-locations.md](data-locations.md)).
 
 ## When green turns orange

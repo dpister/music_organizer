@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import shutil
 import threading
 import time
@@ -368,15 +369,16 @@ def keep_file(track_id: int, path: Path) -> bool:
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{uuid.uuid4().hex[:12]}-{path.name}"
     shutil.move(str(path), str(target))
+    os.utime(target)  # kept from today (prune_kept), however old the file is
     rec.kept_file = str(target)
     return True
 
 
-def prune_kept() -> None:
+def prune_kept() -> int:
     """Kept covers and files older than KEEP_DAYS are deleted (a file to the Recycle Bin). Whenever something new is
-    kept."""
+    kept, and daily (services/cleanup.py). How many."""
     from music_organizer import recycle  # noqa: PLC0415
-    limit = time.time() - KEEP_DAYS * 86400
+    limit, n = time.time() - KEEP_DAYS * 86400, 0
     for what in ("covers", "files"):
         folder = kept_dir(what)
         if not folder.is_dir():
@@ -385,8 +387,10 @@ def prune_kept() -> None:
             try:
                 if p.stat().st_mtime < limit:
                     recycle.recycle(p) if what == "files" else p.unlink()
+                    n += 1
             except OSError:
                 pass
+    return n
 
 
 # ---------------- the History page ----------------
@@ -513,6 +517,8 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
             return f"Changed again afterwards by “{label_of(other)}” ({other.created_at:%Y-%m-%d %H:%M}): undo that first"
     now = snapshot(session, track) if now is None else now
     for r in todo:
+        if r.kind == "source" and r.field not in now and (r.new_data or {}).get("suggested"):
+            continue  # a suggestion that was deleted after a week (services/cleanup.py)
         if not same(r.field, now.get(r.field, _default(r.field)), r.new_data):
             what, _old, _new = describe(session, r)
             return f"{what} changed since then"

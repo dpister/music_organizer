@@ -10,6 +10,8 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | One upload or link of a song (YouTube, SoundCloud, Bandcamp…) | **source**, **source link** | `Source` | upload |
 | The source a song uses (`library.preferred_source`); the first State part | **Video** (label), the song's video | `video`, `src` | upload |
 | A source found by *Find another source*, not chosen yet | **suggestion** | `Source.suggested` | |
+| The sound of a suggestion, kept to play it in the source window | **preview** | `preview_file` | |
+| What deletes, once a day, what LibSync keeps only for a while | **daily clean-up** | `cleanup` | tidy, prune (UI) |
 | A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
 | A song whose audio file is enough: no video needed, not in YouTube playlists | **Local only** (label), *Mark as local only* | `local_only` | offline |
 | A playlist with no YouTube playlist: without a link, or its link is invalid | **Local playlist** | `Playlist.only_here` | Local only (that is a song) |

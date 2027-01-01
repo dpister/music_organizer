@@ -87,8 +87,8 @@ second, so one song takes minutes. Every address names a second server (`mn`); t
 One source at a time (`videos.alternatives`): first the song's own sources (before an Undo, imported, your links),
 then found ones, best first; never wrong or dead ones. Shows thumbnail (opens YouTube), channel, length, "Sounds the
 same as your file (93 %)", an audio player, and *Your file* below when there is one (one pauses the other).
-- **Preview audio** (`videos.fetch_preview`): the source's best audio unconverted (`bestaudio/best`), kept a day in
-  `local_dir()\staging\previews`, played by LibSync (YouTube's embed refuses many sources). Slow servers:
+- **Preview audio** (`videos.fetch_preview`): the source's best audio unconverted (`bestaudio/best`), kept in
+  `local_dir()\staging\previews` until the [daily clean-up](data-locations.md#the-daily-clean-up), played by LibSync (YouTube's embed refuses many sources). Slow servers:
   [below](#slow-servers).
 - **In the background** (`app.job_compare_sources`): the first source's audio is fetched once the search is done,
   window open or not; with a file it is compared, then the others. Without a file the others are fetched when shown.
@@ -115,7 +115,7 @@ From the window, a pasted link (*Add source link*), or *Show source* on the song
 is gone: the same window, without a preview).
 - The video it takes over from is gone or 18+: a **replacement** (`Source.replacement`, names stay). The song's first
   source is never a replacement (choosing it is going back). Otherwise the new video gives the names (Not in DB → Search DB).
-- Other found sources are discarded; wrong sources kept.
+- Other found sources are discarded (Undo brings them back); wrong sources kept.
 - Then as an import (`app.refresh_after_pick`): the song is searched (names from its own video) and the automatic
   cover follows (entry's, else the new thumbnail; none to be had: the old video's goes, Missing Cover). Own covers stay. This lookup is part of the same History entry:
   **Undo** brings back the previous source, names, entry, cover, file and the discarded sources ([history.md](history.md)).

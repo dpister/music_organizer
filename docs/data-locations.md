@@ -5,7 +5,7 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | Place | `config.` | What |
 |---|---|---|
 | `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, AcoustID key), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
 - Each has a spare copy (`settings.json.bak`, `config.write_settings`), read when the file is damaged. This computer's
@@ -26,6 +26,19 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
   server deletes old files that have a same-size copy (others stay) and empty folders, Syncthing's `.stfolder` first (so
   Syncthing stops instead of syncing deletions). `desktop.ini` / `Thumbs.db` and the old folder stay. A stopped or
   failed copy removes what it copied.
+
+## The daily clean-up
+`services/cleanup.py`: a quiet job, once a day, 10 min after the app start at the earliest (`app.watch_cleanup`; `cleaned-up.txt`: the day of the last one).
+One part that fails doesn't stop the others; the log says what was deleted.
+
+| What | Deleted |
+|---|---|
+| Suggestions | after 7 days (`SUGGESTION_DAYS`), if the song's video works or it is local only. Not links you added, wrong sources, a song a job has |
+| Previews | a day after they were needed last. Not those of suggestions, nor of a song that waits for another video (gone, 18+, none) |
+| Thumbnails of sources no longer suggested | after a day |
+| Covers and files kept for Undo | after 30 days ([history.md](history.md)) |
+| `staging\`: downloads and imports LibSync didn't finish | after a day; picked files not while an import is queued or runs |
+| `cache.db`, `cookies-in-use.txt` of older versions | after a day |
 
 ## Several computers
 - **In use** (`in-use.json`: computer, pid, since, last_seen; heartbeat every 60 s, stale after 180 s): another computer

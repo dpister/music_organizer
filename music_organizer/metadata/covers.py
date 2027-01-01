@@ -96,12 +96,15 @@ def save_thumbnail(urls: list[str]) -> None:
     safe_files.write(path, img)
 
 
-def forget_thumbnails(keep: list[list[str]]) -> None:
-    """Delete the saved ones but these (the addresses of each) and those of the last day (one you chose just now)."""
+def forget_thumbnails(keep: list[list[str]]) -> int:
+    """Delete the saved ones but these (the addresses of each) and those of the last day (one you chose just now). How many."""
+    n = 0
     names = {_saved_path(urls).name for urls in keep}
     for path in _saved_path([]).parent.glob("*.jpg"):
         if path.name not in names and time.time() - path.stat().st_mtime > 86400:
             path.unlink(missing_ok=True)
+            n += 1
+    return n
 
 
 # An automatic cover knows where it came from (a JPEG comment): when another one takes its place it is kept, once per

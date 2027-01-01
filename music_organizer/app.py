@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, beside, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -112,6 +112,7 @@ async def lifespan(_app: FastAPI):
     auto_check()
     closing = threading.Event()
     threading.Thread(target=watch_sign_in, args=(closing,), name="sign-in", daemon=True).start()
+    threading.Thread(target=watch_cleanup, args=(closing,), name="clean-up", daemon=True).start()
     yield
     closing.set()
     http.save_usage()  # API call counts survive restarts
@@ -128,6 +129,22 @@ def watch_sign_in(closing: threading.Event) -> None:
             logging.getLogger("libsync").warning("The YouTube sign-in couldn't be checked", exc_info=True)
         if closing.wait(SIGN_IN_LOOK):
             return
+
+
+CLEANUP_AFTER = 600.0   # s after the app start (nothing changes at app start)
+CLEANUP_LOOK = 3600.0
+
+
+def watch_cleanup(closing: threading.Event) -> None:
+    """Starts the daily clean-up (services/cleanup.py)."""
+    wait = CLEANUP_AFTER
+    while not closing.wait(wait):
+        wait = CLEANUP_LOOK
+        try:
+            if cleanup.due():
+                jobs.submit("storage", "Daily clean-up", cleanup.run, quiet=True)
+        except Exception:  # noqa: BLE001 - looked at again
+            logging.getLogger("libsync").warning("The clean-up couldn't be started", exc_info=True)
 
 
 app = FastAPI(title="LibSync", lifespan=lifespan)

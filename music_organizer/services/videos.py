@@ -10,6 +10,7 @@ Rules, states and actions: docs/sources.md.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import threading
 import time
@@ -286,9 +287,8 @@ def fetch_audio(url: str, cfg: Config, folder: Path) -> Path:
 
 
 # ---- previews: the audio of a found source, played in the source window (YouTube refuses many embedded players,
-# label sources above all). The audio downloaded for the sound comparison is kept for it; one day at most. ----
-
-PREVIEW_DAYS = 1
+# label sources above all). The audio downloaded for the sound comparison is kept for it. Deleted by the daily
+# clean-up (services/cleanup.py): a day after the song got another video. ----
 
 
 def preview_dir() -> Path:
@@ -310,23 +310,18 @@ def _keep_preview(path: Any, video_id: str) -> None:
     folder = preview_dir()
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        shutil.move(str(path), str(folder / f"{video_id}{path.suffix}"))
+        _used(Path(shutil.move(str(path), str(folder / f"{video_id}{path.suffix}"))))
     except OSError:
         pass  # only a preview
 
 
-def prune_previews() -> None:
-    """Previews older than PREVIEW_DAYS are deleted."""
-    folder = preview_dir()
-    if not folder.is_dir():
-        return
-    limit = time.time() - PREVIEW_DAYS * 86400
-    for p in folder.iterdir():
-        try:
-            if p.stat().st_mtime < limit:
-                p.unlink()
-        except OSError:
-            pass
+def _used(path: Path) -> Path:
+    """Its date says when it was needed last (services/cleanup.py)."""
+    try:
+        os.utime(path)
+    except OSError:
+        pass
+    return path
 
 
 def fetch_preview(src: Source, cfg: Config) -> Path:
@@ -335,8 +330,7 @@ def fetch_preview(src: Source, cfg: Config) -> Path:
     with _fetching.setdefault(src.external_id, threading.Lock()):
         found = preview_file(src.external_id)
         if found:
-            return found
-        prune_previews()
+            return _used(found)
         staging = local_dir() / "staging" / f"preview-{src.external_id}"
         try:
             _keep_preview(fetch_audio(src.url, cfg, staging), src.external_id)
@@ -511,6 +505,9 @@ def use_source(session: Session, track: Track, src: Source) -> bool:
                            and (current.replacement or not usable(current)))
     track.preferred_source_id = src.id
     session.add_all([src, track])
+    for other in [src, *suggestions(session, track)]:  # their previews: a day from now
+        if kept := preview_file(other.external_id):
+            _used(kept)
     discard_suggestions(session, track, keep=src.id)
     return True
 

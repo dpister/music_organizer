@@ -1,4 +1,4 @@
-# Storage: what LibSync keeps on this computer (not built)
+# Storage: what LibSync keeps on this computer (step 1 built)
 
 Written 2027-01-01. Comes before the file types and normalizing of [audio-work.md](audio-work.md): converting a library keeps every old file for Undo.
 
@@ -43,22 +43,8 @@ Today one missing cover or file refuses the whole entry (`undo_problem`). New:
 - The old file is only deleted when the new one is in the library.
 - The same video again in the same type: Undo has nothing to put back, and says so.
 
-### B. Previews and suggestions (`videos.py`)
-
-| The song's video | Suggestions | Their previews |
-|---|---|---|
-| Gone or 18+, not replaced | stay | stay |
-| Replaced | discarded at once, as today (Undo brings them back) | deleted after a day |
-| Works | deleted after a week | with them |
-
-- Stays in any case: sources you added or used before, wrong sources.
-- A preview that is missing is downloaded when the source window needs it, as today.
-- Needs the day a suggestion was found and the day of the replacement.
-
-### C. Cleaning up on time
-- Once a day, as a quiet job, not at app start ([states.md](../states.md#app-start)): Undo's files, previews, suggestions, unfinished imports and downloads in
-  `staging\`. Never beside a job that uses them.
-- `cache.db` is deleted once. So is the old shared `cookies-in-use.txt`, which today goes only at the next call with cookies.
+### B, C. Previews, suggestions, cleaning up on time
+Built: [data-locations.md](../data-locations.md#the-daily-clean-up).
 
 ### D. Sizes in Settings (This computer)
 One line each with its size, and the total. Counted when the tab opens, not on every page.
@@ -73,11 +59,11 @@ One line each with its size, and the total. Counted when the tab opens, not on e
 | Programs | no: LibSync needs them |
 
 ## Steps
-Each with tests and docs, its own commit: 1. C and B · 2. A · 3. D (screenshots).
+Each with tests and docs, its own commit: 1. C and B: built 2027-01-01 · 2. A · 3. D (screenshots).
 
 ## Tests
 Each row of A, for a download, a conversion and the other type; the download of an Undo fails; the video is gone by then; the new file fails: the old one is still
-there; each row of B; the daily job beside a running download; *Clear* leaves files that can't be had again.
+there; *Clear* leaves files that can't be had again.
 
 ## Docs to change with it
 [history.md](../history.md) · [sources.md](../sources.md) · [data-locations.md](../data-locations.md) · [pages.md](../pages.md) · [vocabulary.md](../vocabulary.md) first

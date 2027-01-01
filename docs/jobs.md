@@ -6,7 +6,7 @@ Long work always runs here.
 - **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `sound`, `duplicates`). They don't wait for a
   search, and only one of them uses the processor at a time. Together with the long lane: the bulk lanes (`BULK`).
 - **Quick lane:** a job of one song (`submit_tracks` with one id: a search, a download, a video check) and
-  `QUICK_KINDS` (the playlist export, notices). They don't wait hours behind a bulk check.
+  `QUICK_KINDS` (the playlist export, notices, the daily clean-up). They don't wait hours behind a bulk check.
 - Two jobs never work on the same song at once: `track_scope` waits while another lane is on that song.
 - `EXCLUSIVE` kinds (moving the library, renaming every file) start when the other lanes are idle; nothing starts
   beside them. While one waits, no other bulk job starts (or it might never be its turn); the quick lane goes on until the bulk lanes are idle.

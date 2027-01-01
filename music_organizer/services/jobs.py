@@ -39,7 +39,7 @@ class JobRefused(Exception):
     """The job can't be done now, and nothing was changed: it ends as failed, its words are the job's message."""
 
 
-QUICK_KINDS = {"export", "notice"}  # jobs that are short whatever they are given
+QUICK_KINDS = {"export", "notice", "storage"}  # jobs that are short whatever they are given
 AUDIO_KINDS = {"download", "sound", "duplicates"}  # they work on audio files
 EXCLUSIVE = {"move", "rename"}  # nothing else runs meanwhile
 
@@ -483,7 +483,7 @@ _songs_at_work: dict[int, threading.Thread] = {}  # (under _state) song -> the w
 
 
 @contextmanager
-def track_scope(kind: str, track_id: int, ctx: JobContext, before_wait: Callable[[], None] | None = None):
+def track_scope(kind: str, track_id: int, ctx: JobContext | None, before_wait: Callable[[], None] | None = None):
     """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done. While another lane
     works on the same song, this one waits for it (a stop ends the wait). before_wait: for a job that holds other songs
     meanwhile: gives them back first, or two jobs could wait for each other."""

@@ -52,7 +52,8 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 **Refused** (the button is disabled and says why, `history.undo_problem`):
 - a job works on the song (`jobs.pending_for`)
 - a later entry that is in effect changed one of the same parts ("undo that first"); undo and redo entries never block
-- a part isn't as the action left it any more (for example the page judged the Data of an old song meanwhile)
+- a part isn't as the action left it any more (for example the page judged the Data of an old song meanwhile; a suggestion that the daily
+  clean-up deleted doesn't count)
 - the cover or file from before is no longer kept, the source from before is unknown, or belongs to another song now
 - a merge; an entry with nothing LibSync can undo (only YouTube steps, or only sources it found)
 
@@ -78,7 +79,8 @@ computer that did the action.
   jobs: [replay.md](replay.md).
 - `files\<id>-<name>`: a song's file that an action replaced (`download_track` with *Overwrite*, `history.keep_file`)
   instead of the Recycle Bin, and the file an Undo takes away. Outside of an action, as before: Recycle Bin.
-- Kept for `KEEP_DAYS` (30): `history.prune_kept`, whenever something new is kept (files to the Recycle Bin). An older Undo that needs them is refused.
+- Kept for `KEEP_DAYS` (30) from the day they were replaced: `history.prune_kept`, whenever something new is kept and in the
+  [daily clean-up](data-locations.md#the-daily-clean-up) (files to the Recycle Bin). An older Undo that needs them is refused.
 
 ## YouTube
 The YouTube changes of an action are rows of its entry (`kind` youtube, `history.youtube_step`): playlist, video,
