@@ -14,6 +14,7 @@ don't write, the open code review points; after the full library import).
   job waits for a service.
 
 ## Searches
+- **Databases that fail now and then**: planned, [catching-up.md](catching-up.md).
 - **A service that always fails** (it changed its API: no outage) looks like an outage that never ends: bulk jobs keep
   asking about it, songs become Incomplete again and again, and keep entries a complete search would have taken away.
 - **An editable search pipeline** (idea for the above): the rough order of the steps is fixed (which anime song is it, then
