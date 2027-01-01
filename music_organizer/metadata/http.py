@@ -34,7 +34,9 @@ log = logging.getLogger("libsync")
 
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
-TIMEOUTS = {"archive": 45}  # the Wayback Machine takes its time to serve an old copy
+TIMEOUTS = {"archive": 45,  # the Wayback Machine takes its time to serve an old copy
+            "vocadb": 15}   # often 5-7 s
+CHECK_TIMEOUT = 15  # the longest a small question (check) waits
 DOWN_PAUSE = 300
 SILENT_FOR = 600  # seconds a failure counts as "just now" (recently_silent)
 REPEAT_AFTER = (1.0, 3.0)  # seconds before a short failure (_short_failure) is asked again
@@ -73,7 +75,8 @@ NEAR_LIMIT = 0.8  # the part of a day's budget from which on the pages warn (nea
 # Services whose certificate chain Python's strict check (on by default since 3.13) refuses although it is valid:
 # archive.org's GoDaddy intermediate certificate doesn't mark its CA flag as critical. The chain and the host name
 # are still verified; only that one strict rule is left out, for these services only.
-LEGACY_TLS = frozenset({"archive"})
+# Cover images: the Cover Art Archive (covers of MusicBrainz entries) forwards to archive.org.
+LEGACY_TLS = frozenset({"archive", "images"})
 
 
 def _tls_context(provider: str) -> ssl.SSLContext | None:
@@ -496,7 +499,8 @@ def check(provider: str) -> bool | None:
         except LimitReached:
             return None
         try:
-            _open(urllib.request.Request(service.probe, data=service.data, headers=headers), TIMEOUT, provider)
+            _open(urllib.request.Request(service.probe, data=service.data, headers=headers),
+                  min(TIMEOUTS.get(provider, TIMEOUT), CHECK_TIMEOUT), provider)
         except Exception as e:  # noqa: BLE001
             if _answered(e):
                 break

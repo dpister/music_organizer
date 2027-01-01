@@ -550,3 +550,21 @@ def test_a_change_on_youtube_is_never_sent_twice(wire):
     with pytest.raises(TimeoutError):
         net.get_bytes("https://www.googleapis.com/youtube/v3/playlistItems", "youtube_api", data=b"{}", breaker=False)
     assert len(asked) == 1
+
+
+def test_vocadb_gets_longer_and_cover_images_load_from_archive_org(env, monkeypatch):
+    """VocaDB often takes 5-7 s; the Cover Art Archive forwards to archive.org, whose certificate needs LEGACY_TLS."""
+    import ssl
+    given = {}
+
+    def opened(request, timeout, provider=""):
+        given[provider] = timeout
+        return b""
+    monkeypatch.setattr(net, "_open", opened)
+    for s in ("deezer", "vocadb", "archive"):
+        assert net.check(s) is True
+    assert given == {"deezer": 8, "vocadb": 15, "archive": 15}
+    ctx = net._tls_context("images")
+    assert not ctx.verify_flags & ssl.VERIFY_X509_STRICT
+    assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname  # all else is still verified
+    assert net._tls_context("deezer") is None
