@@ -269,6 +269,8 @@ class Job(SQLModel, table=True):
     created_at: datetime = Field(default_factory=utcnow)
     finished_at: datetime | None = None
     dismissed: bool = False  # ✕ in the jobs panel: no longer shown
+    task: str | None = None  # the name of its function, and the seconds one song took: for the time later jobs of the
+    pace: float | None = None  # same task take (services/time_left.py)
 
 
 class Alias(SQLModel, table=True):

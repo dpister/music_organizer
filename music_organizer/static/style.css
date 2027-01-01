@@ -63,6 +63,7 @@ main.wide { max-width: none; }  /* Library, Playlists, Names: as wide as the win
 .job progress { width: 100%; }
 .jobmsg { color: var(--muted); overflow-wrap: anywhere; }
 .jobhead { overflow-wrap: anywhere; }
+.jobhead > span { display: inline-block; }  /* no room beside the label: all of it goes to the next line */
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

@@ -22,7 +22,7 @@ from sqlmodel import Session, select
 
 from music_organizer.db.models import Job, utcnow
 from music_organizer.db.session import get_engine
-from music_organizer.services import rows
+from music_organizer.services import rows, time_left
 
 log = logging.getLogger(__name__)
 
@@ -77,6 +77,7 @@ class JobContext:
             job.progress, job.total, job.message = done, total, message[:500]
             s.add(job)
             s.commit()
+        time_left.progress(self.job_id, done, total)
         check_stop()
 
 
@@ -85,10 +86,11 @@ def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: boo
     a list of one id: submit_tracks) or of QUICK_KINDS goes to the quick lane; quick: this one too."""
     global _unfinished
     with Session(get_engine()) as s:
-        job = Job(kind=kind, label=label, dismissed=quiet)
+        job = Job(kind=kind, label=label, dismissed=quiet, task=getattr(fn, "task", fn.__name__))
         s.add(job)
         s.commit()
         job_id = job.id
+        time_left.queued(s, job, len(args[0]) if args and isinstance(args[0], list) else 0)
     lane = _lanes["quick"] if quick else _lane_for(kind, args)
     with _state:
         _unfinished += 1
@@ -296,7 +298,7 @@ def _finish(job_id: int, status: str, message: str | None, only_if: str | None =
         job = s.get(Job, job_id)
         if job is None or (only_if and job.status != only_if):
             return
-        job.status = status
+        job.status, job.pace = status, time_left.ended(job_id)
         if message is not None:
             job.message = message[:2000]
         job.finished_at = utcnow()
@@ -342,6 +344,7 @@ def submit_tracks(kind: str, label: str, fn: Callable[..., Any], track_ids: list
             track_done(kind, tid)
 
     wrapped.release = release  # type: ignore[attr-defined]
+    wrapped.task = getattr(fn, "__name__", "")  # type: ignore[attr-defined]
     try:
         return submit(kind, label, wrapped, ids, *args, quick=quick)
     except BaseException:

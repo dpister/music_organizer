@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -3530,7 +3530,8 @@ def start_export():
 
 @app.get("/jobs", response_class=HTMLResponse)
 def jobs_panel(request: Request, session: SessionDep):
-    return render(request, "_jobs.html", jobs=jobs.recent_jobs(session), stopping=jobs.stopping)
+    shown = jobs.recent_jobs(session)
+    return render(request, "_jobs.html", jobs=shown, stopping=jobs.stopping, times={j.id: time_left.text(j) for j in shown})
 
 
 @app.post("/jobs/{job_id}/dismiss", response_class=HTMLResponse)
@@ -3767,7 +3768,7 @@ def app_download_tool(request: Request, name: Annotated[str, Form()]):
     if name not in tools.TOOLS:
         raise HTTPException(404, "No such program")
     if tool_job_running() != name:
-        jobs.submit("tool", f"Download {name}", tools.job_download, name)
+        jobs.submit("tool", f"Download {name}", tools.job_download_tool, name)
     return RedirectResponse(_back_path(request), status_code=303)
 
 

@@ -81,7 +81,7 @@ def test_ffmpeg_is_downloaded_checked_and_found(tmp_path, github):
     cfg = Config()
     assert ytdlp.ffmpeg_available(cfg) is False
     ctx = Ctx()
-    message = tools.job_download(ctx, "ffmpeg")
+    message = tools.job_download_tool(ctx, "ffmpeg")
     folder = tools.tools_dir() / "ffmpeg"
     assert github["api"] == ["https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"]
     assert github["asked"] == [f"https://github.com/dl/{FFMPEG_ZIP}"]
@@ -99,7 +99,7 @@ def test_ffmpeg_is_downloaded_checked_and_found(tmp_path, github):
 
 def test_ffmpeg_on_path_or_set_in_settings_comes_first(tmp_path, github, monkeypatch):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
-    tools.job_download(Ctx(), "ffmpeg")
+    tools.job_download_tool(Ctx(), "ffmpeg")
     own = tmp_path / "own"
     own.mkdir()
     (own / "ffmpeg.exe").write_bytes(b"x")
@@ -113,9 +113,9 @@ def test_ffmpeg_on_path_or_set_in_settings_comes_first(tmp_path, github, monkeyp
 
 def test_a_newer_download_replaces_the_old_copy(tmp_path, github):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
-    tools.job_download(Ctx(), "ffmpeg")
+    tools.job_download_tool(Ctx(), "ffmpeg")
     github["release_fn"](ffmpeg_zip(tmp_path / "new", ffmpeg=b"ffmpeg v3"), FFMPEG_ZIP)
-    tools.job_download(Ctx(), "ffmpeg")
+    tools.job_download_tool(Ctx(), "ffmpeg")
     assert (tools.tools_dir() / "ffmpeg" / "ffmpeg.exe").read_bytes() == b"ffmpeg v3"
     assert sorted(p.name for p in tools.tools_dir().iterdir()) == ["ffmpeg"]
 
@@ -123,31 +123,31 @@ def test_a_newer_download_replaces_the_old_copy(tmp_path, github):
 def test_a_file_that_differs_from_its_checksum_is_not_used(tmp_path, github):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP, digest="sha256:" + "0" * 64)
     with pytest.raises(tools.ToolError, match="SHA-256 differs"):
-        tools.job_download(Ctx(), "ffmpeg")
+        tools.job_download_tool(Ctx(), "ffmpeg")
     assert list(tools.tools_dir().iterdir()) == [] and not ytdlp.ffmpeg_available(Config())
 
 
 def test_a_file_without_a_checksum_is_not_downloaded(tmp_path, github):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP, digest="")
     with pytest.raises(tools.ToolError, match="no SHA-256"):
-        tools.job_download(Ctx(), "ffmpeg")
+        tools.job_download_tool(Ctx(), "ffmpeg")
     assert github["asked"] == []
 
 
 def test_a_failed_new_copy_keeps_the_old_one(tmp_path, github, monkeypatch):
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
-    tools.job_download(Ctx(), "ffmpeg")
+    tools.job_download_tool(Ctx(), "ffmpeg")
     github["release_fn"](ffmpeg_zip(tmp_path / "new", ffmpeg=b"broken"), FFMPEG_ZIP)
     monkeypatch.setattr(tools, "runs", lambda exe, version_arg="-version": False)
     with pytest.raises(tools.ToolError, match="does not start"):
-        tools.job_download(Ctx(), "ffmpeg")
+        tools.job_download_tool(Ctx(), "ffmpeg")
     assert (tools.tools_dir() / "ffmpeg" / "ffmpeg.exe").read_bytes() == b"ffmpeg v2"
 
 
 def test_a_release_without_a_file_for_this_computer(tmp_path, github):
     github["release_fn"](ffmpeg_zip(tmp_path), "ffmpeg-master-latest-linux64-gpl.tar.xz")
     with pytest.raises(tools.ToolError, match="no file for this computer"):
-        tools.job_download(Ctx(), "ffmpeg")
+        tools.job_download_tool(Ctx(), "ffmpeg")
 
 
 def test_arm64_gets_the_arm_build(monkeypatch):
@@ -163,7 +163,7 @@ def test_fpcalc_is_downloaded_and_found(tmp_path, github):
         "chromaprint-fpcalc-1.6.2-windows-x86_64/fpcalc.exe": b"fp", "chromaprint-fpcalc-1.6.2-windows-x86_64/LICENSE.md": b"L"}),
         FPCALC_ZIP, release_name="v1.6.2")
     assert fingerprint.fpcalc_path() is None
-    tools.job_download(Ctx(), "fpcalc")
+    tools.job_download_tool(Ctx(), "fpcalc")
     exe = tools.tools_dir() / "fpcalc" / "fpcalc.exe"
     assert github["api"] == ["https://api.github.com/repos/acoustid/chromaprint/releases/latest"]
     assert fingerprint.fpcalc_path() == str(exe)

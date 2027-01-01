@@ -16,7 +16,7 @@ from sqlmodel import Session, func, select
 from music_organizer.config import Config
 from music_organizer.db.models import Job
 from music_organizer.db.session import get_engine
-from music_organizer.services import jobs, outages
+from music_organizer.services import jobs, outages, time_left
 from music_organizer.sources import youtube_account
 
 SIGN_IN_FOR = youtube_account.SIGN_IN_MINUTES * 60  # the timer after "Sign in again" (before: outages.ASK_FOR)
@@ -60,13 +60,14 @@ def ask(ctx: Any, cfg: Config, left: int = 0) -> bool:
         q = _open
         q.jobs[ctx.job_id] = (jobs.label_of(ctx.job_id), left)
     try:
-        while not q.answer:
-            jobs.sleep(outages.TICK)
-            now = youtube_account.account(cfg)  # (also from Settings or the banner)
-            if now is not None and not now.get("ended") and now["refresh_token"] != q.token:
-                q.answer = q.answer or "signed_in"
-            elif time.monotonic() >= q.until:
-                _cancel(q)
+        with time_left.paused(ctx.job_id):
+            while not q.answer:
+                jobs.sleep(outages.TICK)
+                now = youtube_account.account(cfg)  # (also from Settings or the banner)
+                if now is not None and not now.get("ended") and now["refresh_token"] != q.token:
+                    q.answer = q.answer or "signed_in"
+                elif time.monotonic() >= q.until:
+                    _cancel(q)
     finally:
         with _lock:
             q.jobs.pop(ctx.job_id, None)

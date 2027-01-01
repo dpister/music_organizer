@@ -32,6 +32,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The question of a job about a service that doesn't respond | **outage window** | `outages.Watch.ask`, `_outage.html` | |
 | No service can be reached, the internet connection itself is gone | **no internet connection** | `connection`, `offline`, `outages.OFFLINE` | offline (UI; see Local only) |
 | The question of a job that changes YouTube when the sign-in has ended | **sign-in window** | `sign_in.ask`, `_sign_in_window.html` | |
+| How long a job still takes | **time left** | `time_left`, `Job.pace` | ETA, remaining time |
 | What a service allows per day | **daily limit**; on the Services page **budget** | `Limit.per_day` | quota (UI) |
 | What the YouTube Data API counts it in | **units** | `Limit.units`, `cost`, `youtube_units` | |
 | The services a search asked, on the song page | **search logs** | `http.AskLog`, `search_log` | |

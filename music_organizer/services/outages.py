@@ -26,7 +26,7 @@ from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from music_organizer.metadata import http
-from music_organizer.services import connection, jobs
+from music_organizer.services import connection, jobs, time_left
 from music_organizer.services.search_log import service_name
 
 log = logging.getLogger("libsync")
@@ -228,6 +228,10 @@ class Watch:
 
     def decide(self, down: dict[str, str]) -> bool:
         """These don't respond: ask you, unless you said already. False: the job stops."""
+        with time_left.paused(self.ctx.job_id):
+            return self._decide(down)
+
+    def _decide(self, down: dict[str, str]) -> bool:
         if OFFLINE in down or any(map(http.no_connection, down.values())) and connection.offline(sure=True):
             down = {OFFLINE: ""}
             self._connection = connection.Watch()

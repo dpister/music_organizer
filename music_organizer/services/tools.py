@@ -198,7 +198,7 @@ def _rename(src: Path, dst: Path, tries: int = 20) -> None:
             jobs.sleep(0.5)
 
 
-def job_download(ctx: jobs.JobContext, name: str) -> str:
+def job_download_tool(ctx: jobs.JobContext, name: str) -> str:
     """Download the latest release of `name` and put it in tools/<name> (an older copy is replaced only once the
     new one works)."""
     if sys.platform != "win32":
