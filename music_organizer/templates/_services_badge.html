@@ -1,0 +1,1 @@
+{% set near = near_limit() %}<span id="services-badge" class="navmark"{% if oob %} hx-swap-oob="true"{% endif %}{% if not near %} hidden{% endif %} title="{% for s in near %}{{ s.name }}: {{ '{:,}'.format(s.today) }} of {{ '{:,}'.format(s.per_day) }} {{ s.unit }} used today{% if not loop.last %}&#10;{% endif %}{% endfor %}">{{ icon('triangle-alert') }}</span>

@@ -24,12 +24,14 @@
     // removed, so the button isn't red. data-confirm-one='{"title", …}' ("one" in data-confirm-tick): what it says
     // instead when a single song of the library is selected. data-confirm-changes='{"cols": [a, b], "rows": [[what,
     // a's, b's, after, {tick box: after when ticked} or null]]}': a table of what changes, under the tick boxes.
+    // data-confirm-cost='{"action", "ids", "playlist_id"}': what the action needs of YouTube's daily limit is asked
+    // (/youtube-cost; no ids: the selected songs) and shown while the answers say that YouTube changes too.
     // Both listeners run before htmx and before any other script of the page (capture).
     const words = q => q.one && document.querySelectorAll(".sel:checked").length === 1 ? {...q, ...q.one} : q;
     const asked = el => words({title: el.dataset.confirm, text: el.dataset.confirmText, note: el.dataset.confirmNote, left: el.dataset.confirmLeft,
                           ok: el.dataset.confirmOk || "Delete", options: JSON.parse(el.dataset.confirmOptions || "[]"),
                           adds: "confirmAdds" in el.dataset, one: JSON.parse(el.dataset.confirmOne || "null"),
-                          changes: JSON.parse(el.dataset.confirmChanges || "null")});
+                          changes: JSON.parse(el.dataset.confirmChanges || "null"), cost: JSON.parse(el.dataset.confirmCost || "null")});
     // what an action leaves alone: a triangle and yellow text, a line each
     const leftOut = text => (text || "").split("\n").filter(Boolean).map(line => {
       const el = Object.assign(document.createElement("span"), {className: "leftout"});
@@ -60,6 +62,7 @@
       }));
       list.hidden = !asks.options.length;
       showChanges(dialog.querySelector("[data-part=changes]"), asks.changes, list);
+      showCost(dialog, asks.cost, list);
       const ok = dialog.querySelector("[data-part=ok]");
       ok.className = asks.adds ? "primary" : "danger-solid";
       ok.onclick = () => {
@@ -68,6 +71,21 @@
         dialog.close(); go(answers);
       };
       dialog.showModal();
+    }
+    async function showCost(dialog, cost, list) {
+      const line = dialog.querySelector("[data-part=cost]");
+      const box = n => list.querySelector(`input[name="${n}"]`), youtube = box("youtube"), keep = box("keep_video");
+      const show = () => { line.hidden = keep ? keep.checked : youtube ? !youtube.checked : false; };
+      line.replaceChildren(); show();
+      dialog._cost = cost; dialog.onchange = show;
+      if (!cost) return;
+      const ids = cost.ids || [...document.querySelectorAll(".sel:checked")].map(c => c.value);
+      try {
+        const r = await fetch("/youtube-cost", {method: "POST", body: new URLSearchParams({...cost, ids: ids.join(",")})});
+        const {text, short} = r.ok ? await r.json() : {};
+        if (dialog._cost !== cost || !text) return;  // (another question meanwhile)
+        line.replaceChildren(...(short ? leftOut(text) : [Object.assign(document.createElement("p"), {className: "muted small", textContent: text})]));
+      } catch { /* only a hint: the question works without it */ }
     }
     function showChanges(table, changes, list) {  // what → after, the "after" following the tick boxes
       table.hidden = !changes;
@@ -254,7 +272,7 @@
     <nav>
       {% for href, label in [("/", "Library"), ("/playlists", "Playlists"), ("/names", "Names"), ("/import", "Import"),
                              ("/services", "Services"), ("/settings", "Settings")] %}
-      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}{% if href == "/" %}{% include "_library_badge.html" %}{% elif href == "/import" %}{% include "_untracked_badge.html" %}{% endif %}</a>
+      <a href="{{ href }}"{% if here == href or (href == "/" and here.startswith("/track")) or (href != "/" and here.startswith(href)) %} class="on"{% endif %}>{{ label }}{% if href == "/" %}{% include "_library_badge.html" %}{% elif href == "/import" %}{% include "_untracked_badge.html" %}{% elif href == "/services" %}{% include "_services_badge.html" %}{% endif %}</a>
       {% endfor %}
     </nav>
     {# Restart / Quit: icons, the name shows on hover. They ask first only while a job runs (the jobs panel says
@@ -327,7 +345,7 @@
     </div>
     {% endif %}
     {% include "_offline.html" %}
-    {% include "_youtube_ended.html" %}
+    {% include "_youtube_notice.html" %}
     {% block content %}{% endblock %}
   </main>
   <aside class="jobs" hx-get="/jobs" hx-trigger="load, every 2s, refresh" hx-swap="innerHTML"></aside>
@@ -337,6 +355,7 @@
     <p data-part="text"></p>
     <div class="options" data-part="options"></div>
     <div data-part="left"></div>
+    <div data-part="cost"></div>
     <table class="changes" data-part="changes" hidden></table>
     <p class="muted small" data-part="note"></p>
     <div class="row end">

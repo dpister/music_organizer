@@ -112,7 +112,7 @@ def test_undo_on_youtube(session, two):
         assert (yt.videos("PL1"), yt.videos("PL2")) == ([], [])
         act = session.exec(select(Action).where(Action.key == "local_only")).one()
         only(["PL2"])
-        e = {"youtube": [r for r in app_module.history.rows_of(session, act) if r.kind == "youtube"], "label": "x"}
+        e = {"youtube": [r for r in app_module.history.rows_of(session, act) if r.kind == "youtube"], "label": "x", "a": act}
         ask = html.unescape(str(app_module.ask_undo(e, app_module.youtube_access(load_config()))))
         assert "(1 change to your playlists)" in ask and "Theirs" in ask
         client.post(f"/tracks/{t.id}/history/{act.id}/undo", data={"youtube": "true"})

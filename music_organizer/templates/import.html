@@ -99,6 +99,7 @@
     if (rows.some(r => r.hasAttribute('data-insong'))) note.push('Songs that are in your library stay there.');
     Object.assign(form.dataset, {confirm: rows.length === 1 ? (videos.length ? 'Remove this video from the YouTube playlist?' : 'Delete this audio file?') : `Delete ${rows.length} songs?`,
       confirmText: text.join(' '), confirmNote: note.join(' '), confirmLeft: left.join('\n'), confirmOk: 'Delete'});
+    if (videos.length) form.dataset.confirmCost = JSON.stringify({action: 'untracked_delete', ids: videos.map(r => r.querySelector('[name=only]').value)});
   }
   // A typed playlist name that exists already: into a new playlist or into that one? (same_name)
   function askSameName(form, typed) {
@@ -121,7 +122,7 @@
     const form = e.target, untracked = form.closest('#untracked');
     if (form.id !== 'fileimport' && !untracked) return;
     const rows = !untracked ? [] : e.submitter && e.submitter.name === 'only' ? [e.submitter.closest('tr')] : tickedRows(untracked);
-    delete form.dataset.confirmOptions; delete form.dataset.confirmAdds;  // (of a question before this one)
+    delete form.dataset.confirmOptions; delete form.dataset.confirmAdds; delete form.dataset.confirmCost;  // (of a question before this one)
     if (e.submitter && (e.submitter.getAttribute('formaction') || '').endsWith('/delete')) { askDelete(e, form, untracked, rows); return; }
     const n = untracked ? rows.filter(r => r.hasAttribute('data-newfile')).length : form.dataset.files;
     const typed = form.elements.new_playlist.value.trim();

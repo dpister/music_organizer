@@ -1,4 +1,4 @@
-{# Every online service: today's calls against the daily budget, and whether it answered the last time it was
+{# Every online service: what today used of the daily budget, and whether it answered the last time it was
    asked. "Check now" asks each one a small question (POST /services/check returns this block again). #}
 <div id="services">
   <div class="pagehead">
@@ -8,17 +8,17 @@
       <span class="idle">{{ icon('refresh-cw') }} Check now</span><span class="busy">Checking…</span></button>
   </div>
   <p class="muted small">A service is skipped for the day when its budget is used up, and for 5 minutes when it fails.
-    Hover over today's calls for the last minute and all-time counts.</p>
+    Hover over today's numbers for the last minute and all-time counts.</p>
   <div class="tablewrap"><table class="plain services">
-    <thead><tr><th>Service</th><th>Used for</th><th>Today's calls</th><th>Per minute</th><th>Limit based on</th><th>Status</th></tr></thead>
+    <thead><tr><th>Service</th><th>Used for</th><th>Today</th><th>Per minute</th><th>Limit based on</th><th>Status</th></tr></thead>
     {% for s in services %}
     <tr>
       <td><strong>{{ s.name }}</strong></td>
       <td class="muted small">{{ s.used_for }}</td>
       <td class="budget" title="{% if s.per_minute %}{{ s.last_minute }} of {{ s.per_minute }} calls in the last minute · {% endif %}{{ s.total }} calls in all">
         {% if s.per_day %}<progress value="{{ [s.today, s.per_day]|min }}" max="{{ s.per_day }}"
-          title="{{ s.today }} of {{ s.per_day }} calls today ({{ (100 * s.today / s.per_day)|round(1) }}%)"></progress>{% endif %}
-        <span class="small muted">{{ s.today }}{% if s.per_day %} / {{ s.per_day }}{% endif %}</span>
+          title="{{ s.today }} of {{ s.per_day }} {{ s.unit }} today ({{ (100 * s.today / s.per_day)|round(1) }}%)"></progress>{% endif %}
+        <span class="small {{ 'warn' if s.near else 'muted' }}"{% if s.near %} title="{{ 'Used up' if s.state == 'budget' else 'Nearly used up' }}: the budget starts again {{ s.resets|day_time }}"{% endif %}>{% if s.near %}{{ icon('triangle-alert') }} {% endif %}{{ s.today }}{% if s.per_day %} / {{ s.per_day }}{% endif %}{% if s.unit == 'units' %} units{% endif %}</span>
       </td>
       <td class="small muted">{{ s.per_minute or '' }}</td>
       <td class="muted small">{{ s.source }}</td>
@@ -26,7 +26,7 @@
         {% if s.state == 'up' %}<span class="pill good" title="It answered the last time it was asked"><span class="dot"></span>Up</span>
         {% elif s.state == 'down' %}<span class="pill bad" title="It failed the last time it was asked"><span class="dot"></span>Down</span>
         {% elif s.state == 'paused' %}<span class="pill bad" title="It failed and is skipped for a few minutes, so one outage doesn't slow down every song"><span class="dot"></span>Down</span>
-        {% elif s.state == 'budget' %}<span class="pill warnp" title="Today's budget of calls is used up: skipped until tomorrow"><span class="dot"></span>Budget used</span>
+        {% elif s.state == 'budget' %}<span class="pill warnp" title="Today's budget is used up: skipped until {{ s.resets|day_time }}"><span class="dot"></span>Budget used</span>
         {% else %}<span class="pill" title="Not asked yet since this was first tracked"><span class="dot hollow"></span>Unknown</span>{% endif %}
         <span class="small muted">{% if s.note %}{{ s.note }} · {% endif %}{% if s.when %}{{ s.when }}{% else %}never asked{% endif %}{% if s.state == 'paused' %} · skipped for {{ s.resumes_in or 1 }} min{% endif %}</span>
       </td>

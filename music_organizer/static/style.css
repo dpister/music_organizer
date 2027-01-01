@@ -580,7 +580,7 @@ button.htmx-request .busy { display: inline; }
 
 /* every page starts at the same height: its heading in a .pagehead as tall as one with a button (Playlists) */
 .pagehead { min-height: 33px; }
-main > p:first-child, #yt-ended + p { margin-top: 0; }
+main > p:first-child, #yt-notice + p { margin-top: 0; }
 
 /* song page: the Database / Data boxes */
 .dbbox > .row, .dbbox > form { margin: 14px 0; }
@@ -714,8 +714,11 @@ select { padding-left: 4px; }
 .dbconflict table { margin-top: 8px; }
 .dbconflict td { padding: 4px 16px 4px 0; vertical-align: middle; }
 .newlib { gap: 8px; }
-.tools-banner { gap: 6px; }
-.tools-banner .row { flex-wrap: wrap; align-items: center; gap: 8px; }
+/* A banner with buttons: they are at its right edge; a long text wraps beside them, not above them */
+.banner.row { flex-wrap: nowrap; }
+.banner.row > * { flex: none; }
+.banner.row > :first-child { flex: 1 1 auto; min-width: 0; }
+@media (max-width: 560px) { .banner.row { flex-wrap: wrap; } }
 button.link { background: none; border: 0; padding: 0; font: inherit; color: var(--muted); text-decoration: underline; cursor: pointer; }
 /* Settings → Shortcuts: one line per shortcut (path, remove button); a folder field. */
 .setpanel .box { min-width: 0; }  /* a long path wraps instead of widening the box (a fieldset's min-width) */
@@ -855,6 +858,7 @@ table.untracked td { vertical-align: middle; }
 .stack .chip.pick:has(:checked) { border-color: var(--accent); }
 .navcount { position: absolute; left: calc(100% - 3px); top: -7px; min-width: 15px; padding: 0 4px; border-radius: 8px; font-size: 10px;
   font-weight: 700; line-height: 15px; text-align: center; color: #fff; background: var(--accent); }  /* at the text's top right corner */
+.navmark { position: absolute; left: calc(100% - 2px); top: -7px; font-size: 13px; line-height: 15px; color: var(--warn); }
 #untracked h4 { margin: 14px 0 0; font-size: 15px; }
 #untracked h4 .small { font-weight: 400; margin-left: 4px; }
 #untracked .stack > p { margin: 0; }
@@ -887,4 +891,5 @@ a.btnlike:hover { text-decoration: none; border-color: var(--g500); }
 .filterpart .n { margin-left: auto; padding-left: 16px; font-size: 12px; color: var(--muted); }
 .filterbtns { border-top: 1px solid var(--g800); padding-top: 10px; }
 /* room for the numbers at Library and Import (up to three digits) */
-.top nav a:has(> .navcount:not([hidden])) { margin-right: 12px; }
+.top nav a:has(> .navcount:not([hidden]), > .navmark:not([hidden])) { margin-right: 12px; }
+table.services .budget .warn { color: var(--warn); }

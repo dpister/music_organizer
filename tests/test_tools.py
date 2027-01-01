@@ -261,4 +261,4 @@ def test_no_banner_when_both_are_found(env, monkeypatch):
     monkeypatch.setattr(tools.shutil, "which", lambda name: f"C:/bin/{name}.exe")
     with TestClient(app) as client:
         page = client.get("/").text
-    assert "wasn't found" not in page and "tools-banner" not in page
+    assert "wasn't found" not in page

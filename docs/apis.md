@@ -35,7 +35,8 @@ Not a service of the app: the launcher's daily `pip install -U yt-dlp[default]` 
 
 ## Limits
 At or below what each service publishes; "ours" where nothing is published. Per minute = rolling 60 s; the daily budget
-resets at local midnight (also while running). A call waits for the gap and the per-minute limit; it is never dropped.
+resets at local midnight (also while running), the YouTube Data API's at midnight in California, as Google's
+(`http.resets_at`). A call waits for the gap and the per-minute limit; it is never dropped.
 `http.acquire` reserves the next free slot under its lock and waits outside it: a wait for one service never holds
 up a call to another. The limits are per computer (IP address, key), not per connection: threads share them.
 
@@ -52,13 +53,17 @@ up a call to another. The limits are per computer (IP address, key), not per con
 | AnisongDB | 1 s | 40 | 3 000 | ours |
 | VocaDB | 1 s | 40 | 2 000 | ours |
 | YouTube (yt-dlp) | 2 s | 25 | 3 000 | ours (avoids blocks) |
-| YouTube Data API | 0.2 s | 60 | 1 000 | 10 000 units/day per project; read 1 unit per 50 entries, insert/delete 50; 2 or more before a job changes your playlists (channel, owners) |
+| YouTube Data API | 0.2 s | 60 | 10 000 units | 10 000 units/day per project; read 1 unit per 50 entries, insert/delete 50; 2 or more before a job changes your playlists (channel, owners) |
 | Cover images | 0.2 s | 200 | 20 000 | ours |
 | GitHub | 2 s | 10 | 50 | 60 / h without account |
 | Wayback Machine | 1 s | 15 | 500 | ours (slows busy clients) |
 | other | 1 s | 30 | 1 000 | default |
 
 AniList and iTunes set the pace of a full search (a few seconds per song).
+
+**Units** (`Limit.units`): the YouTube Data API's budget counts what a call costs (`cost` of `get_bytes` / `acquire`), not calls.
+Signing in, a new access token and *Check now* cost none. A call that costs more than is left isn't made. The count is this
+computer's; the quota holds for the Google app on all computers, so Google's "quota exceeded" sets it to used up (`http.used_up`).
 
 ## Failures
 - Daily budget used: `LimitReached`, the service is skipped until tomorrow; the check goes on with the others.
@@ -92,7 +97,9 @@ AniList and iTunes set the pace of a full search (a few seconds per song).
 - **Check now** (`http.check_all`): every `probe` at once; 429/503 retried twice (≤ 3 s; MusicBrainz sends occasional
   503s); an answer ends a pause, a failure starts one; counted; skipped when the budget is used. YouTube and cover
   images are only checked this way.
-- The page (`http.status_report`): today's calls against the budget, per-minute limit, basis, state; hover: last
+- **Nearly used up** (`http.near_limit`, from `NEAR_LIMIT` = 80 % of a day's budget): a triangle at "Services" in the navigation bar,
+  with the numbers on hover, and at the service on the page. Per-minute limits don't count: LibSync waits for them.
+- The page (`http.status_report`): today's calls or units against the budget, per-minute limit, basis, state; hover: last
   minute and all time. `http.is_down(provider)`: paused or out of budget.
 
 ## What is sent

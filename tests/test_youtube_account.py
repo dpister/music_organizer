@@ -36,7 +36,7 @@ def google(monkeypatch):
     asked: list[tuple] = []
 
     def get_bytes(url, provider, min_interval=0.0, data=None, accept="*/*", breaker=True,
-                  content_type="application/json", headers=None, method=None):
+                  content_type="application/json", headers=None, method=None, cost=1):
         assert provider == "youtube_api"
         method = method or ("POST" if data is not None else "GET")
         if url in (yt.TOKEN, yt.REVOKE):

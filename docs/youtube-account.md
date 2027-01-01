@@ -73,6 +73,15 @@ but also for a job of one song, and without *Close* or Esc (`data-must`): it sta
 - Not asked: signed out by you, limit used up, no connection, a refusal; and buttons that don't start a job (*Replace Video on
   YouTube* of one song says that you have to sign in again).
 
+## Units
+Google allows 10 000 units a day ([apis.md](apis.md#limits)). The confirmation of an action that changes YouTube says what it
+needs, once the answers say that YouTube changes too (`data-confirm-cost` → `/youtube-cost`, `services/youtube_units.py`):
+- **Enough:** a grey line for several songs, nothing for one.
+- **Not enough:** a yellow line: what is left, until when, and for about how many songs it is enough. The action can be
+  started all the same; the songs it isn't enough for stay as they are.
+- An estimate: the job's own steps, without what is so already by the last check of the playlists, and the reading of the playlists.
+- Not in it: *Undo for all* (LibSync only) and *Replace Video on YouTube* of one song, unless it asks for another reason.
+
 ## Replacing a video
 - **Locally** (*Replace source link locally*): LibSync only. The old video becomes untracked; the song *Not in playlist*.
 - **On YouTube:** in every playlist the song is in that still has one of its old videos, the new video is inserted at
@@ -96,9 +105,12 @@ your own Google app (steps in Settings); quota (10 000 units/day) and limits are
   is asked at sign-in, when Settings opens, by *Test again*, in the daily account check and on *Check now*, and when the
   owner of a playlist isn't known yet (after an import or a new link: `app.read_owners`). An unknown owner greys out
   nothing.
-- **Ended** (`invalid_grant`): noted by whatever call finds it (`_token`); every page shows a banner (`_youtube_ended.html`)
+- **Ended** (`invalid_grant`): noted by whatever call finds it (`_token`); every page shows a banner (`_youtube_notice.html`)
   until you sign in again or close it. No connection, a busy Google or a used-up quota (`AccountError.passing`) change
   nothing that is known.
+- **About to end** (`ends_soon`, a day before): the same banner says when, on every page, with *Sign in again* (the 7 days
+  start again) and *Close* (for this sign-in; the banner that it has ended still comes). "Ends" if Google named the end, else
+  "may end", and that never again once a sign-in with this Google app outlived the 7 days (`outlived`, then `lasts`).
 - **7 days:** LibSync can't tell a "Testing" sign-in from a lasting one, so it asks once when 7 days are over
   (`check_ended`, `app.watch_sign_in` looks every 10 minutes and at app start; a new access token, no quota). Still valid:
   not asked again. If Google names an end (`refresh_token_expires_in`), that counts, and Settings shows it.

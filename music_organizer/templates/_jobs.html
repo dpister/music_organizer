@@ -29,5 +29,5 @@
 </div>
 {% endfor %}
 <span hidden class="silent-services" data-silent="{{ silent_services()|tojson|forceescape }}"></span>{# "Search anyway?" (base.html, data-asks) #}
-{# the numbers at "Library" and "Import" in the navigation bar, kept up to date with the panel #}
-{% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% include "_offline.html" %}{% endwith %}
+{# the numbers at "Library" and "Import" and the mark at "Services" in the navigation bar, kept up to date with the panel #}
+{% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% include "_services_badge.html" %}{% include "_offline.html" %}{% endwith %}

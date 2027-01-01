@@ -31,6 +31,8 @@ SCOPE = "https://www.googleapis.com/auth/youtube"  # Google has no narrower one 
 ENABLE_API = "https://console.cloud.google.com/apis/library/youtube.googleapis.com"
 SIGN_IN_MINUTES = 15
 TESTING_ENDS = timedelta(days=7, minutes=1)  # Google ends the sign-ins of an app in "Testing" after 7 days
+WARN_BEFORE = timedelta(days=1)  # the banner that the sign-in is about to end (ends_soon)
+READ, CHANGE = 1, 50  # units of the 10 000 a day: a request that reads, one that adds or removes a video
 
 _lock = threading.Lock()
 _file_lock = threading.Lock()  # reading the sign-in's file and writing it back
@@ -58,7 +60,8 @@ def account(cfg: Config) -> dict | None:
     """Who is signed in; None: nobody (or with another Google app than the one in the settings).
     {"channel", "channel_id", "problem": why the sign-in doesn't work, "ended": Google ended it, "notice_closed",
     "editable" / "foreign": the ids of the imported playlists of this channel / of other ones (in neither: not known
-    yet), "signed_in": when, "ends": when Google said it ends, "outlived": it still worked after TESTING_ENDS}"""
+    yet), "signed_in": when, "ends": when Google said it ends, "outlived": it still worked after TESTING_ENDS,
+    "lasts": one before it with this Google app did, "soon_closed": you closed the banner that it is about to end}"""
     try:
         data = json.loads(_file().read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -108,8 +111,10 @@ def finish(cfg: Config, code: str, state: str, error: str = "", playlists: list[
     ends = float(tokens.get("refresh_token_expires_in") or 0)  # (Google promises it only for time-limited access)
     now = datetime.now()
     with _file_lock:
+        before = account(cfg) or {}
+        lasts = not before.get("ended") and (before.get("outlived") or before.get("lasts"))
         _save({"client_id": cfg.google_client_id.strip(), "refresh_token": tokens["refresh_token"],
-               "signed_in": _stamp(now)} | ({"ends": _stamp(now + timedelta(seconds=ends))} if ends else {}))
+               "signed_in": _stamp(now)} | ({"lasts": True} if lasts else {}) | ({"ends": _stamp(now + timedelta(seconds=ends))} if ends else {}))
     return refresh_account(cfg, list(playlists))
 
 
@@ -148,7 +153,7 @@ def _stamp(when: datetime) -> str:
 
 def _post(url: str, form: dict[str, str]) -> bytes:
     return http.get_bytes(url, "youtube_api", data=urlencode(form).encode(), breaker=False,
-                          content_type="application/x-www-form-urlencoded")
+                          content_type="application/x-www-form-urlencoded", cost=0)  # (Google's sign-in, not the Data API)
 
 
 def _token(cfg: Config, form: dict[str, str]) -> dict:
@@ -209,7 +214,8 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
     try:
         answer = http.get_bytes(f"{API}{what}?{urlencode(params)}", "youtube_api", breaker=False, method=method,
                                 data=json.dumps(body).encode() if body is not None else None,
-                                accept="application/json", headers={"Authorization": f"Bearer {token}"})
+                                accept="application/json", headers={"Authorization": f"Bearer {token}"},
+                                cost=READ if method == "GET" else CHANGE)
         return json.loads(answer) if answer else {}  # (nothing after a DELETE)
     except urllib.error.HTTPError as e:
         if e.code == 401 and kept:  # the kept access token no longer counts: nothing was done, a new one tells why
@@ -220,6 +226,7 @@ def call(cfg: Config, what: str, params: dict[str, str], method: str = "GET", bo
             raise AccountError("The YouTube Data API is still switched off in your Google project (step 3). "
                                "After switching it on, Google needs a few minutes.") from e
         if reason in ("quotaExceeded", "dailyLimitExceeded"):
+            http.used_up("youtube_api")
             raise AccountError(LIMIT_USED_UP, passing=True) from e
         raise AccountError(f"YouTube answered: {message or e.code}", reason, passing=_busy(e),
                            refused=not _busy(e) and e.code != 401) from e
@@ -387,7 +394,21 @@ def check_ended(cfg: Config) -> None:
     _update(cfg, token, **({"outlived": True} if since else {"signed_in": _stamp(datetime.now())}))
 
 
-def close_notice(cfg: Config) -> None:
-    """You closed the notice that this sign-in has ended."""
+def ends_soon(who: dict | None) -> tuple[datetime, bool] | None:
+    """(when, is that sure?) if the sign-in ends within WARN_BEFORE. Not sure: Google named no end, and it may be a lasting
+    one; never said again once one of this Google app has outlived the 7 days."""
+    if not who or who.get("ended") or who.get("problem"):
+        return None
+    if who.get("ends"):
+        at, sure = datetime.fromisoformat(who["ends"]), True
+    elif who.get("signed_in") and not who.get("outlived") and not who.get("lasts"):
+        at, sure = datetime.fromisoformat(who["signed_in"]) + TESTING_ENDS, False
+    else:
+        return None
+    return (at, sure) if timedelta(0) < at - datetime.now() <= WARN_BEFORE else None
+
+
+def close_notice(cfg: Config, soon: bool = False) -> None:
+    """You closed the notice that this sign-in has ended (soon: is about to end)."""
     if (who := account(cfg)) is not None:
-        _update(cfg, who["refresh_token"], notice_closed=True)
+        _update(cfg, who["refresh_token"], **{"soon_closed" if soon else "notice_closed": True})

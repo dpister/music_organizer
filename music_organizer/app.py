@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos
+from music_organizer.services import automatic, connection, duplicates, history, jobs, library_dir, outages, replay, search, search_log, sign_in, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -254,11 +254,12 @@ CONFIRMS = {
 
 
 def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete", options: list[dict] = (),
-                  one: tuple | None = None, changes: dict | None = None, left: str = "") -> Markup:
+                  one: tuple | None = None, changes: dict | None = None, left: str = "", cost: dict | None = None) -> Markup:
     """The attributes that make a form or button ask first (the confirmation window in templates/base.html).
     options: tick boxes in that window (confirm_option); the answers are sent along. one: the same five, and left, for a
     single selected song (the Actions box). left: what isn't changed, set apart (YouTubeAccess.left_out). changes: a table of what changes under the tick boxes, {"cols": [the two
-    columns], "rows": [[what, first, second, after, {tick box: after when ticked} or None]]}."""
+    columns], "rows": [[what, first, second, after, {tick box: after when ticked} or None]]}. cost: what to ask /youtube-cost for the line about YouTube's
+    daily limit: {"action", ...}; without "ids": the selected songs."""
     attrs = Markup('data-confirm="{}" data-confirm-text="{}" data-confirm-note="{}" data-confirm-ok="{}"').format(title, text, note, ok)
     if left:
         attrs += Markup(' data-confirm-left="{}"').format(left)
@@ -266,6 +267,8 @@ def confirm_attrs(title: str, text: str = "", note: str = "", ok: str = "Delete"
         attrs += Markup(' data-confirm-options="{}"').format(json.dumps(list(options)))
     if changes:
         attrs += Markup(' data-confirm-changes="{}"').format(json.dumps(changes))
+    if cost:
+        attrs += Markup(' data-confirm-cost="{}"').format(json.dumps(cost))
     return attrs + (Markup(' data-confirm-one="{}"').format(json.dumps(_question(one))) if one else "")
 
 
@@ -283,6 +286,8 @@ class YouTubeAccess:
     why: str = ""
     foreign: frozenset[str] = frozenset()  # YouTube's ids of the imported playlists of other channels
     ended: bool = False  # Google ended the sign-in and you didn't close the notice about it
+    ends: datetime | None = None  # it ends within a day (youtube_account.ends_soon), and you didn't close that notice
+    ends_sure: bool = False
 
     def for_playlist(self, pl: Playlist) -> str:
         if self.why or youtube_account.playlist_id(pl.origin_url) not in self.foreign:
@@ -353,7 +358,8 @@ def youtube_access(c: Config) -> YouTubeAccess:
                              ended=not who.get("notice_closed"))
     if who.get("problem"):
         return YouTubeAccess("the YouTube sign-in doesn't work: see Settings, This computer")
-    return YouTubeAccess("", frozenset(who.get("foreign") or ()))
+    ends, sure = (None if who.get("soon_closed") else youtube_account.ends_soon(who)) or (None, False)
+    return YouTubeAccess("", frozenset(who.get("foreign") or ()), ends=ends, ends_sure=sure)
 
 
 def confirm_option(name: str, label: str, ticked: bool = False, why_not: str = "", left: str = "") -> dict:
@@ -389,14 +395,24 @@ def playlist_question(pl: Playlist, what: str, add: bool, yt: YouTubeAccess, r: 
 def ask_playlist(pl: Playlist, add: bool, yt: YouTubeAccess, r: dict | None = None) -> Markup:
     """playlist_question on a button that adds or removes. r: the song (track_view), None: the selected songs."""
     question, one = _playlist_questions(pl, add, yt, r)
-    return confirm_attrs(*question, one=one) + (Markup(" data-confirm-adds") if add else "") if question else Markup("")
+    return confirm_attrs(*question, one=one, cost=_playlist_cost(pl, add, r)) + (Markup(" data-confirm-adds") if add else "") if question else Markup("")
+
+
+def _playlist_cost(pl: Playlist, add: bool, r: dict | None) -> dict:
+    return {"action": "playlist_add" if add else "playlist_remove", "playlist_id": pl.id} | _ids(r)
+
+
+def _ids(r: dict | None) -> dict:
+    """confirm_attrs' cost: this song (track_view), None: the selected ones."""
+    return {"ids": [r["t"].id]} if r else {}
 
 
 def ask_playlist_box(pl: Playlist, yt: YouTubeAccess, r: dict | None = None) -> Markup:
     """playlist_question on a tick box: unticking it removes, ticking it adds (data-confirm-tick)."""
     attrs, (add, one) = ask_playlist(pl, False, yt, r), _playlist_questions(pl, True, yt, r)
     if add:
-        attrs += Markup(' data-confirm-tick="{}"').format(json.dumps(_question(add) | ({"one": _question(one)} if one else {})))
+        attrs += Markup(' data-confirm-tick="{}"').format(json.dumps(
+            _question(add) | {"cost": _playlist_cost(pl, True, r)} | ({"one": _question(one)} if one else {})))
     return attrs
 
 
@@ -440,7 +456,8 @@ def ask_local_only(yt: YouTubeAccess, on: bool, r: dict | None = None) -> Markup
         return (f"Remove the local only mark{'s' if many else ''}?", f"{what} {'need' if many else 'needs'} a video again.", "",
                 N_LOCAL_ONLY[on],
                 [confirm_option("youtube", f"Also add {it} to your YouTube playlist{s}{names} (at the end)", why_not=why, left=left)])
-    attrs = confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
+    cost = {"action": "local_only" if on else "local_only_off"} | _ids(r)
+    attrs = confirm_attrs(*question(False), cost=cost) if r else confirm_attrs(*question(True), one=question(False), cost=cost)
     return attrs if on else attrs + Markup(" data-confirm-adds")
 
 
@@ -464,7 +481,8 @@ def ask_delete_song(yt: YouTubeAccess, r: dict | None = None) -> Markup:
         text = (f"They leave the library and their playlists. {its} names, hints, history and covers are lost." if many else
                 f"{f'“{r['t'].title}”' if r else 'It'} leaves the library and its playlists. {its} names, hints, history and cover are lost.")
         return f"Delete {'the selected songs' if many else 'this song' if r else 'the selected song'}?", text, note, f"Delete Song{s}", options
-    return confirm_attrs(*question(False)) if r else confirm_attrs(*question(True), one=question(False))
+    cost = {"action": "song_delete"} | _ids(r)
+    return confirm_attrs(*question(False), cost=cost) if r else confirm_attrs(*question(True), one=question(False), cost=cost)
 
 
 def merge_youtube(session: Session, keep: Track, other: Track, yt: YouTubeAccess) -> tuple[dict[int, dict], list[str]]:
@@ -558,7 +576,7 @@ def _merge_ask(session: Session, k: dict, o: dict, kn: str, on: str, yt: YouTube
         rows.append(["History", f"{theirs['history']} entries", f"{mine['history']} entries",
                      f"{mine['history'] + 1} entries, those of {on} under the merge"])
     text = f"{_cap(on)} becomes part of {kn}. {_cap(kn)} stays in the playlists of both songs. There is no undo."
-    return confirm_attrs(f"Merge {on} into {kn}?", text, "", "Merge", options,
+    return confirm_attrs(f"Merge {on} into {kn}?", text, "", "Merge", options, cost={"action": "dup_merge", "ids": [keep.id, other.id]},
                          changes={"cols": [_cap(on), _cap(kn)], "rows": [[*row, None][:5] for row in rows]})
 
 
@@ -585,6 +603,7 @@ templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
                              local_only_lists=local_only_lists, has_cookies=has_cookies, OWN_ENTRY_HELP=OWN_ENTRY_HELP, entry_url=musicdb.entry_url,
                              outage=outages.state, sign_in_question=sign_in.state, silent_services=lambda: silent_services(), offline=connection.banner,
+                             near_limit=http.near_limit,
                              search_needs=lambda t, c: " ".join(search_needs([t], c)),
                              has_entry=has_entry, can_approve_db=lambda t: can_approve_db(t), unverified=verified.lines, running_job=jobs.running_label, can_restart=server.under_launcher,
                              # changes whenever style.css changes, so browsers never use a stale cached copy
@@ -625,6 +644,11 @@ def ago(when: datetime) -> str:
     return "just now"
 
 
+def day_time(when: datetime) -> str:
+    """'today at 14:30', 'tomorrow at 09:00' (local time, within a day)."""
+    return f"{'today' if when.date() == datetime.now().date() else 'tomorrow'} at {when.strftime('%H:%M')}"
+
+
 def silent_services() -> dict[str, str]:
     """The services that didn't respond a moment ago, in words: a search of one song that needs one asks first
     (templates/base.html, data-asks). Without an internet connection it isn't started anyway (connection.require)."""
@@ -662,7 +686,7 @@ def library_count() -> int:
 
 
 templates.env.globals.update(untracked_count=untracked_count, library_count=library_count, country_label=countries.label)
-templates.env.filters["ago"] = ago
+templates.env.filters.update(ago=ago, day_time=day_time)
 templates.env.globals.update(incomplete_message=search_log.message, search_log=search_log.view)
 
 
@@ -2108,7 +2132,7 @@ def _not_swapped(old_in: list[Playlist]) -> str:
     return f"{_quoted([pl.name for pl in old_in])}: {youtube_access(cfg()).why_none(old_in)}" if old_in else NOT_IN_PLAYLIST
 
 
-def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the song's video") -> dict:
+def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the song's video", track_id: int = 0) -> dict:
     """What Replace Video on YouTube says. playlists: those with an old video of the song. {"tip", "off": why it isn't
     possible, "left": the playlists it leaves alone (not_changed), "ask": the confirmation, only if there are some}."""
     mine, theirs = yt.split(playlists)
@@ -2117,7 +2141,8 @@ def swap_help(yt: YouTubeAccess, playlists: list[Playlist], this: str = "the son
     left = "" if off else not_changed(theirs)
     undo = "Undo in the History can take it back on YouTube too"
     return {"off": off, "left": left, "tip": f"{text} {left} {undo}".replace("  ", " "),
-            "ask": confirm_attrs("Replace the video on YouTube?", text, f"{undo}.", "Replace Video", left=left) + Markup(" data-confirm-adds")
+            "ask": confirm_attrs("Replace the video on YouTube?", text, f"{undo}.", "Replace Video", left=left,
+                                 cost={"action": "video_youtube", "ids": [track_id]} if track_id else None) + Markup(" data-confirm-adds")
             if left else ""}
 
 
@@ -2618,7 +2643,69 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
                             why_not=yt.why_none(list(lists.values())), left=yt.left_out(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
                          "The song goes back to how it was before; if you also undo it on YouTube and YouTube refuses, nothing changes.",
-                         "", ACTIONS["history_undo"][1], [option])
+                         "", ACTIONS["history_undo"][1], [option], cost={"action": "undo", "ids": [e["a"].id]})
+
+
+def _youtube_changes(session: Session, action: str, ids: list[int], pl: Playlist | None) -> list[dict[int, int]]:
+    """What the action would change on YouTube, for each of its songs: {playlist: videos added or removed}. ids: the
+    songs; undo: the History entries; untracked_delete: the rows; dup_merge: the song that stays and the other one."""
+    there = youtube_units.places(session)
+    if action == "undo":
+        return [youtube_units.changes(undo_steps(session, act), there) for i in ids if (act := session.get(Action, i))]
+    if action == "untracked_delete":
+        return [dict.fromkeys((p.id for p in item.playlists), 1) for item in untracked.listed(session, cfg(), names=False)
+                if item.row.kind == "video" and item.row.id in set(ids)]
+    tracks = [t for i in ids if (t := session.get(Track, i))]
+    if action == "dup_merge":
+        if len(tracks) != 2:
+            return []
+        plan, _foreign = merge_youtube(session, *tracks, youtube_access(cfg()))
+        return [{pid: bool(step["insert"]) + len(step["remove"]) for pid, step in plan.items()}]
+    if action == "video_youtube":
+        return [_swap_changes(session, t) for t in tracks]
+    if action in ("playlist_add", "playlist_remove"):
+        steps = (lambda t: _playlist_steps(session, t, pl, action == "playlist_add")) if pl is not None else (lambda _t: [])
+    elif action == "song_delete":
+        steps = lambda t: _delete_steps(session, t)  # noqa: E731
+    elif action in ("local_only", "local_only_off"):
+        steps = lambda t: _local_only_steps(session, t, action == "local_only") if SONG_ACTIONS[action].when(t) else []  # noqa: E731
+    else:
+        _404()
+    return [youtube_units.changes(steps(t), there) for t in tracks]
+
+
+def _swap_changes(session: Session, track: Track) -> dict[int, int]:
+    """Replace Video on YouTube: the new video in, the old ones out."""
+    src = preferred_source(session, track)
+    if src is None or src.platform != "youtube" or not src.alive:
+        return {}
+    has = untracked.on_youtube(session, track).get(src.external_id, [])
+    return {pl.id: (pl.id not in has) + len(old) for pl, old in untracked.replaceable(session, track, src)}
+
+
+@app.post("/youtube-cost")
+def youtube_cost(session: SessionDep, action: Annotated[str, Form()], ids: Annotated[str, Form()] = "",
+                 playlist_id: Annotated[int, Form()] = 0):
+    """Asked by the confirmation window of an action that changes YouTube (templates/base.html): what it needs of today's
+    units. {"text": "" if there is nothing to say, "short": they aren't enough}. ids: "3,5,8"."""
+    access = youtube_access(cfg())
+    if access.why:
+        return {"text": "", "short": False}
+    songs = _youtube_changes(session, action, [int(i) for i in ids.split(",") if i.isdecimal()], session.get(Playlist, playlist_id))
+    mine = {pl.id: pl for pl in access.split(list(session.exec(select(Playlist))))[0] if not pl.only_here}
+    need = youtube_units.estimate(songs, mine, read_each=action == "video_youtube")
+    return {"text": cost_text(need, "video" if action == "untracked_delete" else "song"), "short": need.units > need.left}
+
+
+def cost_text(need: youtube_units.Estimate, thing: str = "song") -> str:
+    """The line of the confirmation about the YouTube Data API's daily limit; for a single song only if the limit isn't enough."""
+    units, left = f"{-(-need.units // 10) * 10:,}", f"{need.left // 10 * 10:,}"
+    if need.units <= need.left:
+        return f"Needs about {units} of the {left} units that are left of the YouTube Data API's daily limit." if need.songs > 1 else ""
+    text = f"The YouTube Data API's limit isn't enough: this needs about {units} units, and {left} are left until {day_time(http.resets_at('youtube_api'))}."
+    if need.songs == 1 or not need.enough:
+        return text
+    return f"{text} That is enough for about {need.enough} of {need.songs} {thing}s."
 
 
 def undo_entry(session: Session, act: Action, batch: str = "") -> str:
@@ -2666,6 +2753,12 @@ def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[
     return _back(track_id, note=note)
 
 
+def undo_steps(session: Session, act: Action) -> list[Step]:
+    """The YouTube steps of a History entry reversed, newest first."""
+    return [Step(x["playlist_id"], x["video_id"], x["op"] == "remove", x.get("position") if x["op"] == "remove" else None)
+            for x in history.youtube_steps(session, act)]
+
+
 def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int], batch: str) -> str:
     """Undo of History entries ({song: entry}), on YouTube first: each YouTube step reversed, newest first (a video LibSync
     added is taken out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
@@ -2682,8 +2775,7 @@ def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int]
             return None
         if problem := history.undo_problem(s, act):
             raise Refused(problem)
-        return [Step(x["playlist_id"], x["video_id"], x["op"] == "remove", x.get("position") if x["op"] == "remove" else None)
-                for x in history.youtube_steps(s, act)]
+        return undo_steps(s, act)
 
     def change(s: Session, track: Track, note) -> None:
         new = history.undo(s, entry(s, track), batch, in_job=True)
@@ -4012,13 +4104,14 @@ def youtube_status(request: Request):
 
 @app.get("/app/youtube/notice", response_class=HTMLResponse)
 def youtube_notice(request: Request):
-    """The banner of every page: Google ended the sign-in."""
-    return render(request, "_youtube_ended.html")
+    """The banner of every page: Google ended the sign-in, or does within a day."""
+    return render(request, "_youtube_notice.html")
 
 
 @app.post("/app/youtube/notice/close", response_class=HTMLResponse)
-def youtube_notice_close(request: Request):
-    youtube_account.close_notice(cfg())
+def youtube_notice_close(request: Request, soon: Annotated[bool, Form()] = False):
+    """soon: the banner was the one that the sign-in is about to end; the one that it has ended comes all the same."""
+    youtube_account.close_notice(cfg(), soon)
     return youtube_notice(request)
 
 

@@ -23,7 +23,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from functools import lru_cache, wraps
 
 from music_organizer.metadata import answers
@@ -43,6 +43,7 @@ class Limit:
     per_minute: int | None       # rolling 60 s window
     per_day: int | None          # our own daily budget
     source: str                  # where the limit comes from
+    units: bool = False          # per_day counts the units a call costs (acquire's `cost`), and Google's day
 
 
 # Published limits where they exist; otherwise conservative ones (marked "ours").
@@ -57,13 +58,14 @@ LIMITS: dict[str, Limit] = {
     "ann": Limit(1.0, 50, 2000, "Anime News Network: ours (1 / second)"),
     "anisongdb": Limit(1.0, 40, 3000, "AnisongDB: ours (no published limit; 1 / second)"),
     "youtube": Limit(2.0, 25, 3000, "YouTube via yt-dlp: ours (polite, avoids blocks)"),
-    "youtube_api": Limit(0.2, 60, 1000, "YouTube Data API: 10 000 units / day; ours (reading costs 1 unit, adding or removing a video 50)"),
+    "youtube_api": Limit(0.2, 60, 10000, "YouTube Data API: 10 000 units / day (reading costs 1 unit, adding or removing a video 50)", units=True),
     "images": Limit(0.2, 200, 20000, "Cover images (CDNs, Cover Art Archive): ours"),
     "github": Limit(2.0, 10, 50, "GitHub: 60 API requests / hour without an account; ours (a few per download)"),
     "archive": Limit(1.0, 15, 500, "Wayback Machine: ours (no published limit; it slows down busy clients)"),
     "vocadb": Limit(1.0, 40, 2000, "VocaDB: ours (no published limit; 1 / second)"),
 }
 DEFAULT_LIMIT = Limit(1.0, 30, 1000, "ours")
+NEAR_LIMIT = 0.8  # the part of a day's budget from which on the pages warn (near_limit)
 
 # Services whose certificate chain Python's strict check (on by default since 3.13) refuses although it is valid:
 # archive.org's GoDaddy intermediate certificate doesn't mark its CA flag as critical. The chain and the host name
@@ -134,7 +136,8 @@ _lock = threading.RLock()
 _last_call: dict[str, float] = {}
 _recent: dict[str, deque] = {}       # timestamps of calls in the last minute
 _down_until: dict[str, float] = {}
-_usage: dict = {}                    # {"date": "2026-11-29", "calls": {provider: n}, "total": {provider: n}}
+_usage: dict = {}                    # {"date": "2026-11-29", "calls": {provider: n}, "total": {provider: n},
+                                     #  "units": {provider: {"date": Google's day, "spent": n}}}  (Limit.units)
 _usage_path = None
 _unsaved = 0
 
@@ -282,6 +285,72 @@ def _limit(provider: str) -> Limit:
     return LIMITS.get(provider, DEFAULT_LIMIT)
 
 
+def _pacific(now: datetime) -> datetime:
+    """`now` (UTC) as the clock in California shows it: Google's quota day begins at midnight there. By the rule of the
+    US (summer time from the second Sunday of March to the first of November, 2:00), as Windows has no time zone data
+    for Python."""
+    def sunday(month: int, nth: int, hour: int) -> datetime:
+        first = datetime(now.year, month, 1, hour, tzinfo=UTC)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+    summer = sunday(3, 2, 10) <= now < sunday(11, 1, 9)
+    return (now - timedelta(hours=7 if summer else 8)).replace(tzinfo=None)
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def resets_at(provider: str) -> datetime:
+    """When the day's budget starts again, in local time: at local midnight, or at midnight in California (Limit.units)."""
+    if not _limit(provider).units:
+        return datetime.combine(date.today() + timedelta(days=1), datetime.min.time())
+    now = _now().replace(minute=0, second=0, microsecond=0)
+    today = _pacific(now).date()
+    while _pacific(now).date() == today:
+        now += timedelta(hours=1)
+    return now.astimezone().replace(tzinfo=None)
+
+
+def _spent(provider: str) -> int:
+    """How much of the day's budget is used: calls, or units. (_lock held, usage loaded.)"""
+    if not _limit(provider).units:
+        return _usage["calls"].get(provider, 0)
+    kept = _usage["units"].get(provider) or {}
+    return kept.get("spent", 0) if kept.get("date") == _pacific(_now()).date().isoformat() else 0
+
+
+def _spend(provider: str, spent: int) -> None:
+    _usage["units"][provider] = {"date": _pacific(_now()).date().isoformat(), "spent": spent}
+
+
+def used_up(provider: str) -> None:
+    """The service itself says that the day's units are used up (also by another computer with the same Google app)."""
+    with _lock:
+        _load_usage()
+        _spend(provider, _limit(provider).per_day or 0)
+
+
+def left_today(provider: str) -> int | None:
+    """What is left of the day's budget (calls or units); None: it has none."""
+    lim = _limit(provider)
+    with _lock:
+        _load_usage()
+        return None if lim.per_day is None else max(0, lim.per_day - _spent(provider))
+
+
+def _near(lim: Limit, spent: int) -> bool:
+    return lim.per_day is not None and spent >= NEAR_LIMIT * lim.per_day
+
+
+def near_limit() -> list[dict]:
+    """The services whose day's budget is nearly or all used (the mark at "Services" in the navigation bar)."""
+    with _lock:
+        _load_usage()
+        return [{"name": service.name, "today": _spent(key), "per_day": _limit(key).per_day,
+                 "unit": "units" if _limit(key).units else "calls"}
+                for key, service in SERVICES.items() if _near(_limit(key), _spent(key))]
+
+
 def _usage_file():
     from music_organizer.config import local_dir  # noqa: PLC0415
     return local_dir() / "api_usage.json"  # per computer: the limits count per computer / IP
@@ -298,6 +367,7 @@ def _load_usage() -> None:
             _usage = {}
     _usage.setdefault("calls", {})
     _usage.setdefault("total", {})
+    _usage.setdefault("units", {})
     # a new day: today's counts start again (also while the app keeps running over midnight)
     if _usage.get("date") != date.today().isoformat():
         _usage["date"] = date.today().isoformat()
@@ -317,8 +387,9 @@ def save_usage() -> None:
             pass
 
 
-def acquire(provider: str, min_interval: float = 0.0) -> None:
-    """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used.
+def acquire(provider: str, min_interval: float = 0.0, cost: int = 1) -> None:
+    """Wait until a call to `provider` is allowed and count it. Raises LimitReached if today's budget is used (or too
+    little of it is left). cost: its units, where the budget is counted in them (Limit.units).
     The next free slot is reserved under the lock and waited for outside it: a wait for one provider never holds
     up a call to another (or another thread's later slot of the same one). Never with the database write lock
     held (services/replay.py)."""
@@ -328,8 +399,9 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
     gap = max(min_interval, lim.min_interval)
     with _lock:
         _load_usage()
-        if lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day:
-            raise LimitReached(f"{provider}: daily budget of {lim.per_day} calls used")
+        spent, cost = _spent(provider), cost if lim.units else 1
+        if lim.per_day is not None and spent + cost > lim.per_day:
+            raise LimitReached(f"{provider}: daily budget of {lim.per_day} {'units' if lim.units else 'calls'} used")
         recent = _recent.setdefault(provider, deque())  # the slots taken, in order (some may lie ahead)
         now = time.monotonic()
         while recent and now - recent[0] > 60:
@@ -341,6 +413,8 @@ def acquire(provider: str, min_interval: float = 0.0) -> None:
         recent.append(at)
         _usage["calls"][provider] = _usage["calls"].get(provider, 0) + 1
         _usage["total"][provider] = _usage["total"].get(provider, 0) + 1
+        if lim.units:
+            _spend(provider, spent + cost)
         _calls_now(provider)
         _unsaved += 1
         if _unsaved >= 10:
@@ -412,7 +486,7 @@ def check(provider: str) -> bool | None:
         headers["Content-Type"] = service.content_type
     for attempt in range(3):
         try:
-            acquire(provider)
+            acquire(provider, cost=0)  # (YouTube's: without a sign-in, so not from your quota)
         except LimitReached:
             return None
         try:
@@ -448,7 +522,7 @@ def status_report() -> list[dict]:
         for key in [*SERVICES, *sorted(set(LIMITS) - set(SERVICES))]:
             lim, service = _limit(key), SERVICES.get(key)
             last = (_usage.get("status") or {}).get(key)
-            today = _usage["calls"].get(key, 0)
+            today = _spent(key)
             paused = _down_until.get(key, 0) > now
             if lim.per_day is not None and today >= lim.per_day:
                 state = "budget"
@@ -462,6 +536,7 @@ def status_report() -> list[dict]:
             when = at.strftime("%d %b %Y, %H:%M") if at else ""
             out.append({"provider": key, "name": service.name if service else key,
                         "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
+                        "unit": "units" if lim.units else "calls", "near": _near(lim, today), "resets": resets_at(key),
                         "state": state, "note": (last or {}).get("note", ""), "when": when,
                         "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0,
                         "per_minute": lim.per_minute, "total": _usage["total"].get(key, 0), "source": lim.source,
@@ -475,11 +550,11 @@ def is_down(provider: str) -> bool:
 
 
 def budget_used(provider: str) -> bool:
-    """Today's calls are used up: nothing is asked before midnight."""
+    """Today's budget is used up: nothing is asked before it starts again (resets_at)."""
     lim = _limit(provider)
     with _lock:
         _load_usage()
-        return lim.per_day is not None and _usage["calls"].get(provider, 0) >= lim.per_day
+        return lim.per_day is not None and _spent(provider) >= lim.per_day
 
 
 def last_error(provider: str) -> str:
@@ -537,8 +612,8 @@ def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | N
 
 def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None,
               accept: str = "*/*", breaker: bool = True, content_type: str = "application/json",
-              headers: dict[str, str] | None = None, method: str | None = None) -> bytes:
-    """headers: more request headers (the YouTube Data API's Authorization). method: "DELETE"; None: GET, or POST
+              headers: dict[str, str] | None = None, method: str | None = None, cost: int = 1) -> bytes:
+    """cost: its units (acquire). headers: more request headers (the YouTube Data API's Authorization). method: "DELETE"; None: GET, or POST
     with data. In a replay unit the answer is kept for the song (services/replay.py); the databases' answers are
     also kept for weeks (metadata/answers.py)."""
     key = ("http", provider, url, data, accept, method, content_type)
@@ -549,7 +624,7 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
             if body is not None:
                 _calls_now(provider + " kept")
                 return body
-        body = _get_bytes(url, provider, min_interval, data, accept, breaker, content_type, headers, method)
+        body = _get_bytes(url, provider, min_interval, data, accept, breaker, content_type, headers, method, cost)
         if method is None:
             answers.keep(provider, key, body)
         return body
@@ -563,12 +638,12 @@ def get_bytes(url: str, provider: str, min_interval: float = 0.0, data: bytes | 
 
 
 def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None, accept: str, breaker: bool,
-               content_type: str, headers: dict[str, str] | None, method: str | None) -> bytes:
+               content_type: str, headers: dict[str, str] | None, method: str | None, cost: int) -> bytes:
     replay.guard(provider)
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
     try:
-        body = _fetch(url, provider, min_interval, data, accept, content_type, headers, method)
+        body = _fetch(url, provider, min_interval, data, accept, content_type, headers, method, cost)
     except LimitReached:
         raise
     except urllib.error.HTTPError as e:
@@ -591,7 +666,7 @@ def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None,
 
 def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, accept: str,
            content_type: str = "application/json", more: dict[str, str] | None = None,
-           method: str | None = None) -> bytes:
+           method: str | None = None, cost: int = 1) -> bytes:
     headers = {"User-Agent": UA, "Accept": accept, **(more or {})}
     if data is not None:
         headers["Content-Type"] = content_type
@@ -600,7 +675,7 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
     repeats = REPEAT_AFTER if method is None and (provider in answers.AGES or provider == "images") else ()
     lost = 0
     for attempt in range(4 + len(REPEAT_AFTER)):
-        acquire(provider, min_interval)
+        acquire(provider, min_interval, cost)
         try:
             with urllib.request.urlopen(urllib.request.Request(url, data=data, headers=headers, method=method),
                                         timeout=TIMEOUTS.get(provider, TIMEOUT),
