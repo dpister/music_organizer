@@ -31,9 +31,9 @@ with history.action(session, track, "db_wrong"):
 | `entry` | `db_status`, source, id, url, note, cover url, `data_status`, `data_note`, `db_checked_at` | all |
 | `rejected` / `approval` / `data_approval` | wrong DB entries / `user_approved` / `data_approved` | all |
 | `local_only` | marked as local only | all |
-| `cover` | `cover_source`, path, hash of the image (both images are kept, also when only the source changed) | source and image |
+| `cover` | `cover_source`, path, hash of the image (both images are kept, also when only the source changed), where an automatic one came from (`covers.origin_of`) | source and image |
 | `video` | `preferred_source_id` | id |
-| `file` | the `AudioFile` row | exists, which source |
+| `file` | the `AudioFile` row | exists, which source, type |
 | `source:<id>` | one of the song's sources (the whole row) | its marks: wrong, suggestion, replacement, origin, song |
 | `playlist:<id>` | in the playlist, at which position | in it or not |
 | `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |
@@ -54,7 +54,10 @@ The Undo is an entry of its own (`undo_of`, "Undo: …"); the undone entry gets 
 - a later entry that is in effect changed one of the same parts ("undo that first"); undo and redo entries never block
 - a part isn't as the action left it any more (for example the page judged the Data of an old song meanwhile; a suggestion that the daily
   clean-up deleted doesn't count)
-- the cover or file from before is no longer kept, the source from before is unknown, or belongs to another song now
+- the file from before is no longer kept, or its video is gone ([kept covers and files](#kept-covers-and-files-this-computer)); only the cover
+  changed and the one from before isn't kept
+- the source from before is unknown, or belongs to another song now
+- the same video was downloaded again in the same type: nothing to put back
 - a merge; an entry with nothing LibSync can undo (only YouTube steps, or only sources it found)
 
 **An undone format clean-up** isn't done again at the next start while the names are what the Undo put back.
@@ -75,12 +78,20 @@ never block an Undo of the kept song's own entries. A song merged twice: all its
 ## Kept covers and files (this computer)
 In `local_dir()\history` (`%LOCALAPPDATA%\LibSync\history`), not in the library: Undo of these works only on the
 computer that did the action.
+- **Audio from a video that still works isn't kept** (`history._from_a_working_video`: a YouTube source of the song, as far as LibSync knows not
+  gone or 18+, and the file's length is the video's within 1 s, `LENGTH_OFF`: nobody cut it). The row says `again` instead of `kept`; the old file is
+  deleted once the action is saved and the song has its new one (`history._drop`). Any other file is kept: without a video, video gone, cut.
+- **Undo loads first what isn't kept** (`history.to_load`, then `app.job_undo` in the audio lane, about 15 s per song): the file from its
+  video in the type it had (`download.fetch_again`), an automatic cover from its address (`covers.load_origin`). The button says so, *Undo for all*
+  asks. No audio file: nothing is undone, the job says why. Order with YouTube: load, YouTube, LibSync.
+- A cover that is no longer kept and can't be loaded: the rest of the entry is undone, the cover stays as it is, and the page or the job says so
+  (`history.cover_left`).
 - `covers\<sha1>.jpg`: both images of every changed cover (by their hash: a redo needs the new one too). Replayed
   jobs: [replay.md](replay.md).
 - `files\<id>-<name>`: a song's file that an action replaced (`download_track` with *Overwrite*, `history.keep_file`)
-  instead of the Recycle Bin, and the file an Undo takes away. Outside of an action, as before: Recycle Bin.
+  instead of the Recycle Bin, and the file an Undo takes away. The new file fails: the old one goes back (`history.take_back`). Outside of an action, as before: Recycle Bin.
 - Kept for `KEEP_DAYS` (30) from the day they were replaced: `history.prune_kept`, whenever something new is kept and in the
-  [daily clean-up](data-locations.md#the-daily-clean-up) (files to the Recycle Bin). An older Undo that needs them is refused.
+  [daily clean-up](data-locations.md#the-daily-clean-up) (files to the Recycle Bin). An older Undo that needs the file is refused.
 
 ## YouTube
 The YouTube changes of an action are rows of its entry (`kind` youtube, `history.youtube_step`): playlist, video,

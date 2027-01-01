@@ -45,7 +45,7 @@ from music_organizer.db.session import get_engine, get_session
 from music_organizer.export.playlists import export_all
 from music_organizer.importers.files import AlreadyThere, asks_youtube, import_file
 from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
-from music_organizer.metadata.covers import normalize_cover, save_cover, saved_thumbnail, source_thumbnails
+from music_organizer.metadata.covers import load_origin, normalize_cover, save_cover, saved_thumbnail, source_thumbnails
 from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
@@ -71,7 +71,7 @@ from music_organizer.services.naming import (
 )
 from music_organizer.services.youtube_first import Refused, Step, YouTubeFirst
 from music_organizer.sources import youtube_account
-from music_organizer.sources.download import DownloadError, Fetched, Overtaken, convert, download_track, fetch_song, file_song, usable_preview
+from music_organizer.sources.download import DownloadError, Fetched, Overtaken, convert, download_track, fetch_again, fetch_song, file_song, usable_preview
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
     base_opts,
@@ -2692,7 +2692,7 @@ def track_detail(request: Request, track_id: int, session: SessionDep, error: st
                           for n, (other, d) in enumerate(r["duplicates"], start=1) for o in [track_view(session, cfg(), other)]],
                   suggestions=videos.suggestions(session, track), wrong_sources=videos.wrong_sources(session, track),
                   changes=history.page(session, track, bool(jobs.pending_for(track_id))), playlists=playlists,
-                  member_ids=member_ids, error=error, note=note, ask_undo=ask_undo)
+                  member_ids=member_ids, error=error, note=note, ask_undo=ask_undo, ask_undo_all=ask_undo_all)
 
 
 @app.post("/tracks/{track_id}/fields")
@@ -2767,6 +2767,7 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     tick boxes: a video may be gone)."""
     if not e["youtube"]:
         return Markup("")
+    loads = " The audio file from before is downloaded again first." if "file" in e["loads"] else ""
     of = [step.new_data["playlist_id"] for step in e["youtube"]]
     with _session() as s:
         lists = {p.id: p for p in s.exec(select(Playlist).where(Playlist.id.in_(of)))}
@@ -2775,8 +2776,17 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     option = confirm_option("youtube", f"Also undo on YouTube ({n} change{'' if n == 1 else 's'} to your playlists)",
                             why_not=yt.why_none(list(lists.values())), left=yt.left_out(list(lists.values())))
     return confirm_attrs(f"{ACTIONS['history_undo'][1]}: {e['label']}?",
-                         "The song goes back to how it was before; if you also undo it on YouTube and YouTube refuses, nothing changes.",
+                         "The song goes back to how it was before; if you also undo it on YouTube and YouTube refuses, nothing changes." + loads,
                          "", ACTIONS["history_undo"][1], [option], cost={"action": "undo", "ids": [e["a"].id]})
+
+
+def ask_undo_all(e: dict) -> Markup:
+    """"Undo for all" asks first when it downloads."""
+    if "file" not in e["loads"]:
+        return Markup("")
+    return confirm_attrs(f"{ACTIONS['history_undo_all'][1]} {e['batch']}: {e['label']}?",
+                         "The audio files from before are downloaded again: that needs the internet and about 15 seconds per song.",
+                         "A song whose video is gone by then stays as it is.", ACTIONS["history_undo"][1])
 
 
 def _youtube_changes(session: Session, action: str, ids: list[int], pl: Playlist | None) -> list[dict[int, int]]:
@@ -2849,14 +2859,19 @@ def undo_entry(session: Session, act: Action, batch: str = "") -> str:
     after_track_change(session, session.get(Track, act.track_id))
     request_export()
     base = history.base_of(session, act)
-    return UNDO_SEARCH_NOTE if base.key in history.SEARCHES and new.key == "undo" else ""
+    notes = [UNDO_SEARCH_NOTE if base.key in history.SEARCHES and new.key == "undo" else "",
+             COVER_LEFT if history.cover_left(session, act, new) else ""]
+    return " ".join(filter(None, notes))
+
+
+COVER_LEFT = "The cover from before is no longer kept: the cover stays as it is."
 
 
 @app.post("/tracks/{track_id}/history/{action_id}/undo")
 def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[bool, Form()] = False,
          every: Annotated[bool, Form()] = False):
     """Undo (or redo) of a History entry; every: of the whole bulk action it belongs to, for all its songs. youtube: the
-    entries with YouTube steps in a job, on YouTube first."""
+    entries with YouTube steps in a job, on YouTube first. What has to be loaded first (history.to_load): in a job too."""
     act = session.get(Action, action_id)
     if act is None or act.track_id != track_id:
         _404()
@@ -2865,12 +2880,15 @@ def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[
         todo = list(session.exec(select(Action).where(Action.batch == act.batch, Action.undone_by == None)))  # noqa: E711
     batch, note, refused = history.new_batch() if len(todo) > 1 else "", "", []
     later: dict[int, int] = {}  # song -> its entry, for the job
+    on_youtube = False
     for a in todo:
         try:
-            if youtube and history.youtube_steps(session, a):
+            steps = youtube and bool(history.youtube_steps(session, a))
+            if steps or history.to_load(session, a):
                 if problem := history.undo_problem(session, a, busy=bool(jobs.pending_for(a.track_id))):
                     raise history.UndoError(problem)
                 later[a.track_id] = a.id
+                on_youtube |= steps
                 continue
             note = undo_entry(session, a, batch) or note
         except history.UndoError as e:
@@ -2880,7 +2898,8 @@ def undo(track_id: int, action_id: int, session: SessionDep, youtube: Annotated[
             t = session.get(Track, a.track_id)
             refused.append(f"{t.title if t else a.track_id}: {e}")
     if later:
-        jobs.submit_tracks("youtube", f"Undo on YouTube: {history.label_of(act)}", job_undo, list(later), later, batch)
+        label = f"Undo on YouTube: {history.label_of(act)}" if on_youtube else history.undo_label(session, act)
+        jobs.submit_tracks("youtube" if on_youtube else "download", label, job_undo, list(later), later, batch, on_youtube)
     if refused:
         return _back(track_id, f"Not undone for {len(refused)} of {len(todo)} songs: " + " | ".join(refused[:5]))
     return _back(track_id, note=note)
@@ -2892,9 +2911,29 @@ def undo_steps(session: Session, act: Action) -> list[Step]:
             for x in history.youtube_steps(session, act)]
 
 
-def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int], batch: str) -> str:
+def load_for_undo(s: Session, act: Action, track: Track) -> tuple[history.Loaded, Fetched | None]:
+    """What the Undo needs and LibSync doesn't keep: the audio file (raises DownloadError) and the cover (None: not to be had).
+    The second one: to drop at the end."""
+    need, loaded, fetched = history.to_load(s, act), history.Loaded(), None
+    if "file" in need:
+        fetched = fetch_again(s, track, cfg(), history.file_source(s, act, need["file"]), need["file"]["format"])
+        try:
+            loaded.file = convert(fetched)
+        except BaseException:
+            fetched.drop()
+            raise
+    if "cover" in need:
+        loaded.cover = load_origin(need["cover"]["origin"])
+    return loaded, fetched
+
+
+def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int], batch: str, on_youtube: bool = True) -> str:
     """Undo of History entries ({song: entry}), on YouTube first: each YouTube step reversed, newest first (a video LibSync
-    added is taken out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again."""
+    added is taken out, one it took out goes back to its place). Noted as steps of the undo, so a redo can do them again.
+    Before all that, what LibSync doesn't keep is loaded (load_for_undo): without the audio file nothing is undone."""
+    kind, loaded = "youtube" if on_youtube else "download", history.Loaded()
+    failed: dict[int, tuple[str, str]] = {}  # song -> its title, why
+    covers_left: list[str] = []
     with _session() as s:
         act = s.get(Action, next(iter(entries.values())))
         label = history.label_of(history.base_of(s, act)) if act is not None else ""
@@ -2908,13 +2947,56 @@ def job_undo(ctx: jobs.JobContext, track_ids: list[int], entries: dict[int, int]
             return None
         if problem := history.undo_problem(s, act):
             raise Refused(problem)
-        return undo_steps(s, act)
+        return undo_steps(s, act) if on_youtube else []
 
     def change(s: Session, track: Track, note) -> None:
-        new = history.undo(s, entry(s, track), batch, in_job=True)
+        act = entry(s, track)
+        new = history.undo(s, act, batch, in_job=True, loaded=loaded)
+        if history.cover_left(s, act, new):
+            covers_left.append(track.title)
         note(new.id)
         after_track_change(s, track)
-    text = youtube_first(ctx, "youtube", track_ids, "undo", plan, change, lambda n: f"Undone for {_songs(n)}.", f"Undo: {label}")
+
+    def load(tid: int) -> Fetched | None:
+        nonlocal loaded
+        loaded = history.Loaded()
+        with _session() as s:
+            track = s.get(Track, tid)
+            act = entry(s, track) if track is not None else None
+            if act is None or history.undo_problem(s, act):  # (run.song says it)
+                return None
+            title = track.title
+            try:
+                loaded, fetched = load_for_undo(s, act, track)
+            except DownloadError as e:
+                failed[tid] = title, str(e)
+                return None
+            return fetched
+
+    with _session() as s:
+        loads = any(history.to_load(s, act) for i in entries.values() if (act := s.get(Action, i)) is not None)
+    run = YouTubeFirst(ctx, cfg())
+    songs = outages.songs(ctx, track_ids, outages.UNDO, ["youtube"], again=lambda tid: tid in failed) if loads else enumerate(track_ids)
+    for done, tid in songs:
+        failed.pop(tid, None)
+        with jobs.track_scope(kind, tid, ctx):
+            ctx.progress(done, len(track_ids), "")
+            fetched = load(tid)
+            try:
+                if tid not in failed:
+                    run.song(tid, "undo", plan, change, label=f"Undo: {label}", at=(done, len(track_ids)))
+            finally:
+                if fetched is not None:
+                    fetched.drop()
+        if run.cancelled:
+            break
+    else:
+        ctx.progress(len(track_ids), len(track_ids), "")
+    for title, why in failed.values():
+        run.failed.setdefault(why, []).append(title)
+    text = youtube_first_text(run, f"Undone for {_songs(run.done)}.")
+    if covers_left:
+        text += f" The cover from before is no longer kept, the cover stays as it is: {_quoted(covers_left)}."
     request_export()
     return text
 

@@ -95,7 +95,7 @@ playlists / add its video to those of its playlists that don't have it (at the e
 ## Audio File
 **Download:** Audio File changes. Not in DB → Search DB if an AcoustID key is set (the next search listens). Nothing is
 searched; songs with an entry keep their state.
-**Re-download** (song page, `job_download(again=True)`): replaces the file; the old one is kept for Undo. Formats: [files.md](files.md#audio-files).
+**Re-download** (song page, `job_download(again=True)`): replaces the file. What Undo needs of the old one: [history.md](history.md#kept-covers-and-files-this-computer). Formats: [files.md](files.md#audio-files).
 
 ## Song
 ### Reset Song (`app.reset_song`)

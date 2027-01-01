@@ -74,6 +74,8 @@ SEARCH = Work((MUSIC,), {"youtube": "Songs whose video was never read are search
                                     "Incomplete. Video descriptions aren't read."})
 DOWNLOAD = Work(_youtube, {"youtube": "Each song is still tried. The ones that fail stay without an audio file.",
                            "images": "Songs without a cover don't get one."})
+UNDO = Work(_youtube, {"youtube": "Each song is still tried. The ones that fail stay as they are.",
+                       "images": "Covers that are no longer kept stay as they are now."})
 IMPORT = Work(_youtube, {"youtube": "Files with a link to their video get the names in their tags and "
                                     "become Incomplete. Files with only a video ID in their name aren't imported.",
                          "images": "Songs are imported without their cover."},

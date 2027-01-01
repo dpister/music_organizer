@@ -8,7 +8,8 @@ The song's state is read before and after the action (`snapshot`). What differs 
 
 Undo puts back the "before" of every row, if each part is still as the action left it and no later action that is in
 effect changed it too. The undo is an action of its own (undo_of): undoing it is a redo. Old covers and files that
-an action replaced are kept on this computer (local_dir()/history) for KEEP_DAYS, so that Undo can bring them back.
+an action replaced are kept on this computer (local_dir()/history) for KEEP_DAYS, so that Undo can bring them back. An
+audio file whose video still works isn't: Undo downloads it again (to_load, app.job_undo).
 YouTube steps are rows too (kind youtube): they are undone on YouTube only when you ask for it (app.job_undo).
 docs/history.md says what is kept and what can be undone.
 """
@@ -23,6 +24,7 @@ import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -35,6 +37,7 @@ from music_organizer.db.models import (EDITABLE_FIELDS, Action, AudioFile, Chang
                                        Track, utcnow)
 
 KEEP_DAYS = 30  # kept covers and files: Undo of an older action that needs them is refused
+LENGTH_OFF = 1.0  # s: a file whose length differs more from its video's was cut (YouTube's length is rounded up)
 
 # Parts of the song made of Track columns: an action that changes one of them can be undone.
 TRACK_GROUPS = {
@@ -73,6 +76,13 @@ class UndoError(ValueError):
     pass
 
 
+@dataclass
+class Loaded:
+    """What an Undo needs and LibSync doesn't keep, loaded before it (app.job_undo)."""
+    file: Path | None = None
+    cover: bytes | None = None
+
+
 # ---------------- the state of a song ----------------
 
 def _plain(value: Any) -> Any:
@@ -108,6 +118,7 @@ def _source_data(src: Source) -> dict:
 def snapshot(session: Session, track: Track) -> dict[str, Any]:
     """The song's state, part by part ({key: data}). A part that isn't there (a source the song doesn't have, a
     playlist it isn't in) has no key: `_default` says what it is."""
+    from music_organizer.metadata.covers import origin_of  # noqa: PLC0415
     session.flush()
     snap: dict[str, Any] = {}
     for f in EDITABLE_FIELDS:
@@ -115,8 +126,9 @@ def snapshot(session: Session, track: Track) -> dict[str, Any]:
     for group, columns in TRACK_GROUPS.items():
         snap[group] = {c: _plain(getattr(track, c)) for c in columns}
     cover = _cover_file(track)
+    image = cover.read_bytes() if cover else b""
     snap["cover"] = {"source": track.cover_source, "path": track.cover_path,
-                     "hash": hashlib.sha1(cover.read_bytes()).hexdigest() if cover else ""}
+                     "hash": hashlib.sha1(image).hexdigest() if image else "", "origin": origin_of(image)}
     src = session.get(Source, track.preferred_source_id) if track.preferred_source_id else None
     snap["video"] = {"id": track.preferred_source_id, "label": video_label(src)}
     f = session.exec(select(AudioFile).where(AudioFile.track_id == track.id)).first()
@@ -139,7 +151,7 @@ def _default(key: str) -> Any:
 
 def same(key: str, a: Any, b: Any) -> bool:
     """Is the part the same in both? Only what the part is about counts: a cover by its image, a file by where it
-    came from, a source by its marks (not its title, which YouTube changes), a playlist by being in it."""
+    came from and its type, a source by its marks (not its title, which YouTube changes), a playlist by being in it."""
     kind = kind_of(key)
     if a is None or b is None:
         return a is b
@@ -150,7 +162,7 @@ def same(key: str, a: Any, b: Any) -> bool:
     if kind == "video":
         return a.get("id") == b.get("id")
     if kind == "file":
-        return (a.get("exists"), a.get("source_id")) == (b.get("exists"), b.get("source_id"))
+        return all(a.get(c) == b.get(c) for c in ("exists", "source_id", "format"))
     if kind == "source":
         return all(a.get(c) == b.get(c) for c in SOURCE_FLAGS)
     if kind == "playlist":
@@ -176,6 +188,7 @@ class Recording:
         self.row: Action | None = None
         self.origins: dict[str, str] = {}  # name field -> what set_field said wrote it
         self.kept_file: str = ""  # the song's file this action replaced, kept (local_dir()/history/files)
+        self.again = False  # kept only until the new one is there: Undo downloads it again
         self.before = snapshot(session, track)
         cover = _cover_file(track)
         self.cover_before = cover.read_bytes() if cover else b""
@@ -208,7 +221,7 @@ class Recording:
         for key in changed:
             old, new = self.before.get(key, _default(key)), after.get(key, _default(key))
             if key == "file" and self.kept_file:
-                old = {**old, "kept": self.kept_file}
+                old = {**old, **({"again": True} if self.again else {"kept": self.kept_file})}
             self._row(existing, key, old, new)
         state_old = {c: v for c, v in self.before["state"].items() if after["state"].get(c) != v}
         if state_old:
@@ -225,7 +238,7 @@ class Recording:
                 new = {**(row.new_data or {}), **new}
             else:
                 old = row.old_data
-            if key != "state" and same(key, old, new) and not (old or {}).get("kept"):
+            if key != "state" and same(key, old, new) and not ((old or {}).get("kept") or (old or {}).get("again")):
                 self.session.delete(row)
                 return
         else:
@@ -359,19 +372,61 @@ def _keep_covers(before: dict | None, before_bytes: bytes, after: dict | None) -
 
 
 def keep_file(track_id: int, path: Path) -> bool:
-    """An action replaces the song's file: the old one is moved to the kept files, not deleted. False outside of an
-    action (the caller deletes it as before)."""
+    """An action replaces the song's file (or takes it away): the old one is moved to the kept files, not deleted. One that can be
+    downloaded again stays there only until the action is saved. False outside of an action (the caller deletes it as before)."""
     rec = current(track_id)
     if rec is None or not path.is_file():
         return False
     prune_kept()
+    again = _from_a_working_video(rec.session, rec.track, path)
     folder = kept_dir("files")
     folder.mkdir(parents=True, exist_ok=True)
     target = folder / f"{uuid.uuid4().hex[:12]}-{path.name}"
     shutil.move(str(path), str(target))
     os.utime(target)  # kept from today (prune_kept), however old the file is
-    rec.kept_file = str(target)
+    rec.kept_file, rec.again = str(target), again
+    if again:
+        after_commit(rec.session, lambda: _drop(track_id, target))
     return True
+
+
+def _from_a_working_video(session: Session, track: Track, path: Path) -> bool:
+    """Would a download give the same file? Its sound is that of a video of the song that still works, as far as LibSync knows,
+    and nobody cut it."""
+    from music_organizer.metadata.tagger import read_tags  # noqa: PLC0415
+    from music_organizer.services import videos  # noqa: PLC0415
+    from music_organizer.sources.download import FORMATS  # noqa: PLC0415
+    f = session.exec(select(AudioFile).where(AudioFile.track_id == track.id)).first()
+    src = session.get(Source, f.source_id) if f is not None and f.source_id else None
+    if src is None or src.track_id != track.id or src.platform != "youtube" or not src.duration or not videos.usable(src) \
+            or f.format not in FORMATS:
+        return False
+    try:
+        length = read_tags(path).duration
+    except Exception:  # noqa: BLE001 - it can't be read: kept
+        return False
+    return length is not None and abs(length - src.duration) <= LENGTH_OFF
+
+
+def _drop(track_id: int, kept: Path) -> None:
+    """The action is saved. Only if the song has its new file, or none any more (an action that wasn't saved has neither)."""
+    from music_organizer.config import load_config  # noqa: PLC0415
+    from music_organizer.db.session import get_engine  # noqa: PLC0415
+    with Session(get_engine()) as s:
+        path = s.exec(select(AudioFile.path).where(AudioFile.track_id == track_id)).first()
+    if path is None or (load_config().library_path / path).is_file():
+        kept.unlink(missing_ok=True)
+
+
+def take_back(track_id: int, path: Path, instead: list[Path]) -> None:
+    """The new file failed: the one keep_file moved away is the song's file again. instead: what there is of the new one."""
+    rec = current(track_id)
+    if rec is None or not rec.kept_file or not Path(rec.kept_file).is_file():
+        return
+    for p in instead:
+        p.unlink(missing_ok=True)
+    shutil.move(rec.kept_file, str(path))
+    rec.kept_file, rec.again = "", False
 
 
 def prune_kept() -> int:
@@ -421,7 +476,7 @@ def words(key: str, data: Any) -> str:
     if kind == "video":
         return data.get("label") or "none"
     if kind == "file":
-        return "downloaded" if data.get("exists") else "none"
+        return (f"downloaded ({data['format']})" if data.get("format") else "downloaded") if data.get("exists") else "none"
     if kind == "source":
         marks = [m for m, on in (("wrong source", data.get("rejected")), ("suggestion", data.get("suggested")),
                                  ("replacement", data.get("replacement"))) if on]
@@ -456,7 +511,7 @@ def describe(session: Session, row: ChangeLog) -> tuple[str, str, str]:
     return {"entry": "DB entry", "rejected": "Wrong DB entries", "approval": "DB approved",
             "data_approval": "Data approved", "cover": "Cover", "video": "Video", "file": "Audio File",
             "local_only": "Local only"}.get(kind, key), \
-        row.old_value or "—", row.new_value or "—"
+        row.old_value or "—", "the same video's, downloaded again" if _same_again(row) else row.new_value or "—"
 
 
 def in_effect(session: Session, act: Action) -> bool:
@@ -475,9 +530,59 @@ def rows_of(session: Session, act: Action) -> list[ChangeLog]:
 
 
 def _undoable(rows: list[ChangeLog]) -> list[ChangeLog]:
-    """The rows Undo puts back: not YouTube (that is asked for), not told-only rows, not sources the action found."""
+    """The rows Undo puts back: not YouTube (that is asked for), not told-only rows, not sources the action found, not the same
+    video downloaded again."""
     return [r for r in rows if r.kind not in ("youtube", "merge", "state")
-            and not (r.kind == "source" and r.old_data is None)]
+            and not (r.kind == "source" and r.old_data is None) and not _same_again(r)]
+
+
+def _same_again(row: ChangeLog) -> bool:
+    return row.kind == "file" and bool((row.old_data or {}).get("again")) and same("file", row.old_data, row.new_data)
+
+
+def _kept_cover(track_id: int, old: dict) -> bytes | None:
+    """The cover from before, if it is on this computer or in the library (covers/kept)."""
+    from music_organizer.metadata.covers import kept_cover  # noqa: PLC0415
+    path = kept_dir("covers") / f"{old['hash']}.jpg"
+    if path.is_file():
+        return path.read_bytes()
+    return kept_cover(get_data_dir(), track_id, old["origin"]) if old.get("origin") else None
+
+
+def to_load(session: Session, act: Action, rows: list[ChangeLog] | None = None) -> dict[str, dict]:
+    """What the Undo of this entry has to load first: {"file" | "cover": the part as it was before}."""
+    out = {}
+    for r in _undoable(rows_of(session, act) if rows is None else rows):
+        old = r.old_data or {}
+        if r.kind == "file" and old.get("exists") and old.get("again") \
+                or r.kind == "cover" and old.get("hash") and old.get("origin") and _kept_cover(act.track_id, old) is None:
+            out[r.kind] = old
+    return out
+
+
+def file_source(session: Session, act: Action, old: dict, rows: list[ChangeLog] | None = None) -> Source | None:
+    """The video an audio file from before (old) is downloaded from. One the action forgot: as it was, not in the session."""
+    src = session.get(Source, old.get("source_id") or 0)
+    if src is not None:
+        return src
+    rows = rows_of(session, act) if rows is None else rows
+    data = next((r.old_data for r in rows if r.field == f"source:{old.get('source_id')}" and r.old_data), None)
+    return Source(**{c: _column(c, v) for c, v in data.items() if c in Source.model_fields}) if data else None
+
+
+def _no_download(session: Session, act: Action, old: dict, rows: list[ChangeLog]) -> str:
+    """Why the audio file from before can't be downloaded again ("" if it can, as far as LibSync knows)."""
+    from music_organizer.services import videos  # noqa: PLC0415
+    src = file_source(session, act, old, rows)
+    if src is None:
+        why = "its video is no longer known"
+    elif src.track_id != act.track_id and not any(r.field == f"source:{src.id}" for r in _undoable(rows)):
+        why = "its video belongs to another song now"
+    elif not videos.usable(src):
+        why = "its video is 18+" if src.video_state == "age" else src.unavailable_reason or "its video is gone"
+    else:
+        return ""
+    return f"The audio file from before can't be downloaded again: {why}"
 
 
 def last_entry(session: Session, track_id: int) -> int | None:
@@ -503,6 +608,8 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
         return "A merge can't be undone"
     todo = _undoable(rows)
     if not todo:
+        if any(map(_same_again, rows)):
+            return "The same video was downloaded again: there is nothing to put back"
         return "Nothing LibSync can undo" if any(r.kind == "youtube" for r in rows) else "Nothing to undo"
     track = session.get(Track, act.track_id)
     if track is None:
@@ -524,9 +631,12 @@ def undo_problem(session: Session, act: Action, now: dict | None = None, rows: l
             return f"{what} changed since then"
     for r in todo:
         old = r.old_data or {}
-        if r.kind == "cover" and old.get("hash") and not (kept_dir("covers") / f"{old['hash']}.jpg").is_file():
+        if r.kind == "cover" and old.get("hash") and not old.get("origin") and len(todo) == 1 and _kept_cover(track.id, old) is None:
             return f"The cover from before is no longer kept (only for {KEEP_DAYS} days)"
-        if r.kind == "file" and old.get("exists") and not (old.get("kept") and Path(old["kept"]).is_file()):
+        if r.kind == "file" and old.get("exists") and old.get("again"):
+            if why := _no_download(session, act, old, rows):
+                return why
+        elif r.kind == "file" and old.get("exists") and not (old.get("kept") and Path(old["kept"]).is_file()):
             return f"The audio file from before is no longer kept (only for {KEEP_DAYS} days)" if old.get("kept") \
                 else "The audio file from before wasn't kept"
         if r.kind == "video" and old.get("label") and not old.get("id"):
@@ -579,6 +689,7 @@ def page(session: Session, track: Track, busy: bool) -> list[dict]:
                     "rows": [describe(session, r) for r in rows[act.id] if r.kind != "state"],
                     "youtube": steps, "batch": batch if batch > 1 else 0,
                     "can_undo": not why_not and not act.undone_by,
+                    "loads": to_load(session, act, rows[act.id]) if not why_not else {},
                     "merged": _merged_page(session, merged.get(act.id, [])),
                     "merged_from": next((r.new_value for r in rows[act.id] if r.kind == "merge"), "")})
     return [e for e in out if e["rows"] or e["a"].undo_of]
@@ -597,16 +708,34 @@ def _merged_page(session: Session, acts: list[Action]) -> list[dict]:
 
 # ---------------- Undo ----------------
 
-def undo(session: Session, act: Action, batch: str = "", in_job: bool = False) -> Action:
+def undo_label(session: Session, act: Action) -> str:
+    """What the Undo of this entry is called (of an undo: a redo)."""
+    return ("Redo: " if act.undo_of is not None and act.key != "redo" else "Undo: ") + label_of(base_of(session, act))
+
+
+def cover_left(session: Session, act: Action, new: Action) -> bool:
+    """new, the Undo of act, couldn't put back the cover: it is no longer kept."""
+    return any(r.kind == "cover" for r in _undoable(rows_of(session, act))) and not any(r.kind == "cover" for r in rows_of(session, new))
+
+
+def undo(session: Session, act: Action, batch: str = "", in_job: bool = False, loaded: Loaded | None = None) -> Action:
     """Put back what the entry changed, as a new entry (an undo; of an undo: a redo). Raises UndoError. The caller
-    commits, then brings the file up to date (app.after_track_change). in_job: the job that works on the song does it."""
+    commits, then brings the file up to date (app.after_track_change). in_job: the job that works on the song does it. loaded: what to_load
+    asked for. A cover that isn't there any more stays out; the file must be there."""
     from music_organizer.services import jobs  # noqa: PLC0415
     problem = undo_problem(session, act, busy=not in_job and bool(jobs.pending_for(act.track_id)))
     if problem:
         raise UndoError(problem)
+    loaded = loaded or Loaded()
+    if "file" in to_load(session, act) and loaded.file is None:
+        raise UndoError("The audio file from before has to be downloaded first")
+    parts = _undoable(rows_of(session, act))
+    if len(parts) == 1 and parts[0].kind == "cover" and (was := parts[0].old_data or {}).get("hash") and not loaded.cover \
+            and _kept_cover(act.track_id, was) is None:
+        raise UndoError("The cover from before couldn't be loaded again")
     track = session.get(Track, act.track_id)
     redo = act.undo_of is not None and act.key != "redo"  # undoing an undo
-    label = ("Redo: " if redo else "Undo: ") + label_of(base_of(session, act))
+    label = undo_label(session, act)
     todo = _undoable(rows_of(session, act))
     state = next((r for r in rows_of(session, act) if r.kind == "state"), None)
     with action(session, track, "redo" if redo else "undo", batch=batch, label=label, undo_of=act.id) as rec:
@@ -614,7 +743,7 @@ def undo(session: Session, act: Action, batch: str = "", in_job: bool = False) -
                       "data_approval", "local_only", "field"):
             for r in todo:
                 if r.kind == order:
-                    _put_back(session, track, r, rec)
+                    _put_back(session, track, r, rec, loaded)
         if state is not None:  # only what is still as the action left it
             for c, v in (state.old_data or {}).items():
                 if _plain(getattr(track, c)) == (state.new_data or {}).get(c):
@@ -640,7 +769,7 @@ def base_of(session: Session, act: Action) -> Action:
     return act
 
 
-def _put_back(session: Session, track: Track, row: ChangeLog, rec: Recording) -> None:
+def _put_back(session: Session, track: Track, row: ChangeLog, rec: Recording, loaded: Loaded) -> None:
     old, kind = row.old_data, row.kind
     if kind == "field":
         if old is None:
@@ -662,7 +791,7 @@ def _put_back(session: Session, track: Track, row: ChangeLog, rec: Recording) ->
         for c, v in (old or {}).items():
             setattr(track, c, _column(c, v))
     elif kind == "cover":
-        _put_back_cover(track, old or {})
+        _put_back_cover(track, old or {}, loaded.cover)
     elif kind == "video":
         sid = (old or {}).get("id")
         src = session.get(Source, sid) if sid else None
@@ -672,16 +801,19 @@ def _put_back(session: Session, track: Track, row: ChangeLog, rec: Recording) ->
     elif kind == "playlist":
         _put_back_playlist(session, track, int(row.field.partition(":")[2]), old or {})
     elif kind == "file":
-        _put_back_file(session, track, old or {})
+        _put_back_file(session, track, old or {}, loaded.file)
     session.add(track)
 
 
-def _put_back_cover(track: Track, old: dict) -> None:
+def _put_back_cover(track: Track, old: dict, loaded: bytes | None) -> None:
     data = get_data_dir()
     if old.get("hash"):
+        image = _kept_cover(track.id, old) or loaded
+        if image is None:  # no longer kept: the cover stays as it is (cover_left)
+            return
         rel = old.get("path") or f"covers/{track.id}.jpg"
         (data / rel).parent.mkdir(parents=True, exist_ok=True)
-        safe_files.write(data / rel, (kept_dir("covers") / f"{old['hash']}.jpg").read_bytes())
+        safe_files.write(data / rel, image)
         track.cover_path = rel
     else:
         if track.cover_path:  # kept by its hash (Recording.finish): a redo brings it back
@@ -720,13 +852,19 @@ def _put_back_playlist(session: Session, track: Track, playlist_id: int, old: di
     session.add(PlaylistEntry(playlist_id=playlist_id, track_id=track.id, position=at))
 
 
-def _put_back_file(session: Session, track: Track, old: dict) -> None:
+def _put_back_file(session: Session, track: Track, old: dict, loaded: Path | None) -> None:
     from music_organizer.config import load_config  # noqa: PLC0415
     lib = load_config().library_path
     f = session.exec(select(AudioFile).where(AudioFile.track_id == track.id)).first()
+    incoming = None
+    if old.get("exists"):  # first into the library (the disk may be full), then the other one leaves
+        back = loaded if old.get("again") else Path(old["kept"])
+        incoming = lib / f".incoming-{track.id}{Path(old['path']).suffix}"
+        lib.mkdir(parents=True, exist_ok=True)
+        shutil.move(str(back), str(incoming))
     if f is not None and (lib / f.path).is_file():
         keep_file(track.id, lib / f.path)  # the file the action made: kept for a redo
-    if not old.get("exists"):
+    if incoming is None:
         if f is not None:
             session.delete(f)
         return
@@ -736,7 +874,7 @@ def _put_back_file(session: Session, track: Track, old: dict) -> None:
         target = target.with_name(f"{target.stem} ({track.id}){target.suffix}")
         rel = target.relative_to(lib).as_posix()
     target.parent.mkdir(parents=True, exist_ok=True)
-    shutil.move(old["kept"], str(target))
+    incoming.rename(target)
     if f is None:
         f = AudioFile(track_id=track.id, path=rel)
     for c in FILE_COLUMNS:

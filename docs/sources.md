@@ -121,7 +121,7 @@ is gone: the same window, without a preview).
   **Undo** brings back the previous source, names, entry, cover, file and the discarded sources ([history.md](history.md)).
 - **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; m4a/opus only
   when the preview is that stream, else *Download*). With a file: kept, unless *Overwrite*: the new file is made first,
-  the old one is kept on this computer for the Undo (`local_dir()\history\files`, 30 days); on failure the old file
+  Undo brings the old one back ([kept or downloaded again](history.md#kept-covers-and-files-this-computer)); on failure the old file
   stays and the jobs panel says why.
 - `AudioFile.source_id` remembers which source the sound came from (*Your file* under Sources; no percentage for the one in use).
 - **No internet connection:** the video changes, the file is made if its audio is already here, the cover comes from the saved

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import yt_dlp
@@ -43,6 +43,7 @@ AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age wi
 
 # What is fetched: the stream as YouTube serves it. ffmpeg makes the song's file of it (convert).
 _STREAMS = {"mp3": "bestaudio/best", "m4a": "bestaudio[ext=m4a]/bestaudio/best", "opus": "bestaudio[acodec=opus]/bestaudio/best"}
+FORMATS = tuple(_STREAMS)
 
 
 # The audio of a source kept from the source window (services/videos.fetch_preview) is yt-dlp's "bestaudio/best"
@@ -125,18 +126,28 @@ def fetch_song(session: Session, track: Track, cfg: Config, force: bool = False)
         raise DownloadError("Track has no source to download from")
     if not src.alive:
         raise DownloadError("The source video is unavailable; pick a replacement first")
+    return _fetch_into_staging(session, track, cfg, src, with_image=not track.cover_path)
 
+
+def fetch_again(session: Session, track: Track, cfg: Config, src: Source, format: str) -> Fetched:
+    """A file the song had before, for Undo: from that video (src), in the type it had. convert makes the file of it."""
+    if not ffmpeg_available(cfg):
+        raise DownloadError("ffmpeg not found: download it (or set its folder) in Settings → This computer.")
+    return _fetch_into_staging(session, track, replace(cfg, audio_format=format), src, with_image=False)
+
+
+def _fetch_into_staging(session: Session, track: Track, cfg: Config, src: Source, with_image: bool) -> Fetched:
     staging = local_dir() / "staging" / str(track.id)  # on this computer: never synced with the library
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
     try:
-        return _fetch(session, track, cfg, src, staging)
+        return _fetch(session, track, cfg, src, staging, with_image)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
 
-def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Path) -> Fetched:
+def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Path, with_image: bool) -> Fetched:
     def fetch(cookies: bool) -> dict:
         return download(src.url, cfg, cookies=cookies, format=_STREAMS[cfg.audio_format], outtmpl=str(staging / "%(id)s.%(ext)s"),
                         fixup="never",  # (ffmpeg writes the file anew anyway: convert)
@@ -159,7 +170,7 @@ def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Pa
     except yt_dlp.utils.DownloadError as e:
         msg = str(e)
         state, reason = classify_error(msg)
-        if state:
+        if state and src in session:  # (not: a source an Undo would bring back)
             set_video_state(src, state, reason)
             session.add_all([src, track])
             session.commit()
@@ -174,7 +185,7 @@ def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Pa
         if audio is None:
             raise DownloadError("Download finished but no audio file was produced")
     image = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
-        if not track.cover_path else None
+        if with_image else None
     return Fetched(track.id, src.id, audio, staging, cfg.audio_format, _ffmpeg(cfg), info, signed_in, image)
 
 
@@ -216,22 +227,25 @@ def file_song(session: Session, track: Track, cfg: Config, fetched: Fetched, aud
     # Place it at its templated path, then let sync_track_file tag (and de-collide) it.
     lib = cfg.library_path
     rel = render_relative_path(track, cfg, fetched.format).as_posix()
-    if existing:
-        old = lib / existing.path
-        if old.exists() and not history.keep_file(track.id, old):  # in an action: kept for its Undo
-            recycle.recycle(old) if to_bin else old.unlink()
-        f = existing
-    else:
-        f = AudioFile(track_id=track.id, path=rel)
+    f, old = existing or AudioFile(track_id=track.id, path=rel), lib / existing.path if existing else None
     tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{fetched.format}".lstrip("/")
     (lib / tmp_rel).parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(audio_path), str(lib / tmp_rel))
-    f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
-    f.bitrate = (info or {}).get("abr")
-    f.tagged_playlists = ""
-    f.fingerprint = None  # a new file: its sound is taken again at the next search
-    session.add(f)
-    session.flush()
-    sync_track_file(session, track, cfg)
-    session.commit()
+    try:
+        if old is not None and old.exists() and not history.keep_file(track.id, old):  # in an action: for its Undo
+            recycle.recycle(old) if to_bin else old.unlink()
+        f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
+        f.bitrate = (info or {}).get("abr")
+        f.tagged_playlists = ""
+        f.fingerprint = None  # a new file: its sound is taken again at the next search
+        session.add(f)
+        session.flush()
+        sync_track_file(session, track, cfg)
+        session.commit()
+    except BaseException:  # the old one is the song's file again
+        made = [lib / tmp_rel, lib / f.__dict__.get("path", tmp_rel)]
+        session.rollback()
+        if old is not None:
+            history.take_back(track.id, old, made)
+        raise
     return f

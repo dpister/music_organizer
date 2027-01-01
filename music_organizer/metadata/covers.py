@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import re
 import time
 import urllib.request
 from pathlib import Path
@@ -117,7 +118,19 @@ def cover_origin(source: str, urls: list[str]) -> str:
     return f"{source} {next((u for u in urls if u), '')}"
 
 
-def _origin_of(jpeg: bytes) -> str:
+def load_origin(origin: str) -> bytes | None:
+    """An automatic cover loaded again from where it came from."""
+    kind, _, url = origin.partition(" ")
+    video = re.search(r"ytimg\.com/vi/([\w-]{11})/", url)
+    img = fetch_image(youtube_thumbnail_urls(video[1]) if kind == "youtube" and video else [url])
+    try:
+        return _marked(normalize_cover(img), origin) if img else None
+    except Exception:  # noqa: BLE001 - no picture any more
+        return None
+
+
+def origin_of(jpeg: bytes) -> str:
+    """Where an automatic cover came from ("": not one)."""
     at = jpeg[:65536].find(_MARK)
     if at < 4 or jpeg[at - 4:at - 2] != b"\xff\xfe":
         return ""
@@ -137,7 +150,7 @@ def _kept_path(data_dir: Path, track_id: int, origin: str) -> Path:
 def kept_cover(data_dir: Path, track_id: int, origin: str) -> bytes | None:
     """The song's picture from there, if LibSync still has it."""
     for path in (data_dir / "covers" / f"{track_id}.jpg", _kept_path(data_dir, track_id, origin)):
-        if path.is_file() and _origin_of(jpeg := path.read_bytes()) == origin:
+        if path.is_file() and origin_of(jpeg := path.read_bytes()) == origin:
             return jpeg
     return None
 
@@ -152,12 +165,12 @@ def save_cover(data_dir: Path, track_id: int, jpeg: bytes, origin: str = "") -> 
     rel = f"covers/{track_id}.jpg"
     path = data_dir / rel
     path.parent.mkdir(parents=True, exist_ok=True)
-    if path.is_file() and (old := _origin_of(before := path.read_bytes())) and old != origin:
+    if path.is_file() and (old := origin_of(before := path.read_bytes())) and old != origin:
         kept = _kept_path(data_dir, track_id, old)
         kept.parent.mkdir(exist_ok=True)
         replay.keep_for_run(kept)
         safe_files.write(kept, before)
-    if origin and _origin_of(jpeg) != origin:
+    if origin and origin_of(jpeg) != origin:
         jpeg = _marked(jpeg, origin)
     replay.keep_for_run(path)  # a replayed run that is thrown away puts the cover back
     safe_files.write(path, jpeg)

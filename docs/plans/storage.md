@@ -1,4 +1,4 @@
-# Storage: what LibSync keeps on this computer (step 1 built)
+# Storage: what LibSync keeps on this computer (steps 1 and 2 built)
 
 Written 2027-01-01. Comes before the file types and normalizing of [audio-work.md](audio-work.md): converting a library keeps every old file for Undo.
 
@@ -25,23 +25,9 @@ What can grow: Undo's audio files (today the whole library downloaded again: abo
 
 ## The parts
 
-### A. Undo without the kept file (`history.py`)
-Today one missing cover or file refuses the whole entry (`undo_problem`). New:
-
-| Old file | Kept | Undo |
-|---|---|---|
-| Audio from a video that still works (`AudioFile.source_id`) | **no**, whatever replaces it: a download, a conversion, the other type | downloads it again, in the type it had |
-| Any other audio: your import, its video is gone | 30 days, then the Recycle Bin | puts it back; later refused, as today |
-| From a video that still works, but cut: its length differs from the video's by more than 1 s (YouTube's is rounded up) | 30 days | puts it back |
-| Automatic cover | 30 days; *Clear* (D) may delete it | puts it back, or loads it again from its address (`covers.cover_origin`) |
-| A cover you chose | 30 days | puts it back; later the rest of the entry, and says that the cover is missing |
-
-- So a whole library converted or downloaded again keeps next to nothing. The price: such an Undo needs the internet and about 8 s per song, and the video can be
-  gone by then. The confirmation of a bulk conversion or download says both.
-- The button says before that it downloads. Order: the download first; it fails: nothing is undone. So such an Undo is a job (`job_undo`).
-- "The video works" is what LibSync knew last. Gone at the time of the Undo: refused, with the reason.
-- The old file is only deleted when the new one is in the library.
-- The same video again in the same type: Undo has nothing to put back, and says so.
+### A. Undo without the kept file
+Built: [history.md](../history.md#kept-covers-and-files-this-computer). Left for the conversion of a library ([audio-work.md](audio-work.md)): its confirmation says that Undo needs the
+internet, about 15 s per song, and that a video can be gone by then.
 
 ### B, C. Previews, suggestions, cleaning up on time
 Built: [data-locations.md](../data-locations.md#the-daily-clean-up).
@@ -59,11 +45,10 @@ One line each with its size, and the total. Counted when the tab opens, not on e
 | Programs | no: LibSync needs them |
 
 ## Steps
-Each with tests and docs, its own commit: 1. C and B: built 2027-01-01 · 2. A · 3. D (screenshots).
+Each with tests and docs, its own commit: 1. C and B: built 2027-01-01 · 2. A: built 2027-01-01 · 3. D (screenshots).
 
 ## Tests
-Each row of A, for a download, a conversion and the other type; the download of an Undo fails; the video is gone by then; the new file fails: the old one is still
-there; *Clear* leaves files that can't be had again.
+*Clear* leaves files that can't be had again.
 
 ## Docs to change with it
 [history.md](../history.md) · [sources.md](../sources.md) · [data-locations.md](../data-locations.md) · [pages.md](../pages.md) · [vocabulary.md](../vocabulary.md) first

@@ -9,7 +9,7 @@
       title="Back to “{{ skipped.title or skipped.external_id }}”, which you said no to: it is no longer a wrong source">{{ L.video_back }}</button>{% endif %}{% endmacro %}
 {% macro file_choice() %}{% if has_file %}<div class="row filechoice">
     <label class="inline"><input type="radio" name="overwrite" value="false" checked> Keep my audio file</label>
-    <label class="inline" title="The source's audio becomes the song's audio file. Yours goes to the Recycle Bin once the new one is there"><input type="radio" name="overwrite" value="true"> Overwrite it with the source's audio</label>
+    <label class="inline" title="The source's audio becomes the song's audio file. Undo in the History brings yours back"><input type="radio" name="overwrite" value="true"> Overwrite it with the source's audio</label>
   </div>{% endif %}{% endmacro %}
 {% macro mmss(sec) %}{% if sec %}{{ (sec // 60)|int }}:{{ '%02d'|format((sec % 60)|int) }}{% endif %}{% endmacro %}
 <div class="picker stack">
