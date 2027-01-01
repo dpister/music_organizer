@@ -1,4 +1,4 @@
-# Storage: what LibSync keeps on this computer (steps 1 and 2 built)
+# Storage: what LibSync keeps on this computer (built)
 
 Written 2027-01-01. Comes before the file types and normalizing of [audio-work.md](audio-work.md): converting a library keeps every old file for Undo.
 
@@ -32,23 +32,8 @@ internet, about 15 s per song, and that a video can be gone by then.
 ### B, C. Previews, suggestions, cleaning up on time
 Built: [data-locations.md](../data-locations.md#the-daily-clean-up).
 
-### D. Sizes in Settings (This computer)
-One line each with its size, and the total. Counted when the tab opens, not on every page.
-
-| Line | *Clear* |
-|---|---|
-| Undo files | automatic covers only; the rest can't be had again and keeps its 30 days |
-| Previews | yes; not those a job uses |
-| Window's cache | yes; probably at the next start, as the window has it open. Only the cache: `Local Storage` has the page's settings |
-| Databases' answers | yes: the next searches ask again and are slower |
-| Logs | yes: earlier problems can't be looked into any more |
-| Programs | no: LibSync needs them |
+### D. Sizes in Settings
+Built: [data-locations.md](../data-locations.md#storage).
 
 ## Steps
-Each with tests and docs, its own commit: 1. C and B: built 2027-01-01 · 2. A: built 2027-01-01 · 3. D (screenshots).
-
-## Tests
-*Clear* leaves files that can't be had again.
-
-## Docs to change with it
-[history.md](../history.md) · [sources.md](../sources.md) · [data-locations.md](../data-locations.md) · [pages.md](../pages.md) · [vocabulary.md](../vocabulary.md) first
+Each with tests and docs, its own commit: 1. C and B: built 2027-01-01 · 2. A: built 2027-01-01 · 3. D: built 2027-01-01.

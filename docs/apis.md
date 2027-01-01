@@ -101,7 +101,7 @@ In search jobs of several songs the databases are asked once, and again in the b
   for 90. A song searched again, or another song by the same artist, asks nothing ("kept" in the log's call counts).
 - Never kept: errors (also 404), your YouTube account, images, downloads, the Wayback Machine, GitHub.
 - Asked again: Search DB of one song (row menu, song page: `job_check_db(fresh=True)`, `answers.fresh()`);
-  Check now never uses them. The Services page shows their number and size, with **Empty** (asks first).
+  Check now never uses them. The Services page shows their number and size, with **Clear** (asks first), as does Settings ([Storage](data-locations.md#storage)).
 - Too old to be used: deleted at app start.
 
 ## Status and counting (Services page)

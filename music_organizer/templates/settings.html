@@ -13,6 +13,7 @@
 <form id="libchange" method="post"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
 <form id="tools" method="post" action="/app/download-tool"></form>
+<form id="storageclear" method="post" action="/settings/storage/clear"></form>
 <form id="ytaccount" method="post" action="/app/youtube/disconnect"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
@@ -234,6 +235,13 @@
         <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "computer"}' hx-swap="none">Open</button>
         <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "logs"}' hx-swap="none">Logs</button></div>
       <span class="muted small">These settings, logs, unfinished downloads, downloaded programs (ffmpeg, fpcalc).</span></div>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>Storage</legend>
+    <p class="muted small">What is in that folder. LibSync cleans it up once a day by itself; your songs aren't in it.</p>
+    {% if storage_note %}<span data-once="storage_note" class="small found">{{ storage_note }}</span>{% endif %}
+    <div hx-get="/settings/storage" hx-trigger="intersect once" hx-swap="outerHTML" class="muted small">Counting…</div>
   </fieldset>
 </div>
 </form>

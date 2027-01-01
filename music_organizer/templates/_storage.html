@@ -1,0 +1,14 @@
+<div class="stack" id="storage">
+  {% for x in lines %}
+  <div class="storageline">
+    <div><strong>{{ x.name }}</strong><div class="muted small">{{ x.about }}</div>
+      {% if x.key == 'window' and x.why_not %}<div class="small found">{{ x.why_not }}.</div>{% endif %}</div>
+    <span class="size">{{ size_text(x.size) }}</span>
+    {% if x.fixed %}<span></span>{% else %}
+    {% set off = not x.clears or (x.key == 'window' and x.why_not) %}
+    <button form="storageclear" name="what" value="{{ x.key }}" {% if off %}disabled title="{{ x.why_not if x.size and x.why_not else 'Nothing to clear' }}"
+      {% else %}title="Clears {{ size_text(x.clears) }}" {{ confirm("Clear " ~ size_text(x.clears) ~ "?", x.ask, "", N.storage_clear) }}{% endif %}>{{ L.storage_clear }}</button>{% endif %}
+  </div>
+  {% endfor %}
+  <div class="storageline total"><strong>Together</strong><span class="size">{{ size_text(total) }}</span><span></span></div>
+</div>

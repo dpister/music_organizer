@@ -111,12 +111,13 @@ def size() -> tuple[int, int]:
 
 
 def clear() -> None:
-    """The Services page's "Empty": every answer is asked again."""
+    """"Clear" on the Services page and in Settings: every answer is asked again."""
     with _lock:
         c = _conn()
         c.execute("DELETE FROM answer")
         c.commit()
         c.execute("VACUUM")
+        c.execute("PRAGMA wal_checkpoint(TRUNCATE)")  # (the file is smaller only then)
 
 
 def forget_old() -> None:

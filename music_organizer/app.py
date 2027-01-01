@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -248,6 +248,7 @@ ACTIONS = {
     "youtube_sign_out": ("x", "Sign out"),
     "youtube_test": ("refresh-cw", "Test again"),
     "youtube_notice_close": ("x", "Close"),
+    "storage_clear": ("trash-2", "Clear"),
     "tool_update": ("refresh-cw", "Download the latest version"),
     "history_undo": ("undo-2", "Undo"),
     "history_redo": ("redo-2", "Redo"),
@@ -4393,7 +4394,7 @@ def youtube_disconnect():
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = "",
-                  ask_new: str = ""):
+                  ask_new: str = "", storage_note: str = ""):
     """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
     c = cfg()
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
@@ -4401,8 +4402,22 @@ def settings_page(request: Request, problem: str = "", tab: str = "library", sho
                   ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
                   countries=countries.labels(),
                   data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
-                  shortcut_note=shortcut_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
+                  shortcut_note=shortcut_note, storage_note=storage_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
                   new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)
+
+
+@app.get("/settings/storage", response_class=HTMLResponse)
+def settings_storage(request: Request):
+    """The sizes, when the tab is open: the whole folder is read."""
+    lines, total = storage.lines()
+    return render(request, "_storage.html", lines=lines, total=total, size_text=storage.size_text)
+
+
+@app.post("/settings/storage/clear")
+def settings_storage_clear(what: Annotated[str, Form()]):
+    if what not in ("window", "undo", "previews", "answers", "logs"):
+        _404()
+    return RedirectResponse("/settings?" + urlencode({"tab": "computer", "storage_note": storage.clear(what)}), status_code=303)
 
 
 @app.post("/settings")
@@ -4472,7 +4487,7 @@ def services_check(request: Request):
 
 @app.post("/services/forget-answers")
 def services_forget_answers():
-    """Empty the kept answers (metadata/answers.py): every song's next search asks the databases again."""
+    """Clear the kept answers (metadata/answers.py): every song's next search asks the databases again."""
     answers.clear()
     return RedirectResponse("/services", status_code=303)
 

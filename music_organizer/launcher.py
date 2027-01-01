@@ -32,6 +32,7 @@ from music_organizer import logs, procs
 from music_organizer.config import (
     APP_URL, EXIT_RESTART, LAUNCHER_ENV, load_config, local_dir,
 )
+from music_organizer.services import storage
 
 log = logging.getLogger("launcher")
 
@@ -388,6 +389,7 @@ class Launcher:
             self.mode = "tab"
         self.tray = self.ui.Tray(self)
         self._listen()
+        storage.clear_window_cache()
         if self.mode == "window":
             self.window = self.ui.Window(self)
         threading.Thread(target=self._supervise, name="supervise", daemon=True).start()

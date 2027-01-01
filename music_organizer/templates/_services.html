@@ -41,7 +41,7 @@
     artist, asks nothing. Search DB of a single song always asks again.</p>
   <form method="post" action="/services/forget-answers" class="row">
     <span class="small">{{ kept.answers }} answer{{ '' if kept.answers == 1 else 's' }} kept ({{ '%.1f'|format(kept.mb) }} MB)</span>
-    <button {% if not kept.answers %}disabled{% endif %} {{ confirm("Empty the kept answers?", "Every search asks the databases again, which uses up more of their daily limits.", "", "Empty") }}
-            title="Forget the kept answers: every search asks the databases again">{{ icon('trash-2') }} Empty</button>
+    <button {% if not kept.answers %}disabled{% endif %} {{ confirm("Clear the kept answers?", "Every search asks the databases again, which uses up more of their daily limits.", "", N.storage_clear) }}
+            title="Forget the kept answers: every search asks the databases again">{{ L.storage_clear }}</button>
   </form>
 </div>

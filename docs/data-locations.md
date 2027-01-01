@@ -5,7 +5,7 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | Place | `config.` | What |
 |---|---|---|
 | `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, AcoustID key), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
 - Each has a spare copy (`settings.json.bak`, `config.write_settings`), read when the file is damaged. This computer's
@@ -39,6 +39,19 @@ One part that fails doesn't stop the others; the log says what was deleted.
 | Covers and files kept for Undo | after 30 days ([history.md](history.md)) |
 | `staging\`: downloads and imports LibSync didn't finish | after a day; picked files not while an import is queued or runs |
 | `cache.db`, `cookies-in-use.txt` of older versions | after a day |
+
+## Storage
+Settings → This computer → Storage (`services/storage.py`, `_storage.html`, `GET /settings/storage` once the box is on the screen: the folder is read then, not on
+every page). One line per part with its size, and the total of `local_dir()`. *Clear* asks first and says what it costs; a line has none left to clear: greyed out with the reason.
+
+| Line | *Clear* deletes |
+|---|---|
+| Window's browser data | `Cache`, `Code Cache`, `GPUCache`, at the next start, before the window opens (`clear-window-cache.txt`, `storage.clear_window_cache` in the launcher). Never `Local Storage`: what the pages remember |
+| Previews | all but those of a song a job has |
+| Kept for Undo | automatic covers, which an Undo loads again ([history.md](history.md#kept-covers-and-files-this-computer)); the History rows from before 2027-01-01 get their address first. Not your own covers, audio files, covers of a song a job has or of another library |
+| Kept answers | all ([apis.md](apis.md#kept-answers)) |
+| Logs | older files; the ones in use are emptied |
+| Programs, Everything else | no *Clear* |
 
 ## Several computers
 - **In use** (`in-use.json`: computer, pid, since, last_seen; heartbeat every 60 s, stale after 180 s): another computer
