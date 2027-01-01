@@ -2,14 +2,12 @@
 
 Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
 don't write, the open code review points; after the full library import).
+Planned: [audio-work.md](audio-work.md) (downloads beside searches, conversion to mp3, format label, even volume).
 
 ## Code
 - Cleaning up legacy code by allowing to wipe the histories of songs once 
 
 ## Jobs
-- **Multithreaded jobs.** Downloads (measured 2026-12-25, per song: video details 1.5-2 s, transfer 0.2-0.3 s, mp3
-  conversion 2.6-3.4 s): convert while the next song downloads; more connections per song gain nothing. YouTube
-  allows about 300 videos / hour without a sign-in (yt-dlp wiki); `LIMITS["youtube"]` has no hourly limit.
 - **Waiting overnight** ([outages.md](../outages.md#sleep)): not yet tried whether the computer really stays awake while a
   job waits for a service.
 
@@ -28,9 +26,16 @@ don't write, the open code review points; after the full library import).
 - **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.
 
 ## Files
-- **Conversion in the app**, never from a lossy format to a better one (mp3 → opus): those get "Download again as
-  <format>" instead. Songs whose file isn't in the format set in Settings are flagged.
-- **Volume normalisation** of the files, automatic.
+All of these build on [audio-work.md](audio-work.md). Cutting can't be taken back like the volume: keep the old file for Undo.
+- **Silence at the start and end**, cut off. Measured on 120 songs (below -50 dB): at the end more than 2 s in 65, more than 5 s in 12, up
+  to 16 s; at the start more than 2 s in 9. Leave about 0.5 s before and 1-2 s after, so fade-outs survive. Pauses
+  inside a song stay. To test: cutting an mp3 between frames without encoding it again.
+- **Talking, intros and outros of music videos:** SponsorBlock has the parts people marked as "Non-Music Section" (yt-dlp can
+  read it; it sends only the first 4 characters of the video id's hash). A new service (`LIMITS`, `SERVICES`, `PRIVACY.md`). To find out first:
+  how many of the library's videos have marks.
+- **Recognising intros / outros without marks:** hard to do surely: a quiet intro is part of many songs. Safer as a hint: the
+  file is clearly longer than its database entry, or another source of the song has the same sound without the extra part.
+- **Audio check:** point out files that are damaged, cut off, nearly silent or have sound on one side only.
 
 ## Playlists
 - **Spotify export** (one way): playlists made there and kept in step with songs added / removed in LibSync and on
