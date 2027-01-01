@@ -670,7 +670,7 @@ def test_choosing_a_source_makes_the_file_from_the_kept_audio(env, session, monk
         converted.append(args)
         make_mp3(Path(args[-1]))
         return Done()
-    monkeypatch.setattr(download.procs, "run", fake_ffmpeg)
+    monkeypatch.setattr(download.procs, "run_stoppable", fake_ffmpeg)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download.yt_dlp, "YoutubeDL", None)  # a second download would fail here
     monkeypatch.setattr(matching, "apply_cover", lambda *a: True)

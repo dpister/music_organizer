@@ -7,7 +7,12 @@ a tag. Code: `metadata/tagger.py`, `services/library.py` (`sync_track_file`), `s
 ## Audio files
 - Formats (`Config.audio_format`, library setting): **mp3** = V0 transcode (most compatible, default); **m4a** / **opus**
   keep YouTube's stream (`-codec:a copy`). The library keeps `.mp3`, `.m4a`, `.opus` (`tagger.AUDIO_EXTENSIONS`).
-- Downloads go through `local_dir()\staging` and are then moved into the library; a running download stops at once on ✕ Stop.
+- A download has three stages (`sources/download.py`): `fetch_song` (yt-dlp gets YouTube's stream, and the thumbnail) → `convert` (ffmpeg, in
+  `local_dir()\staging`) → `file_song` (into the library). `job_download` downloads the next song while one is converted
+  ([jobs.md](jobs.md#work-beside-the-job)): 3.6 s per song instead of 6.2 (10 songs, 2027-01-01), the same files.
+- A stream in another format than the library's is encoded (m4a / opus: when YouTube has no such stream, or it can't be copied).
+- A song that got another video or a file during the conversion is skipped (`Overtaken`), the job's message says so; one deleted meanwhile is left out.
+- A running download or conversion stops at once on ✕ Stop.
 - ffmpeg is required for downloads ([data-locations.md](data-locations.md#programs)).
 
 ## Power cuts

@@ -475,6 +475,7 @@ def _wait_for_the_hour(provider: str, at: float) -> None:
     if job_id not in _hour_waits:
         log.info("Job '%s' waits. %s", jobs.label_of(job_id), words)
     _hour_waits[job_id] = words
+    jobs.will_wait()
     with time_left.paused(job_id):
         while (left := at - time.time()) > 0:
             jobs.sleep(min(left, 30))  # (in pieces: the computer may sleep meanwhile)

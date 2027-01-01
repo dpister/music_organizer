@@ -806,7 +806,7 @@ def test_song_page_has_every_action(env, session, monkeypatch):
         session.add(Source(track_id=t.id, external_id="a", url="https://youtu.be/a"))
         session.commit()
         assert "Re-download" in page() and "the song has no" not in page()
-        monkeypatch.setattr(app_module, "download_track", lambda s, track, c, force=False, to_bin=False: queued.append(force))
+        monkeypatch.setattr(app_module, "fetch_song", lambda s, track, c, force=False: queued.append(force))
         client.post(f"/tracks/{t.id}/download")
         app_module.jobs.wait_idle()
         assert queued == [True]

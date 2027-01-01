@@ -30,6 +30,8 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
   before yt-dlp). Every provider has a `Limit` in `LIMITS` and a `SERVICES` entry. The User-Agent names the repo,
   never the user's email.
 - **Subprocesses only through `procs.py`** (`procs.run` / `procs.popen`): no console window flashes. Never `subprocess`.
+  A song's program in a job: `procs.run_stoppable` in the pool of `services/beside.py`; that code touches neither the database nor the network
+  ([docs/jobs.md](docs/jobs.md#work-beside-the-job)).
 - **YouTube Data API only through `sources/youtube_account.call()`**; update `PRIVACY.md` with any change to what it
   reads, stores or changes.
 - **Metadata edits only through `services/edits.set_field`**. Fields are automatic, hint or locked:
@@ -89,4 +91,4 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, collector, follow_up, connection, tools, jobs, time_left) · `export/` (playlists) · `templates/` · `static/`.
+file_info, youtube_first, youtube_units, sign_in, search, search_log, outages, collector, follow_up, connection, tools, jobs, beside, time_left) · `export/` (playlists) · `templates/` · `static/`.

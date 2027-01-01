@@ -228,7 +228,7 @@ def test_waited_for_nothing_the_next_job_stops_too(net, down, asked):  # noqa: F
 def test_the_window(net, down, session, monkeypatch):  # noqa: F811
     monkeypatch.setattr(outages, "ASK_FOR", 30)
     ids = [_song(session, f"Song {i}").id for i in range(3)]
-    monkeypatch.setattr(app_module, "download_track", lambda *a, **k: None)
+    monkeypatch.setattr(app_module, "fetch_song", lambda *a, **k: None)
     _gone(net, down, "youtube")
     with TestClient(app_module.app) as client:
         job = jobs.submit_tracks("download", "Download 3 songs", app_module.job_download, ids)

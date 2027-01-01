@@ -96,7 +96,7 @@ too: a song searched later sees names the others taught LibSync meanwhile, as wi
 2. The hourly limit for YouTube (audio A): built.
 3. The collectors (C to G here): built.
 4. Audio lane (audio B): built.
-5. Work beside the job and downloads (audio C, D), then fingerprints, *Format*, even volume (audio G, E, F).
+5. Work beside the job and downloads (audio C, D): built. Then fingerprints, *Format*, even volume (audio G, E, F).
 6. The matching rework, then one complete search of the library and the clean-up of old code ([open.md](open.md#code)).
 
 ## Steps

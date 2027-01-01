@@ -115,14 +115,30 @@ def submit(kind: str, label: str, fn: Callable[..., Any], *args: Any, quiet: boo
 
 def check_stop() -> None:
     """In a job: raise JobCancelled if it was asked to stop or the app is closing. Elsewhere: nothing."""
-    job_id = current_id()
-    if job_id is not None and (_stopping.is_set() or job_id in _cancelled):
+    job_id, dropped = current_id(), getattr(_local, "dropped", None)
+    if job_id is not None and (_stopping.is_set() or job_id in _cancelled) or dropped is not None and dropped.is_set():
         raise JobCancelled
 
 
 def current_id() -> int | None:
     """The job this thread runs; None: a page, or another thread."""
     return getattr(_local, "job_id", None)
+
+
+def help_with(job_id: int | None, dropped: threading.Event) -> None:
+    """This thread works for that job (services/beside.py): check_stop() raises here too, also once `dropped` is set."""
+    _local.job_id, _local.dropped = job_id, dropped
+
+
+def before_long_wait(fn: Callable[[], None] | None) -> None:
+    """What this thread's job does before it waits for long (services/beside.py)."""
+    _local.before_long_wait = fn
+
+
+def will_wait() -> None:
+    """The job is about to wait for you, a service or an hourly limit."""
+    if fn := getattr(_local, "before_long_wait", None):
+        fn()
 
 
 def in_bulk_lane() -> bool:
@@ -467,16 +483,23 @@ _songs_at_work: dict[int, threading.Thread] = {}  # (under _state) song -> the w
 
 
 @contextmanager
-def track_scope(kind: str, track_id: int, ctx: JobContext):
+def track_scope(kind: str, track_id: int, ctx: JobContext, before_wait: Callable[[], None] | None = None):
     """Wrap the work for one song: it stops showing as 'in progress' as soon as it's done. While another lane
-    works on the same song, this one waits for it (a stop ends the wait)."""
+    works on the same song, this one waits for it (a stop ends the wait). before_wait: for a job that holds other songs
+    meanwhile: gives them back first, or two jobs could wait for each other."""
     me = threading.current_thread()
-    with _state:
-        while _songs_at_work.get(track_id, me) is not me:
-            _state.wait(0.5)
-            check_stop()
-        mine = track_id not in _songs_at_work
-        _songs_at_work[track_id] = me
+    while True:
+        with _state:
+            if _songs_at_work.get(track_id, me) is me:
+                mine = track_id not in _songs_at_work
+                _songs_at_work[track_id] = me
+                break
+            if before_wait is None:
+                _state.wait(0.5)
+        if before_wait is not None:
+            before_wait()
+            before_wait = None
+        check_stop()
     try:
         yield
     finally:

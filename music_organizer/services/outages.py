@@ -264,6 +264,7 @@ class Watch:
 
     def decide(self, down: dict[str, str]) -> bool:
         """These don't respond: ask you, unless you said already. False: the job stops."""
+        jobs.will_wait()
         with time_left.paused(self.ctx.job_id):
             return self._decide(down)
 

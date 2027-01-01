@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, beside, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -71,7 +71,7 @@ from music_organizer.services.naming import (
 )
 from music_organizer.services.youtube_first import Refused, Step, YouTubeFirst
 from music_organizer.sources import youtube_account
-from music_organizer.sources.download import DownloadError, download_track, usable_preview
+from music_organizer.sources.download import DownloadError, Fetched, Overtaken, convert, download_track, fetch_song, file_song, usable_preview
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
     base_opts,
@@ -1523,29 +1523,57 @@ def job_compare_sources(ctx: jobs.JobContext, track_ids: list[int]) -> str:
 
 
 def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False) -> str:
-    """again: "Re-download", also songs with a file (it goes to the History, for Undo)."""
+    """again: "Re-download", also songs with a file (it goes to the History, for Undo). While a song is converted the next one
+    is downloaded (services/beside.py)."""
     c = cfg()
-    ok, failed = 0, {}
-    for done, tid in outages.songs(ctx, track_ids, outages.DOWNLOAD, ["youtube"], again=lambda tid: tid in failed):
-        failed.pop(tid, None)
-        with _session() as s, jobs.track_scope("download", tid, ctx):
-            track = s.get(Track, tid)
-            if track is None:  # deleted while the job waited
-                continue
-            ctx.progress(done, len(track_ids), f"{track.artist} - {track.title}")
-            try:
+    ok, failed, skipped = 0, {}, {}
+    titles: dict[int, str] = {}
+
+    def finish(tid: int, fetched: Fetched | None, converted: Callable[[], Path]) -> None:
+        """fetched None: it has its file already."""
+        nonlocal ok
+        try:
+            with _session() as s:
+                track = s.get(Track, tid)
+                if track is None:  # deleted meanwhile
+                    return
                 with history.action(s, track, "download"):
-                    download_track(s, track, c, force=again, to_bin=True)
+                    if fetched is not None:
+                        file_song(s, track, c, fetched, converted(), force=again, to_bin=True)
                     if c.acoustid_api_key.strip():
                         might_be_found_now(s, track)  # "Not in DB" by its name: the next search can listen to the file
                 s.commit()
                 ok += 1
-            except Exception as e:  # noqa: BLE001
-                failed[tid] = f"{track.title}: {str(e)[:120]}"
+        except Overtaken as e:
+            skipped[tid] = f"{titles[tid]}: {e}"
+        except Exception as e:  # noqa: BLE001
+            failed[tid] = f"{titles[tid]}: {str(e)[:120]}"
+
+    with beside.Work(ctx, convert, finish, Fetched.drop) as work:
+        for done, tid in outages.songs(ctx, track_ids, outages.DOWNLOAD, ["youtube"], again=lambda tid: tid in failed):
+            failed.pop(tid, None)
+            with work.opening("download", tid) as song:
+                with _session() as s:
+                    track = s.get(Track, tid)
+                    if track is None:  # deleted while the job waited
+                        continue
+                    titles[tid] = track.title
+                    work.at(done, len(track_ids), f"{track.artist} - {track.title}")
+                    try:
+                        fetched = fetch_song(s, track, c, force=again)
+                    except Exception as e:  # noqa: BLE001
+                        failed[tid] = f"{track.title}: {str(e)[:120]}"
+                        continue
+                if fetched is None:
+                    finish(tid, None, Path)
+                else:
+                    song.give(fetched)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     check_duplicates()
     msg = f"Downloaded {ok}/{len(track_ids)}."
+    if skipped:
+        msg += " Skipped: " + " | ".join(list(skipped.values())[:8])
     if failed:
         msg += " Failed: " + " | ".join(list(failed.values())[:8])
     return msg

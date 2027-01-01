@@ -1,4 +1,4 @@
-# Audio work: faster downloads, conversion, even volume (steps 1 and 2 built)
+# Audio work: faster downloads, conversion, even volume (steps 1 to 3 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
@@ -27,7 +27,7 @@ On this computer (32 threads), 187 files; downloads 2026-12-25, the rest 2027-01
 | Rename + tag a changed song | 0.025 s | not worth it |
 | Playlist export (all 185 entries) | 0.2 s in total | not worth it |
 
-- A download takes about 5 s per song today, 2.4 s with the conversion beside it.
+- A download took about 5 s per song with the conversion after it; 2.4 s is the least YouTube's limit allows.
 - Loudness (LUFS: how loud a whole song sounds; closer to 0 is louder), target -14: 171 of 187 songs are too loud, 8 fit,
   8 are too quiet. Most are near -7. 157 peak above 0 dB, where a player may cut the tops off (distortion);
   turning them down ends that.
@@ -45,46 +45,11 @@ Built: [apis.md](../apis.md#youtubes-hourly-limit).
 ### B. Audio lane (`services/jobs.py`)
 Built: [jobs.md](../jobs.md), [outages.md](../outages.md#the-outage-window). `convert` and `volume` join `jobs.AUDIO_KINDS` when they are built.
 
-### C. Work beside the job (`services/beside.py`, new)
-One helper for downloads, conversions, loudness and fingerprints. A song goes through three stages:
-
-| Stage | Where | May |
-|---|---|---|
-| **prepare** | the job's thread | database, online calls; puts the input into `local_dir()\staging\<song id>` |
-| **work** | a pool | run one program (`procs`) on files in staging. No database, no online call, no library file, no `ctx` |
-| **finish** | the job's thread | check the song, move the file, tags, History, commit |
-
-```python
-with beside.Work(ctx, at_once=2, ahead=3) as work:   # ahead: songs prepared and not finished
-    for done, tid in outages.songs(ctx, ids, ...):
-        work.add(tid, prepare(tid), convert)         # waits while `ahead` songs are open; finishes those that are ready
-```
-
-- Online calls stay on the job's thread, so `outages.songs`, `http.asking`, `http.counting` and `replay.guard` (all
-  thread-local) work as they are. Everything is written by one thread.
-- `track_scope` lasts from prepare to finish, so it must be possible to open and close it without a `with` block.
-- **No deadlock:** two lanes can now each hold several songs and wait for one of the other's. Rule: before waiting for a
-  song another lane has, finish all open ones.
-- **Stop:** programs run through a new `procs.run_stoppable` (`popen`, asks `jobs.check_stop` every 0.2 s, ends the program).
-  `check_stop` knows its job by a thread-local: the pool's threads get it. Open songs are dropped, staging is cleared, those songs
-  stay as they were. The message counts finished songs.
-- Progress, `Job.pace` and "N of M" count finished songs, not prepared ones.
-- Before a wait (outage window, hourly limit, no connection) the open songs are finished.
-- A song's failure is that song's: the others go on.
+### C. Work beside the job (`services/beside.py`)
+Built: [jobs.md](../jobs.md#work-beside-the-job).
 
 ### D. Downloads (`sources/download.py`, `app.job_download`)
-`download_track` is split into:
-1. `fetch`: yt-dlp **without** its postprocessor, plus the thumbnail. What YouTube says about a dead video is saved here in a
-   short session of its own.
-2. `convert`: ffmpeg, as `_convert_preview` does already; kept previews start here.
-3. `file_it`: inside `history.action`, what comes after the conversion today.
-
-- `download_track` stays as the three in a row, for `job_after_pick` (one song).
-- `job_download`: 1 = prepare, 2 = work with 2 at once, 3 = finish.
-- mp3: same arguments as today (`libmp3lame -q:a 0`). m4a / opus: copied if the stream is that codec, else encoded; yt-dlp decides that
-  today, `_FFMPEG_ARGS` only copies.
-- **Before finish**, read again: does the song exist, is its video still the one that was fetched, has it got a file
-  meanwhile (without *Re-download*)? Otherwise the result is thrown away and the song counted as skipped.
+Built: [files.md](../files.md#audio-files).
 
 ### E. Format label and conversion
 **Label** (Audio File part, `_light_view`): the file's format isn't `Config.audio_format`. Worked out on each render from
@@ -159,33 +124,26 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 |---|---|---|---|
 | 1 | A: hourly limit. **Built 2027-01-01**: [apis.md](../apis.md#youtubes-hourly-limit) | small | |
 | 2 | B: audio lane. **Built 2027-01-01**: [jobs.md](../jobs.md) | medium | |
-| 3 | C + D: work beside the job, downloads | large; the core | 1 |
+| 3 | C + D: work beside the job, downloads. **Built 2027-01-01**: [jobs.md](../jobs.md#work-beside-the-job), [files.md](../files.md#audio-files) | large; the core | 1 |
 | 4 | G: fingerprints | small | 3 |
 | 5 | E: format label, *Convert to mp3* | medium | 3; 2 to run beside a search |
 | 6 | F: even volume | medium | 3 |
 
-D's `convert` returns a result object from the start, so that F adds loudness and peak to it without another rebuild.
+For F, `download.convert` has to return loudness and peak too (today: the file's path).
 
 ## Tests
 Without network and without real conversions: `procs` replaced by a fake program that can be held, fail or write a file.
-- **C:** never more than `ahead` open songs; finishing in any order; Stop with open songs leaves them as they were and no staging
-  behind; two jobs holding each other's next song both end; a failing song doesn't stop the others; the pool's work never opens a
-  session (the fixture raises).
-- **D:** song deleted, video changed or file added during the conversion; Undo of a *Re-download*; the last downloads are finished
-  before an outage window opens. The existing download tests replace `app.download_track`: they move to the three stages.
 - **E:** label and filter per format and setting; the green dashed case; Undo brings the old file back; mp3 → opus is never converted.
 - **F:** small real mp3s in `tests/` (mono, stereo, MPEG 2, with checksum): the right frames change, taking back gives the same bytes, a
   damaged file stays as it is; quiet songs stop at the peak; a second run changes nothing; an import with and without the mark; Undo
   of a *Re-download*.
-- **By hand, once:** the same 50 songs downloaded before and after step 3 (time, same lengths, same bitrate); then a bulk download
-  beside a bulk search, with the page open.
+- **By hand, once:** a bulk download beside a bulk search, with the page open.
 
 ## Docs to change with it
 [jobs.md](../jobs.md) (lanes, work beside the job, stopping) · [apis.md](../apis.md) (hourly limit) ·
 [outages.md](../outages.md) (two jobs asking) · [files.md](../files.md) (conversion, even volume, the `LIBSYNC` mark) · [states.md](../states.md) (Format) ·
 [actions.md](../actions.md) (*Convert to mp3*) · [ui.md](../ui.md) (filter) · [history.md](../history.md) (kept files) ·
-[vocabulary.md](../vocabulary.md): rows for **Format** (label) and **even volume** first · `AGENTS.md`: the rule that work
-beside a job touches neither database nor network.
+[vocabulary.md](../vocabulary.md): rows for **Format** (label) and **even volume** first.
 
 ## Later (not part of this)
 Removing silence and intros: [open.md](open.md#files). They need the parts above, and loudness should be measured after a cut.

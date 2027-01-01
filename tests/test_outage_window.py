@@ -362,11 +362,11 @@ def test_downloads_stop_instead_of_failing_one_by_one(down, asked, session, monk
     songs = [_song(session, f"Song {i}") for i in range(10)]
     tried = []
 
-    def download_track(s, track, c, **k):
+    def fetch_song(s, track, c, **k):
         tried.append(track.id)
         with ytdlp._asking_youtube():
             raise yt_dlp.utils.DownloadError("ERROR: [youtube] x: Sign in to confirm you're not a bot")
-    monkeypatch.setattr(app_module, "download_track", download_track)
+    monkeypatch.setattr(app_module, "fetch_song", fetch_song)
     asked[1].append("stop")
     ctx = Ctx()
     message = app_module.job_download(ctx, [t.id for t in songs])
@@ -399,7 +399,7 @@ def test_what_counts_as_no_answer_from_youtube(message, why):
 def test_the_window_and_the_panel(down, session, monkeypatch):
     monkeypatch.setattr(outages, "ASK_FOR", 30)
     ids = [_song(session, f"Song {i}").id for i in range(3)]
-    monkeypatch.setattr(app_module, "download_track", lambda *a, **k: None)
+    monkeypatch.setattr(app_module, "fetch_song", lambda *a, **k: None)
     down.add("youtube")
     with TestClient(app_module.app) as client:
         job = jobs.submit_tracks("download", "Download 3 songs", app_module.job_download, ids)

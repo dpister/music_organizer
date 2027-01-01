@@ -20,12 +20,28 @@ Long work always runs here.
   [replay.md](replay.md).
 - A job that changes YouTube playlists waits in the [sign-in window](youtube-account.md#the-sign-in-window) when the sign-in has ended.
 - A job of several songs that goes online loops with `outages.songs` ([outages.md](outages.md)).
+- A job that runs a program per song (ffmpeg, fpcalc) does so [beside itself](#work-beside-the-job).
 - `jobs.JobRefused(text)`: the job can't be done now and changed nothing; it ends as failed with that text.
 - **Stopping:** `ctx.progress()`, `track_scope()` and waits (`jobs.sleep`, used by `metadata/http.py`; `check_stop`,
   also yt-dlp's progress hooks) raise `JobCancelled` when the job was cancelled or the app is closing. It is a
   `BaseException`: `except Exception` doesn't catch it. The song it was on is not committed.
 - Tests: the `env` fixture waits for the workers (`jobs.wait_idle`) before leaving a test's database; a job must never
   run in the next test.
+
+## Work beside the job
+`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`).
+
+| Stage | Where | May |
+|---|---|---|
+| **prepare** | the job's thread | database, online calls; puts the input into `local_dir()\staging\<song id>` |
+| **work** | a pool, `AT_ONCE` = 2 (fewer on a computer with less than 4 threads) | one program (`procs.run_stoppable`) on files in staging. No database, no online call, no library file, no `ctx` |
+| **finish** | the job's thread | look at the song again, move the file, tags, History, commit |
+
+- At most `AHEAD` = 3 songs are prepared and not finished. Progress and "Stopped after N of M" count finished songs.
+- A song is the job's own (`track_scope`) from prepare to finish. Before the job waits for long, the open songs are finished (`jobs.will_wait`: outage
+  window, hourly limit; `track_scope(before_wait=)`: a song another lane has, so two jobs never wait for each other).
+- ✕ Stop ends the programs (`jobs.help_with`: `check_stop` works in the pool too); the open songs stay as they were, their staging is deleted.
+- A song's failure is that song's: the others go on.
 
 ## Time left
 In the panel, after the count: "about 14 min left"; a queued job: "takes about 15 min" (`services/time_left.py`).

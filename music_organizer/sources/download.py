@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 import yt_dlp
@@ -10,7 +11,7 @@ from sqlmodel import Session
 from music_organizer import procs, recycle
 
 from music_organizer.config import Config, get_data_dir, local_dir
-from music_organizer.db.models import AudioFile, Track
+from music_organizer.db.models import AudioFile, Source, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
@@ -40,11 +41,8 @@ AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age wi
                          "cookies may have expired, or the account isn't age-verified.")
 
 
-_FORMATS = {
-    "mp3": ("bestaudio/best", {"key": "FFmpegExtractAudio", "preferredcodec": "mp3", "preferredquality": "0"}),
-    "m4a": ("bestaudio[ext=m4a]/bestaudio/best", {"key": "FFmpegExtractAudio", "preferredcodec": "m4a"}),
-    "opus": ("bestaudio[acodec=opus]/bestaudio/best", {"key": "FFmpegExtractAudio", "preferredcodec": "opus"}),
-}
+# What is fetched: the stream as YouTube serves it. ffmpeg makes the song's file of it (convert).
+_STREAMS = {"mp3": "bestaudio/best", "m4a": "bestaudio[ext=m4a]/bestaudio/best", "opus": "bestaudio[acodec=opus]/bestaudio/best"}
 
 
 # The audio of a source kept from the source window (services/videos.fetch_preview) is yt-dlp's "bestaudio/best"
@@ -52,8 +50,38 @@ _FORMATS = {
 # download would fetch: always for mp3 (the same "bestaudio/best", then converted), for m4a only an m4a stream, for
 # opus only an opus stream (those two are copied, never converted again).
 _PREVIEW_FITS = {"mp3": lambda ext: True, "m4a": lambda ext: ext == ".m4a", "opus": lambda ext: ext in (".webm", ".opus")}
-_FFMPEG_ARGS = {"mp3": ["-codec:a", "libmp3lame", "-q:a", "0"], "m4a": ["-codec:a", "copy"],
-                "opus": ["-codec:a", "copy"]}
+_ENCODE = {"mp3": ["-codec:a", "libmp3lame", "-q:a", "0"], "m4a": ["-codec:a", "aac"], "opus": ["-codec:a", "libopus"]}
+_COPY = ["-codec:a", "copy"]
+
+
+@dataclass
+class Fetched:
+    """A song's audio as it was downloaded (or kept from the source window), until it is the song's file."""
+    track_id: int
+    source_id: int
+    audio: Path
+    staging: Path       # this song's folder, deleted at the end (drop)
+    format: str         # the library's
+    ffmpeg: str
+    info: dict | None   # None: the kept audio (the source's details came with the search)
+    signed_in: bool
+    image: bytes | None  # the thumbnail, for a song without a cover
+
+    def copies(self) -> bool:
+        """The stream is the library's format already: copied, not encoded a second time."""
+        if self.format == "mp3":
+            return False
+        codec = ((self.info or {}).get("acodec") or "").lower()
+        if codec in ("", "none"):
+            return _PREVIEW_FITS[self.format](self.audio.suffix.lower())
+        return codec.startswith("opus") if self.format == "opus" else codec.startswith(("mp4a", "aac"))
+
+    def drop(self) -> None:
+        shutil.rmtree(self.staging, ignore_errors=True)
+
+
+class Overtaken(DownloadError):
+    """The song was changed while its file was being made: the result is thrown away."""
 
 
 def usable_preview(src, cfg: Config) -> Path | None:
@@ -65,24 +93,31 @@ def usable_preview(src, cfg: Config) -> Path | None:
     return path if path and _PREVIEW_FITS[cfg.audio_format](path.suffix.lower()) else None
 
 
-def _convert_preview(preview: Path, cfg: Config, target: Path) -> None:
+def _ffmpeg(cfg: Config) -> str:
     folder = ffmpeg_dir(cfg)
-    exe = str(Path(folder) / "ffmpeg") if folder else "ffmpeg"
     if folder and Path(folder).is_file():
-        exe = folder
-    jobs.check_stop()
-    result = procs.run([exe, "-hide_banner", "-loglevel", "error", "-y", "-i", str(preview), "-vn",
-                        *_FFMPEG_ARGS[cfg.audio_format], str(target)], capture_output=True, timeout=600)
-    if result.returncode != 0 or not target.is_file():
-        raise DownloadError(f"ffmpeg couldn't convert the kept audio: {(result.stderr or b'')[-300:]!r}")
+        return folder
+    return str(Path(folder) / "ffmpeg") if folder else "ffmpeg"
 
 
 def download_track(session: Session, track: Track, cfg: Config, force: bool = False, to_bin: bool = False) -> AudioFile:
-    """The song's video as its file. force: also if it has one; that one is deleted when the new one is there (to_bin:
-    into the Recycle Bin)."""
+    """The song's video as its file: the three stages in a row (app.job_download: the second one beside the job). force: also if
+    it has one; that one is deleted when the new one is there (to_bin: into the Recycle Bin)."""
+    fetched = fetch_song(session, track, cfg, force)
+    if fetched is None:
+        return audio_file_for(session, track.id)
+    try:
+        return file_song(session, track, cfg, fetched, convert(fetched), force, to_bin)
+    finally:
+        fetched.drop()
+
+
+def fetch_song(session: Session, track: Track, cfg: Config, force: bool = False) -> Fetched | None:
+    """1. The audio and the thumbnail (everything that is online). None: the song has its file already. Writes nothing but what
+    YouTube says about a video it doesn't give."""
     existing = audio_file_for(session, track.id)
     if existing and file_exists(cfg, existing) and not force:
-        return existing
+        return None
     if not ffmpeg_available(cfg):
         raise DownloadError("ffmpeg not found: download it (or set its folder) in Settings → This computer.")
     src = preferred_source(session, track)
@@ -94,23 +129,26 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     staging = local_dir() / "staging" / str(track.id)  # on this computer: never synced with the library
     shutil.rmtree(staging, ignore_errors=True)
     staging.mkdir(parents=True)
-    fmt, post = _FORMATS[cfg.audio_format]
+    try:
+        return _fetch(session, track, cfg, src, staging)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
 
+
+def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Path) -> Fetched:
     def fetch(cookies: bool) -> dict:
-        return download(src.url, cfg, cookies=cookies, format=fmt, outtmpl=str(staging / "%(id)s.%(ext)s"),
-                         postprocessors=[post],
-                         # ✕ Stop / closing the app ends a download mid-file (the staging folder is cleared next time)
-                         progress_hooks=[lambda _d: jobs.check_stop()],
-                         postprocessor_hooks=[lambda _d: jobs.check_stop()])
+        return download(src.url, cfg, cookies=cookies, format=_STREAMS[cfg.audio_format], outtmpl=str(staging / "%(id)s.%(ext)s"),
+                        fixup="never",  # (ffmpeg writes the file anew anyway: convert)
+                        # ✕ Stop / closing the app ends a download mid-file
+                        progress_hooks=[lambda _d: jobs.check_stop()])
 
     # Signed in only for an 18+ video (known, or YouTube asks for the age): fewer requests carry the account
     signed_in = src.video_state == "age" and has_cookies(cfg)
-    preview = usable_preview(src, cfg)
+    audio = usable_preview(src, cfg)  # already here from the source window: no second download
     info: dict | None = None
     try:
-        if preview:  # already here from the source window: no second download
-            _convert_preview(preview, cfg, staging / f"{src.external_id}.{cfg.audio_format}")
-        else:
+        if not audio:
             try:
                 info = fetch(signed_in)
             except yt_dlp.utils.DownloadError as e:
@@ -131,17 +169,40 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
             raise DownloadError(NEEDS_DENO) from e
         raise DownloadError(msg) from e
 
-    produced = [p for p in staging.iterdir() if p.suffix.lower() == f".{cfg.audio_format}"]
-    if not produced:
-        raise DownloadError(f"Download finished but no .{cfg.audio_format} file was produced")
-    audio_path = produced[0]
-    # online before anything is written: no write lock while waiting (services/replay.py)
-    img = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
+    if not audio:
+        audio = next((p for p in staging.iterdir() if p.is_file() and p.suffix.lower() not in (".part", ".ytdl")), None)
+        if audio is None:
+            raise DownloadError("Download finished but no audio file was produced")
+    image = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
         if not track.cover_path else None
+    return Fetched(track.id, src.id, audio, staging, cfg.audio_format, _ffmpeg(cfg), info, signed_in, image)
+
+
+def convert(fetched: Fetched) -> Path:
+    """2. The file in the library's format, still in staging. Only ffmpeg: may run beside the job (services/beside.py)."""
+    target = fetched.staging / f"converted.{fetched.format}"
+    encode = _ENCODE[fetched.format]
+    for codec in [_COPY, encode] if fetched.copies() else [encode]:  # (not that codec after all: encoded)
+        result = procs.run_stoppable([fetched.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(fetched.audio), "-vn",
+                                      *codec, str(target)], timeout=600)
+        if result.returncode == 0 and target.is_file():
+            return target
+    raise DownloadError(f"ffmpeg couldn't convert the audio: {(result.stderr or b'').decode(errors='replace')[-300:].strip()}")
+
+
+def file_song(session: Session, track: Track, cfg: Config, fetched: Fetched, audio_path: Path, force: bool = False,
+              to_bin: bool = False) -> AudioFile:
+    """3. Into the library. Raises Overtaken if the song got another video or a file meanwhile."""
+    src, existing = preferred_source(session, track), audio_file_for(session, track.id)
+    if src is None or src.id != fetched.source_id:
+        raise Overtaken("it got another video meanwhile")
+    if existing and file_exists(cfg, existing) and not force:
+        raise Overtaken("it got a file meanwhile")
+    info, img = fetched.info, fetched.image
 
     if info is not None:  # (the kept audio: the source's details came with the search)
         snapshot_source(src, info)
-        set_video_state(src, "age" if signed_in else info_state(info))  # signed in only for 18+ videos
+        set_video_state(src, "age" if fetched.signed_in else info_state(info))  # signed in only for 18+ videos
         src.best_abr, src.best_acodec = best_audio(info)
         session.add(src)
 
@@ -154,7 +215,7 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
 
     # Place it at its templated path, then let sync_track_file tag (and de-collide) it.
     lib = cfg.library_path
-    rel = render_relative_path(track, cfg, cfg.audio_format).as_posix()
+    rel = render_relative_path(track, cfg, fetched.format).as_posix()
     if existing:
         old = lib / existing.path
         if old.exists() and not history.keep_file(track.id, old):  # in an action: kept for its Undo
@@ -162,10 +223,10 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
         f = existing
     else:
         f = AudioFile(track_id=track.id, path=rel)
-    tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{cfg.audio_format}".lstrip("/")
+    tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{fetched.format}".lstrip("/")
     (lib / tmp_rel).parent.mkdir(parents=True, exist_ok=True)
     shutil.move(str(audio_path), str(lib / tmp_rel))
-    f.path, f.source_id, f.format = tmp_rel, src.id, cfg.audio_format
+    f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
     f.bitrate = (info or {}).get("abr")
     f.tagged_playlists = ""
     f.fingerprint = None  # a new file: its sound is taken again at the next search
@@ -173,5 +234,4 @@ def download_track(session: Session, track: Track, cfg: Config, force: bool = Fa
     session.flush()
     sync_track_file(session, track, cfg)
     session.commit()
-    shutil.rmtree(staging, ignore_errors=True)
     return f

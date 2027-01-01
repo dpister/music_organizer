@@ -1,4 +1,5 @@
 """Untracked songs (services/untracked.py), importing files (importers/files.py) and the YouTube account."""
+import shutil
 import io
 import json
 import urllib.error
@@ -1281,6 +1282,10 @@ def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
             raise download.yt_dlp.utils.DownloadError("no connection")
         make_mp3(outtmpl and type(env.library_path)(outtmpl % {"id": B, "ext": "mp3"}), 77)
         return {"id": B, "title": "LiSA - Gurenge (Audio)"}
+    def ffmpeg(args, timeout):  # (converts nothing: a copy)
+        shutil.copyfile(args[args.index("-i") + 1], args[-1])
+        return download.procs.subprocess.CompletedProcess(args, 0, None, b"")
+    monkeypatch.setattr(download.procs, "run_stoppable", ffmpeg)
     monkeypatch.setattr(download, "download", fetch)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download, "usable_preview", lambda src, cfg: None)
