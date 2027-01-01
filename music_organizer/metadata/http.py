@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import logging
 import ssl
 import threading
 import time
@@ -28,6 +29,8 @@ from functools import lru_cache, wraps
 
 from music_organizer.metadata import answers
 from music_organizer.services import jobs, replay
+
+log = logging.getLogger("libsync")
 
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
@@ -427,6 +430,9 @@ def _note_status(provider: str, ok: bool, note: str = "") -> None:
     with _lock:
         _load_usage()
         _usage.setdefault("status", {})[provider] = {"ok": ok, "at": time.time(), "note": note}
+    if not ok:
+        service = SERVICES.get(provider)
+        log.info("%s did not respond: %s", service.name if service else provider, note or "no answer")
 
 
 def _failure(e: Exception) -> str:

@@ -220,6 +220,15 @@ def test_continue_asks_once_and_does_the_songs_again_when_it_is_back(down, asked
     assert len(asked[0]) == 1
 
 
+def test_the_log_says_why_a_service_did_not_respond(down, asked, caplog):
+    caplog.set_level("INFO", logger="libsync")
+    down.add("vocadb")
+    asked[1].append("continue")
+    _run(Ctx(), [1, 2], outages.SEARCH, song=lambda k: k == 1 and http.note_result("vocadb", "no answer (timeout)"))
+    assert "VocaDB did not respond: no answer (timeout)" in caplog.messages  # also when no window opens
+    assert "VocaDB not responding (VocaDB: no answer (timeout)): continue" in caplog.messages
+
+
 def test_an_answer_can_be_changed_later(down, asked):
     asked[1].append("continue")
     down.add("deezer")

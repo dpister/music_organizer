@@ -253,7 +253,9 @@ class Watch:
         return self.act(self.default() if choice == "timer" else choice, self.down, by_timer=choice == "timer")
 
     def act(self, choice: str, down: dict[str, str], by_timer: bool) -> bool:
-        log.info("%s not responding: %s%s", _names(down), choice, " (no answer from you)" if by_timer else "")
+        reasons = ", ".join(f"{service_name(s)}: {why}" for s, why in down.items() if why)
+        log.info("%s not responding%s: %s%s", _names(down), f" ({reasons})" if reasons else "", choice,
+                 " (no answer from you)" if by_timer else "")
         if choice == "stop":
             return self.stop(down)
         if choice == "wait":
