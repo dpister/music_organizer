@@ -229,6 +229,33 @@ def test_the_log_says_why_a_service_did_not_respond(down, asked, caplog):
     assert "VocaDB not responding (VocaDB: no answer (timeout)): continue" in caplog.messages
 
 
+@pytest.mark.parametrize("back", [True, False])
+def test_ranked_time_opens_no_window_and_the_songs_come_again_at_the_end(down, asked, monkeypatch, back):
+    """AnisongDB's song search is off: a question by song at the end says whether it is worth doing them again."""
+    questions = []
+    monkeypatch.setattr(http, "song_search_back", lambda: questions.append(1) or back)
+    off = http.SongSearchOff("anisongdb")
+    order = _run(Ctx(), [1, 2, 3, 4, 5], outages.SEARCH, song=lambda k: k < 5 and http.note_outage("anisongdb", off))
+    assert asked[0] == [] and len(questions) == 1
+    assert order == [1, 2, 3, 4, 5] + ([1, 2, 3, 4] if back else [])
+
+
+def test_waiting_for_another_service_does_not_repeat_the_songs_of_ranked_time(down, asked, monkeypatch):
+    monkeypatch.setattr(http, "song_search_back", lambda: True)
+    asked[1].append("wait")
+    seen = []
+
+    def song(key):
+        seen.append(key)
+        if key == 1 and seen.count(1) == 1:
+            http.note_outage("anisongdb", http.SongSearchOff("anisongdb"))
+        if key == 2 and seen.count(2) == 1:
+            down.add("deezer")
+            http.note_result("deezer", "no connection")
+            threading.Timer(0.1, down.clear).start()
+    assert _run(Ctx(), [1, 2, 3], outages.SEARCH, song=song) == [1, 2, 2, 3, 1]
+
+
 def test_an_answer_can_be_changed_later(down, asked):
     asked[1].append("continue")
     down.add("deezer")

@@ -1145,18 +1145,20 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     key = "db_own" if own else "db_accept" if accept else "db_search"
     if not c.music_db_lookup:
         return "Database search is turned off in Settings."
-    results: dict[int, tuple[str, list[str], bool]] = {}  # (by song: one can be searched twice, outages.songs)
+    results: dict[int, tuple[str, list[str], str]] = {}  # (by song: one can be searched twice, outages.songs)
 
-    def check(s: Session, track: Track) -> tuple[str, list[str], bool]:
+    def check(s: Session, track: Track) -> tuple[str, list[str], str]:
+        """(result, entries not read, incomplete: "" | "song search" | "service")"""
         if track.user_approved and not own and not accept:
             # "Approve DB": you are done searching (your own entry, or using the found one, would still count)
             track.db_edited = False
-            return "approved", [], False
+            return "approved", [], ""
         not_read: list[str] = []
         with history.action(s, track, key, batch=batch, origin=by):
             status = _check_one(s, track, c, accept, own, not_read)
         sync_track_file(s, track, c)
-        return status, not_read, bool(status and track.incomplete)
+        open_ = "" if not status or not track.incomplete else "song search" if search_log.song_search_only(track.incomplete) else "service"
+        return status, not_read, open_
 
     for done, tid in _searched_songs(ctx, track_ids, c):
         with jobs.track_scope("check", tid, ctx):
@@ -1172,7 +1174,7 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
                     twins.append(f"{track.artist} - {track.title}".strip(" -"))
     counts = Counter(status for status, _unread, _open in results.values() if status)
     unread = [text for _status, not_read, _open in results.values() for text in not_read]
-    incomplete = sum(open_ for _status, _unread, open_ in results.values())
+    incomplete = Counter(open_ for _status, _unread, open_ in results.values() if open_)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
@@ -1182,9 +1184,22 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
             f"database, {counts.get('doubt', 0)} found but unsure (see note), "
             f"{counts.get('not_found', 0)} not found"
             + (f", {counts['approved']} skipped (DB approved)" if counts.get("approved") else "")
-            + (f". Incomplete: {incomplete} (a service did not respond, search again later)" if incomplete else "")
+            + _incomplete_note(incomplete)
             + (f". {unread_note}" if unread else ".")
             + (" " + _twice(twins) if twins else ""))
+
+
+def _incomplete_note(songs: Counter) -> str:
+    """'. Incomplete: 12 (...)' for a search job's message. songs: how many, by what was missing (_job_check_db)."""
+    if not songs:
+        return ""
+    off = songs["song search"]
+    why = "a service did not respond, search again later"
+    if off == songs.total():
+        why = f"AnisongDB's song search was off, search {'it' if off == 1 else 'them'} again later"
+    elif off:
+        why += f"; {off} only because AnisongDB's song search was off"
+    return f". Incomplete: {songs.total()} ({why})"
 
 
 def _fetch_own_entry(track: Track) -> musicdb.DbCandidate | None:

@@ -21,10 +21,18 @@ song, at the end. The loop just ends when the job stops (`ctx.status`, `ctx.note
 - After a song: the services that didn't respond to it are asked the small question. Silent, or the third song in a row
   without a response (YouTube takes LibSync for a bot, but the site is up): the window. It names every silent service.
 - The title, the table and the job's message say what is wrong (`http.problem`, from `_refusal`): overloaded, too many requests, busy or
-  in maintenance, AnisongDB's song search off. Everything else "does not respond".
+  in maintenance. Everything else "does not respond".
 - The log has every failure with its reason (`http._note_status`), also when no window opens, and your answer with the
   reasons (`Watch.act`).
 - yt-dlp's errors count through `ytdlp.no_answer` → `http.note_result`.
+
+## AnisongDB's song search
+AnisongDB refuses searches by song, artist or composer while Anime Music Quiz plays ranked; searches by anime, and so the
+small question, still work. No outage:
+- The refusal isn't retried; only these searches are skipped for `http.DOWN_PAUSE` (`http.SongSearchOff`). No window.
+- In a job the songs it made Incomplete come again at the end, if a question by song is answered (`http.song_search_back`).
+  Else the job's message says how many, and the songs say "AnisongDB's song search was off".
+- Searched again later (several songs), the [kept answers](apis.md#kept-answers) leave little more than what was missing.
 
 ## The outage window
 `_outage.html`, opened by the jobs panel (`base.html`), once per question; *Decide* / *Change* in the panel open it again.

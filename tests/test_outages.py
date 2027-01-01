@@ -523,6 +523,15 @@ def test_a_short_failure_is_asked_again(wire, error):
     assert len(asked) == 3 and not net.is_down("deezer")
 
 
+def test_vocadb_gets_one_patient_try(wire):
+    """It has 35 s: after a timeout it isn't asked again. A lost connection is."""
+    todo, asked = wire
+    todo[:] = [ConnectionResetError("reset"), TimeoutError("timed out")]
+    with pytest.raises(TimeoutError):
+        net.get_json("https://vocadb.test/x", "vocadb")
+    assert len(asked) == 2 and net.is_down("vocadb")
+
+
 def test_a_service_that_stays_silent_is_paused(wire):
     todo, asked = wire
     todo[:] = [TimeoutError("timed out")] * 9
@@ -553,7 +562,7 @@ def test_a_change_on_youtube_is_never_sent_twice(wire):
 
 
 def test_vocadb_gets_longer_and_cover_images_load_from_archive_org(env, monkeypatch):
-    """VocaDB often takes 5-7 s; the Cover Art Archive forwards to archive.org, whose certificate needs LEGACY_TLS."""
+    """VocaDB can take 30 s; the Cover Art Archive forwards to archive.org, whose certificate needs LEGACY_TLS."""
     import ssl
     given = {}
 
@@ -563,7 +572,7 @@ def test_vocadb_gets_longer_and_cover_images_load_from_archive_org(env, monkeypa
     monkeypatch.setattr(net, "_open", opened)
     for s in ("deezer", "vocadb", "archive"):
         assert net.check(s) is True
-    assert given == {"deezer": 8, "vocadb": 15, "archive": 15}
+    assert given == {"deezer": 8, "vocadb": 35, "archive": 35}
     ctx = net._tls_context("images")
     assert not ctx.verify_flags & ssl.VERIFY_X509_STRICT
     assert ctx.verify_mode == ssl.CERT_REQUIRED and ctx.check_hostname  # all else is still verified
@@ -573,8 +582,6 @@ def test_vocadb_gets_longer_and_cover_images_load_from_archive_org(env, monkeypa
 @pytest.mark.parametrize("service, code, body, why, title", [
     ("musicbrainz", 503, b'{"error": "The MusicBrainz web server is currently busy. Please try again later."}',
      "overloaded (HTTP 503)", "MusicBrainz is overloaded"),
-    ("anisongdb", 503, b'{"detail":"Song name/artist/composer text search is disabled during ranked time"}',
-     "song search is off while Anime Music Quiz plays ranked (HTTP 503)", "AnisongDB: song search is off"),
     ("deezer", 503, b"", "busy or in maintenance (HTTP 503)", "Deezer is busy or in maintenance"),
     ("anilist", 429, b"", "too many requests (HTTP 429)", "AniList got too many requests"),
     ("deezer", 500, b"", "HTTP 500", "Deezer does not respond")])
@@ -599,3 +606,53 @@ def test_an_error_body_is_left_to_its_reader(wire):
     with pytest.raises(urllib.error.HTTPError) as e:
         net.get_json("https://x.test/x", "acoustid")
     assert e.value.read() == b"why"
+
+
+def _ranked():
+    import io
+    import urllib.error
+    return urllib.error.HTTPError("u", 503, "", {}, io.BytesIO(
+        b'{"detail":"Song name/artist/composer text search is disabled during ranked time"}'))
+
+
+def test_ranked_time_turns_off_only_the_song_search(wire, monkeypatch):
+    """AnisongDB refuses searches by song while Anime Music Quiz plays ranked; searches by anime go on."""
+    todo, asked = wire
+    by_song, by_anime = {"song_name_search_filter": {"search": "x"}}, {"anime_search_filter": {"search": "x"}}
+    todo[:] = [_ranked()]
+    with pytest.raises(net.SongSearchOff) as e:
+        anime._anisong_request(by_song)
+    assert len(asked) == 1 and net.is_outage(e.value)  # not asked again
+    assert net.error_words("anisongdb", e.value) == net.SONG_SEARCH_OFF
+    with pytest.raises(net.SongSearchOff) as e:
+        anime._anisong_request({"artist_search_filter": {"search": "y"}})
+    assert len(asked) == 1 and net.is_outage(e.value)  # not even asked
+    anime._anisong_request(by_anime)
+    assert len(asked) == 2 and not net.is_down("anisongdb") and net.last_error("anisongdb") == ""
+    state = next(s for s in net.status_report() if s["provider"] == "anisongdb")
+    assert (state["state"], state["note"]) == ("up", "song search is off")
+    todo[:] = [_ranked()]
+    assert not net.song_search_back() and net.song_search_off()
+    assert net.song_search_back() and not net.song_search_off()
+    anime._anisong_request(by_song)
+
+
+def test_what_an_incomplete_search_says_about_ranked_time():
+    def row(service, error):
+        return {"step": "anime", "service": service, "ok": False, "error": error, "at": "2027-01-01T00:00:00+00:00"}
+    off = {"open": ["anime"], "log": [row("anisongdb", net.SONG_SEARCH_OFF)]}
+    both = {"open": ["anime"], "log": [*off["log"], row("anilist", "no answer (timeout)")]}
+    assert search_log.message(off) == "Incomplete search: AnisongDB's song search was off"
+    assert search_log.song_search_only(off) and not search_log.song_search_only(both) and not search_log.song_search_only({})
+    assert search_log.message(both) == "Incomplete search: 2 services did not respond"
+
+
+def test_the_job_says_how_many_songs_ranked_time_cost():
+    from collections import Counter
+
+    from music_organizer.app import _incomplete_note
+    assert _incomplete_note(Counter()) == ""
+    assert _incomplete_note(Counter({"song search": 12})) == \
+        ". Incomplete: 12 (AnisongDB's song search was off, search them again later)"
+    assert _incomplete_note(Counter({"song search": 2, "service": 3})) == \
+        ". Incomplete: 5 (a service did not respond, search again later; 2 only because AnisongDB's song search was off)"

@@ -106,6 +106,12 @@ def _names(services: Iterable[str]) -> str:
     return " and ".join(", ".join(service_name(s) for s in services).rsplit(", ", 1))
 
 
+def _back(silent: set[str]) -> set[str]:
+    """Those that respond again. AnisongDB's song search is asked a question by song."""
+    back = {s for s, ok in _asked(silent - {http.SONG_SEARCH}).items() if ok}
+    return back | {http.SONG_SEARCH} if http.SONG_SEARCH in silent and http.song_search_back() else back
+
+
 class Watch:
     """What one job does about services that don't respond."""
 
@@ -204,7 +210,7 @@ class Watch:
     def after_song(self, asked: http.AskLog) -> bool:
         errors: dict[str, str] = {}
         for (_step, service), a in asked.asked.items():
-            if a.error:
+            if a.error and a.error != http.SONG_SEARCH_OFF:  # (that is no outage: the song comes again at the end, songs)
                 errors.setdefault(service, a.error)
         for s in {service for _step, service in asked.asked} - errors.keys():
             self._row.pop(s, None)
@@ -397,16 +403,18 @@ def songs(ctx: Any, keys: Iterable[K], work: Work, needs: Iterable[str] = (),
                     asked = http.AskLog()
                     with http.asking(asked):
                         yield total - watch.left, key
-                    silent = {service for (_step, service), a in asked.asked.items() if a.error}
+                    silent = {http.SONG_SEARCH if a.error == http.SONG_SEARCH_OFF else service
+                              for (_step, service), a in asked.asked.items() if a.error}
                     if silent and not watch.last_round and again(key):
                         later.append((key, silent))
                     watch.left = len(queue) + len(later)
                     go = watch.after_song(asked)
                 if watch.waited:  # they are back: first the songs they didn't respond to
-                    queue.extendleft(key for key, _silent in reversed(later))
-                    later, watch.waited = [], False
+                    songs_off = [x for x in later if x[1] == {http.SONG_SEARCH}]  # (not waited for: at the end)
+                    queue.extendleft(key for key, silent in reversed(later) if silent != {http.SONG_SEARCH})
+                    later, watch.waited = songs_off, False
             if go and later:
-                back = {s for s, ok in _asked({s for _key, silent in later for s in silent} - watch._odd).items() if ok}
+                back = _back({s for _key, silent in later for s in silent} - watch._odd)
                 queue = deque(key for key, silent in later if silent & back)
                 later, watch.last_round = [], True
                 watch.left = len(queue)

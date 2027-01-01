@@ -35,8 +35,9 @@ log = logging.getLogger("libsync")
 UA = "LibSync/0.1 ( https://github.com/dpister/music_organizer )"
 TIMEOUT = 8
 TIMEOUTS = {"archive": 45,  # the Wayback Machine takes its time to serve an old copy
-            "vocadb": 15}   # often 5-7 s
-CHECK_TIMEOUT = 15  # the longest a small question (check) waits
+            "vocadb": 35}   # often 5-10 s, on a bad day 30 s; then it gives up itself (HTTP 500)
+ONE_PATIENT_TRY = frozenset({"vocadb"})  # not asked again after a timeout: it had its time
+CHECK_TIMEOUT = 35  # the longest a small question (check) waits
 DOWN_PAUSE = 300
 SILENT_FOR = 600  # seconds a failure counts as "just now" (recently_silent)
 REPEAT_AFTER = (1.0, 3.0)  # seconds before a short failure (_short_failure) is asked again
@@ -138,10 +139,15 @@ class LimitReached(ProviderDown):
     """Daily budget used up: skip this provider until tomorrow."""
 
 
+class SongSearchOff(ProviderDown):
+    """AnisongDB refuses searches by song, artist or composer while Anime Music Quiz plays ranked; searches by anime work."""
+
+
 _lock = threading.RLock()
 _last_call: dict[str, float] = {}
 _recent: dict[str, deque] = {}       # timestamps of calls in the last minute
 _down_until: dict[str, float] = {}
+_song_search_off_until = 0.0           # AnisongDB refused a search by song: none is sent before that (SongSearchOff)
 _usage: dict = {}                    # {"date": "2026-11-29", "calls": {provider: n}, "total": {provider: n},
                                      #  "units": {provider: {"date": Google's day, "spent": n}}}  (Limit.units)
 _usage_path = None
@@ -438,8 +444,11 @@ def _note_status(provider: str, ok: bool, note: str = "") -> None:
         log.info("%s did not respond: %s", service.name if service else provider, note or "no answer")
 
 
-# Why a service refuses (429, 503), in words: the outage window's title looks for them (problem)
+SONG_SEARCH = "anisongdb songs"  # AnisongDB's search by song, artist or composer, where it counts as a service of its own
 SONG_SEARCH_OFF = "song search is off while Anime Music Quiz plays ranked"
+SONG_QUESTION = (b'{"song_name_search_filter": {"search": "Gurenge", "partial_match": false}, "and_logic": false, '
+                 b'"ignore_duplicate": true, "opening_filter": true, "ending_filter": false, "insert_filter": false}')
+# Why a service refuses (429, 503), in words: the outage window's title looks for them (problem)
 OVERLOADED = "overloaded"
 BUSY = "busy or in maintenance"
 TOO_MANY = "too many requests"
@@ -462,19 +471,54 @@ def _refusal(e: urllib.error.HTTPError, provider: str) -> str:
 
 def problem(name: str, why: str) -> str:
     """'MusicBrainz is overloaded', from why it gave no usable answer (error_words, last_error)."""
-    if SONG_SEARCH_OFF in why:
-        return f"{name}: song search is off"
     if TOO_MANY in why:
         return f"{name} got too many requests"
     return next((f"{name} is {words}" for words in (OVERLOADED, BUSY) if words in why), f"{name} does not respond")
 
 
+def song_search_off() -> bool:
+    """AnisongDB refused a search by song less than DOWN_PAUSE ago. The next one after that finds out again."""
+    return _song_search_off_until > time.monotonic()
+
+
+def _song_search_refused() -> None:
+    global _song_search_off_until
+    if not song_search_off():
+        log.info("AnisongDB: %s", SONG_SEARCH_OFF)
+    _song_search_off_until = time.monotonic() + DOWN_PAUSE
+
+
+def song_search_back() -> bool:
+    """Ask AnisongDB one small question by song (`check` asks by anime, which always works)."""
+    global _song_search_off_until
+    service = SERVICES["anisongdb"]
+    try:
+        acquire("anisongdb")
+        _open(urllib.request.Request(service.probe, data=SONG_QUESTION, headers={
+            "User-Agent": UA, "Accept": "*/*", "Content-Type": service.content_type}), TIMEOUT, "anisongdb")
+    except Exception as e:  # noqa: BLE001
+        if isinstance(e, urllib.error.HTTPError) and e.code == 503 and _refusal(e, "anisongdb") == SONG_SEARCH_OFF:
+            _song_search_refused()
+            _note_status("anisongdb", True)  # (the service itself works)
+        elif not isinstance(e, LimitReached):
+            _note_status("anisongdb", _answered(e), "" if _answered(e) else _failure(e, "anisongdb"))
+        return False
+    _song_search_off_until = 0.0
+    _note_status("anisongdb", True)
+    return True
+
+
 def _failure(e: Exception, provider: str = "") -> str:
     if isinstance(e, urllib.error.HTTPError):
         return f"{_refusal(e, provider)} (HTTP {e.code})" if e.code in (429, 503) else f"HTTP {e.code}"
-    if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError)             or "timed out" in str(e).lower():
+    if _timed_out(e):
         return "no answer (timeout)"
     return "no connection" if isinstance(e, urllib.error.URLError | OSError) else type(e).__name__
+
+
+def _timed_out(e: Exception) -> bool:
+    return isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError) \
+        or "timed out" in str(e).lower()
 
 
 def _answered(e: Exception) -> bool:
@@ -504,6 +548,8 @@ def error_words(provider: str, e: Exception) -> str:
     """Why a service gave no usable answer, in a few words (the search logs of the song page)."""
     if isinstance(e, LimitReached):
         return "today's budget is used up"
+    if isinstance(e, SongSearchOff):
+        return SONG_SEARCH_OFF
     if isinstance(e, ProviderDown):
         with _lock:
             note = ((_usage.get("status") or {}).get(provider) or {}).get("note", "")
@@ -578,7 +624,9 @@ def status_report() -> list[dict]:
             out.append({"provider": key, "name": service.name if service else key,
                         "used_for": service.used_for if service else "", "today": today, "per_day": lim.per_day,
                         "unit": "units" if lim.units else "calls", "near": _near(lim, today), "resets": resets_at(key),
-                        "state": state, "note": (last or {}).get("note", ""), "when": when,
+                        "state": state,
+                        "note": "song search is off" if key == "anisongdb" and state == "up" and song_search_off()
+                        else (last or {}).get("note", ""), "when": when,
                         "resumes_in": max(0, round((_down_until.get(key, 0) - now) / 60)) if paused else 0,
                         "per_minute": lim.per_minute, "total": _usage["total"].get(key, 0), "source": lim.source,
                         "last_minute": sum(1 for t in _recent.get(key, ()) if now - t <= 60)})
@@ -618,7 +666,7 @@ def answered_lately(seconds: float) -> bool:
     with _lock:
         _load_usage()
         last = max((_usage.get("status") or {}).values(), key=lambda s: s["at"], default=None)
-    return last is not None and 0 <= time.time() - last["at"] < seconds and (last["ok"] or last["note"].startswith("HTTP"))
+    return last is not None and 0 <= time.time() - last["at"] < seconds and (last["ok"] or "HTTP " in last["note"])
 
 
 def back_online() -> None:
@@ -644,7 +692,9 @@ def recently_silent() -> dict[str, float]:
 
 def lift_pauses() -> None:
     """You want to ask again now: no service is skipped because of a failure a moment ago."""
+    global _song_search_off_until
     _down_until.clear()
+    _song_search_off_until = 0.0
 
 
 def get_json(url: str, provider: str, min_interval: float = 0.0, data: bytes | None = None) -> dict:
@@ -683,9 +733,14 @@ def _get_bytes(url: str, provider: str, min_interval: float, data: bytes | None,
     replay.guard(provider)
     if _down_until.get(provider, 0) > time.monotonic():
         raise ProviderDown(provider)
+    if provider == "anisongdb" and song_search_off() and b'"anime_search_filter"' not in (data or b""):
+        raise SongSearchOff(provider)
     try:
         body = _fetch(url, provider, min_interval, data, accept, content_type, headers, method, cost)
     except LimitReached:
+        raise
+    except SongSearchOff:  # the service itself works
+        _note_status(provider, True)
         raise
     except urllib.error.HTTPError as e:
         # 404 / 400 are answers ("no such entry"), not an outage: the provider stays usable
@@ -725,6 +780,9 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
         except urllib.error.HTTPError as e:
             # 429 = too many requests; MusicBrainz answers 503 when you go too fast. Wait as long as the service
             # asks (AniList: Retry-After ~60 s) instead of giving up on it for minutes.
+            if e.code == 503 and _refusal(e, provider) == SONG_SEARCH_OFF:  # no use asking again now
+                _song_search_refused()
+                raise SongSearchOff(provider) from e
             busy = attempt - lost
             if e.code in (429, 503) and busy < 3:
                 jobs.sleep(_retry_after(e, 1.5 * (busy + 1)))
@@ -732,7 +790,7 @@ def _fetch(url: str, provider: str, min_interval: float, data: bytes | None, acc
             if not _short_failure(e) or lost >= len(repeats):
                 raise
         except Exception as e:  # noqa: BLE001
-            if not _short_failure(e) or lost >= len(repeats):
+            if not _short_failure(e) or lost >= len(repeats) or provider in ONE_PATIENT_TRY and _timed_out(e):
                 raise
         jobs.sleep(repeats[lost])
         lost += 1
@@ -779,7 +837,9 @@ def _retry_after(e: urllib.error.HTTPError, default: float) -> float:
 
 
 def reset() -> None:
+    global _song_search_off_until
     with _lock:
+        _song_search_off_until = 0.0
         _last_call.clear()
         _recent.clear()
         _down_until.clear()

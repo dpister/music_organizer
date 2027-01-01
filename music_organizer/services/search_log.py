@@ -64,6 +64,8 @@ def _time(row: dict) -> datetime | None:
 
 
 def service_name(key: str) -> str:
+    if key == http.SONG_SEARCH:
+        return f"{service_name('anisongdb')}'s song search"
     return http.SERVICES[key].name if key in http.SERVICES else key
 
 
@@ -74,15 +76,23 @@ def message(incomplete: dict | None) -> str:
     silent = _silent(incomplete, *(cause for s in incomplete["open"] for cause in CAUSES[s]))
     if not silent:
         return "Incomplete search"
-    who = service_name(silent[0]) if len(silent) == 1 else f"{len(silent)} services"
-    return f"Incomplete search: {who} did not respond"
+    return "Incomplete search: " + (_did_not_respond(silent) if len(silent) == 1 else f"{len(silent)} services did not respond")
+
+
+def song_search_only(incomplete: dict | None) -> bool:
+    """Incomplete only because AnisongDB's song search was off (http.SongSearchOff)."""
+    return bool(incomplete) and _silent(incomplete, *(c for s in incomplete["open"] for c in CAUSES[s])) == [http.SONG_SEARCH]
 
 
 def _silent(incomplete: dict, *steps: str) -> list[str]:
-    return list(dict.fromkeys(r["service"] for r in incomplete["log"] if not r["ok"] and r["step"] in steps))
+    """The services; http.SONG_SEARCH instead of AnisongDB if only its song search was off."""
+    return list(dict.fromkeys(http.SONG_SEARCH if r["error"] == http.SONG_SEARCH_OFF else r["service"]
+                              for r in incomplete["log"] if not r["ok"] and r["step"] in steps))
 
 
 def _did_not_respond(services: list[str]) -> str:
+    if services == [http.SONG_SEARCH]:
+        return f"{service_name(http.SONG_SEARCH)} was off"
     names = [service_name(s) for s in services] or ["a service"]
     return " and ".join(", ".join(names).rsplit(", ", 1)) + " did not respond"
 
