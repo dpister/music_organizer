@@ -55,7 +55,7 @@ def pack(session: Session, track: Track, video: Source | None, f: AudioFile | No
         sources.append({k: v for k, v in about.items() if v})
     if sources:
         info["sources"] = sources
-    if f is not None and (f.gain or f.gain_state == "ok"):
+    if normalized(f):
         info["gain"] = f.gain
     info["song"] = {k: v for k in KEPT if (v := getattr(track, k))}
     return json.dumps(info, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -73,6 +73,10 @@ def unpack(text: str) -> dict[str, Any]:
     return {"audio": _text(info.get("audio")), "song": song if isinstance(song, dict) else {},
             "sources": [u for u in (sources if isinstance(sources, list) else [])
                         if isinstance(u, dict) and _ID.fullmatch(_text(u.get("id")))]}
+
+
+def normalized(f: AudioFile | None) -> bool:
+    return f is not None and (bool(f.gain) or f.gain_state == "ok")
 
 
 def said_gain(path: Path) -> tuple[float | None, bool]:

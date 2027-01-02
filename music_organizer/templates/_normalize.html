@@ -2,6 +2,6 @@
 <div class="stack field" id="normalize">
   <label class="check"><input type="checkbox" form="" {% if on %}checked{% endif %} hx-post="/settings/normalize" hx-vals='{"on": "{{ 'false' if on else 'true' }}"}'
     hx-params="on,take_back" hx-trigger="change" hx-target="#normalize" hx-swap="outerHTML"{{ ask }}> Normalize</label>
-  <span class="muted small">Makes all songs equally loud, without losing quality. Only mp3 files for now.</span>
+  <span class="muted small">Makes all songs equally loud, without losing quality. For opus files, turn on ReplayGain in your player.</span>
   {% if on and todo and not busy %}<div class="row"><button type="button" form="" hx-post="/settings/normalize" hx-vals='{"on": "true"}' hx-params="on" hx-target="#normalize" hx-swap="outerHTML">{{ L.normalize }} {{ todo }} song{{ '' if todo == 1 else 's' }}</button></div>{% endif %}
 </div>

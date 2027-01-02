@@ -7,6 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 from mutagen.apev2 import APEv2
 from mutagen.id3 import ID3, RVA2, TXXX
+from mutagen.oggopus import OggOpus
 from sqlmodel import select
 
 from music_organizer import app as app_module
@@ -15,7 +16,8 @@ from music_organizer.db.models import Action, AudioFile, Job, Source, Track
 from music_organizer.importers.files import import_file
 from music_organizer.importers.youtube_playlist import ImportReport
 from music_organizer.metadata.mp3_gain import GainError, Mp3
-from music_organizer.metadata.tagger import read_tags
+from music_organizer.metadata.opus_gain import Opus
+from music_organizer.metadata.tagger import R128, read_tags
 from music_organizer.services import file_info, file_types, jobs, normalize
 from music_organizer.sources import download
 
@@ -42,7 +44,7 @@ def loud(monkeypatch):
             fake.meanwhile()
         if fake.fails:
             raise normalize.NotMeasured("ffmpeg couldn't measure how loud it is")
-        louder = (_mean(Mp3(path.read_bytes())) - _mean(AS_MADE)) * 1.5
+        louder = Opus(path.read_bytes())._get() / 256 if path.suffix == ".opus" else (_mean(Mp3(path.read_bytes())) - _mean(AS_MADE)) * 1.5
         return normalize.Loudness(fake.lufs + louder, fake.peak + louder)
     monkeypatch.setattr(normalize, "measure", measure)
     monkeypatch.setattr(file_types, "ffmpeg_dir", lambda cfg: "C:/ffmpeg")
@@ -83,7 +85,7 @@ def _file(session, t):
 
 
 def _sound(path):
-    return Mp3(path.read_bytes()).sound()
+    return normalize.read(path).sound()
 
 
 def _mark(path):
@@ -157,7 +159,7 @@ def test_what_is_not_understood_is_refused(damage):
     (-50, -40, 8),                   # 12 dB at most
     (-70, -60, 0), (float("-inf"), float("-inf"), 0), (float("nan"), 0, 0)])  # silence
 def test_how_far(lufs, peak, steps):
-    assert normalize.steps_for(normalize.Loudness(lufs, peak)) == steps
+    assert normalize.steps_for(normalize.Loudness(lufs, peak), 1.5) == steps
 
 
 @pytest.mark.parametrize("text, said", [
@@ -177,13 +179,13 @@ def test_what_ffmpeg_says(monkeypatch, text, said):
 # ---------------- the setting ----------------
 
 def test_on_again_and_off(env, session, loud):
-    t, opus = _song(session, env), _song(session, env, b"x", "2.opus")
+    t, old = _song(session, env), _song(session, env, b"x", "2.m4a")
     before = _sound(_file(session, t)[1])
     _set(True)
     f, path = _file(session, t)
     assert (f.gain, f.gain_state, _mark(path)) == (-7.5, "ok", -7.5) and f.size == path.stat().st_size
     assert read_tags(path).title == "Song 1" and _messages(session) == ["1 normalized."]
-    assert _file(session, opus)[0].gain_state == "" and not session.exec(select(Action)).all()  # no History entry
+    assert _file(session, old)[0].gain_state == "" and not session.exec(select(Action)).all()  # no History entry
     after = path.read_bytes()
     f.gain_state = ""
     session.add(f)
@@ -311,11 +313,94 @@ def test_volume_tags_are_taken_out(env, session, loud):
     assert _file(session, t)[0].gain == -7.5
 
 
+# ---------------- opus ----------------
+
+OPUS = (DATA / "silence.opus").read_bytes()
+
+
+def _volume_tags(path):
+    return {k: v for k, v in OggOpus(path).tags if "GAIN" in k.upper()}
+
+
+def test_an_opus_file_changed_and_back_byte_for_byte(tmp_path):
+    song = Opus(OPUS)
+    song.change(-1920)
+    path = tmp_path / "x.opus"
+    path.write_bytes(song.data)
+    again = Opus(path.read_bytes())  # (its checksum is right)
+    assert again._get() == -1920 and again.sound() != Opus(OPUS).sound() and len(again.data) == len(OPUS)
+    audio = OggOpus(path)
+    audio["title"] = "long " * 20000  # the tags take more pages: the same sound
+    audio.save()
+    assert Opus(path.read_bytes()).sound() == again.sound()
+    again.change(1920)
+    assert bytes(again.data) == OPUS
+    with pytest.raises(GainError):
+        again.change(40000)
+
+
+@pytest.mark.parametrize("data", [b"", b"x" * 500, OPUS[:60], OPUS[:30] + b"\x09" + OPUS[31:], OPUS + OPUS, (DATA / "silence.ogg").read_bytes()])
+def test_an_opus_file_that_is_refused(data):
+    with pytest.raises(GainError):
+        Opus(data)
+
+
+def test_opus_on_again_and_off(env, session, loud):
+    """Exactly on the target, with the volume tag players need (tagger.R128); taken back, both are gone."""
+    t = _song(session, env, OPUS, "1.opus")
+    path = _file(session, t)[1]
+    audio = OggOpus(path)
+    audio["REPLAYGAIN_TRACK_GAIN"], audio["R128_TRACK_GAIN"] = "-3 dB", "99"  # another program's
+    audio.save()
+    before = _sound(path)
+    _set(True)
+    f, path = _file(session, t)
+    assert (f.gain, f.gain_state, _mark(path), Opus(path.read_bytes())._get()) == (-7.0, "ok", -7.0, -1792)
+    assert {k.upper(): v for k, v in _volume_tags(path).items()} == {"R128_TRACK_GAIN": R128, "R128_ALBUM_GAIN": R128}
+    f.gain_state = ""
+    session.add(f)
+    session.commit()
+    _set(True)
+    assert _messages(session)[-1] == "1 fit already." and _file(session, t)[0].gain == -7.0
+    with TestClient(app_module.app) as client:  # its tags are written anew: the volume tag stays
+        client.post(f"/tracks/{t.id}/field/title", data={"value": "Other"})
+        jobs.wait_idle()
+    path = _file(session, t)[1]
+    assert read_tags(path).title == "Other" and len(_volume_tags(path)) == 2
+    _set(False, take_back=True)
+    f, path = _file(session, t)
+    assert (f.gain, f.gain_state, _mark(path), _volume_tags(path)) == (0.0, "", None, {}) and _sound(path) == before
+
+
+def test_an_opus_file_that_fits_has_the_tag_too(env, session, loud):
+    """One whose header was set by another program: a player that needs the tag wouldn't follow it."""
+    loud.lufs = -14.0
+    t = _song(session, env, OPUS, "1.opus")
+    _set(True)
+    f, path = _file(session, t)
+    assert f.gain == 0 and len(_volume_tags(path)) == 2
+    _set(False, take_back=True)
+    assert not _volume_tags(_file(session, t)[1])
+
+
+def test_an_opus_download(env, session, loud, monkeypatch):
+    _youtube(monkeypatch, "silence.opus")
+    t = _song(session, env, video="v1")
+    env.normalize, env.audio_format = True, "opus"
+    save_config(env)
+    with TestClient(app_module.app) as client:
+        client.post(f"/tracks/{t.id}/act/redownload")
+        jobs.wait_idle()
+    f, path = _file(session, t)
+    assert f.format == "opus" and (f.gain, f.gain_state, _mark(path)) == (-7.0, "ok", -7.0) and loud.measured == 1
+    assert len(_volume_tags(path)) == 2 and not _messages(session)
+
+
 # ---------------- new files ----------------
 
-def _youtube(monkeypatch):
+def _youtube(monkeypatch, made="tone-stereo.mp3"):
     def run(args, timeout):
-        shutil.copyfile(DATA / "tone-stereo.mp3", args[-1])
+        shutil.copyfile(DATA / made, args[-1])
         return file_types.procs.subprocess.CompletedProcess(args, 0, None, b"")
 
     def fetch(url, cfg, outtmpl="", **kw):

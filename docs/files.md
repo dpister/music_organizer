@@ -33,17 +33,21 @@ LibSync makes. A library set to m4a (a former third type) is read as opus.
 - **Conversions in an import:** `file_types.conversions`, made ahead beside the job ([jobs.md](jobs.md#work-beside-the-job)), in `staging\import`.
 
 ## Normalizing
-`services/normalize.py`, `metadata/mp3_gain.py`. With the setting *Normalize* (`Config.normalize`) songs are brought to `TARGET` = -14 LUFS (how loud a whole song
-sounds). On in a library LibSync starts (`config.start_library`), off in an older one. mp3 only so far; opus: [plans/audio-work.md](plans/audio-work.md#f-normalizing).
-- **How:** every frame of an mp3 has gain values the decoder multiplies by. The same number of steps (1.5 dB each) is added to all of them: nothing is encoded
+`services/normalize.py`, `metadata/mp3_gain.py`, `metadata/opus_gain.py`. With the setting *Normalize* (`Config.normalize`) songs are brought to `TARGET` = -14 LUFS (how loud a whole song
+sounds). On in a library LibSync starts (`config.start_library`), off in an older one.
+- **mp3:** every frame has gain values the decoder multiplies by. The same number of steps (1.5 dB each) is added to all of them: nothing is encoded
   again, and subtracted the sound is the same byte for byte. Fewer steps if a value would leave 0-255. Checksums are written anew.
+- **opus:** the header (`OpusHead`) has one gain value, in 1/256 dB, so a song ends exactly on the target. It depends on the player: RFC 7845 says it should always be
+  applied. **With it goes the volume tag** `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` = `tagger.R128` (-5 dB), in every opus file that was looked at, as long as it is normalized:
+  MusicBee 3.7.1 ignores the header without a volume tag, and adds 5 dB to what the tag says; so does Poweramp. Together: 0. Tried by ear 2027-01-02 in both, equal to a
+  normalized mp3. MusicBee needs ReplayGain turned on for it. A player that reads the tag without adding 5 dB plays opus 5 dB too quiet.
 - **Measured first** (`measure`: ffmpeg's `ebur128`). Within `CLOSE_ENOUGH` = 1 dB a song stays as it is, so a second run changes nothing. A quiet song is turned
   up only until its peak is at -1 dB, and by 12 dB at most; silence stays.
-- **Not understood from the first frame to the last:** the file stays as it is, the job names it, `AudioFile.gain_state` says why; not tried again until the song has
+- **Not understood** (an mp3 from the first frame to the last; an opus file with a wrong checksum or several parts): the file stays as it is, the job names it, `AudioFile.gain_state` says why; not tried again until the song has
   another file. ffmpeg couldn't measure it: tried again with the next songs.
 - **Remembered in the file** (`gain` in its `LIBSYNC` tag, in dB) and in `AudioFile.gain`. Every file that becomes a song's brings its own value (`file_info.take_gain`:
   download, conversion, Undo, import), and the file is believed rather than the database. An imported file is measured even with the mark.
-- **Volume tags** of other programs (ReplayGain, mp3gain, `RVA2`, `RVAD`, `RGAD`) are taken out of a normalized file (`tagger.remove_volume_tags`): they are wrong then, and a
+- **Volume tags** of other programs (ReplayGain, mp3gain, `RVA2`, `RVAD`, `RGAD`) are taken out of a normalized file (`tagger.remove_volume_tags`, `write_tags`): they are wrong then, and a
   player would add them.
 - **When:** downloads and conversions in staging, before the file is in the library (`staged`). The others by `app.job_normalize`, for every song without `gain_state`:
   turning the setting on, and `request_normalize` after an import, download, conversion or Undo. Not at app start. After ✕ Stop, Settings offers the rest.

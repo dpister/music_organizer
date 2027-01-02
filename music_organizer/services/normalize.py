@@ -1,8 +1,9 @@
 """Normalizing: all songs equally loud, without encoding them again (docs/files.md, Normalizing).
 
-`measure` asks ffmpeg how loud a file is, `steps_for` how far that is from TARGET, metadata/mp3_gain.py changes it.
+`measure` asks ffmpeg how loud a file is, `steps_for` how far that is from TARGET, metadata/mp3_gain.py
+and opus_gain.py change it.
 What was changed is in AudioFile.gain and in the file itself (the LIBSYNC tag, file_info.take_gain), so it can be taken back.
-A new file is normalized before it is in the library (`staged`), any other by app.job_normalize. mp3 only."""
+A new file is normalized before it is in the library (`staged`), any other by app.job_normalize."""
 from __future__ import annotations
 
 import json
@@ -19,7 +20,8 @@ from music_organizer import procs, safe_files
 from music_organizer.config import Config
 from music_organizer.db.models import AudioFile, Track
 from music_organizer.metadata import tagger
-from music_organizer.metadata.mp3_gain import STEP, GainError, Mp3
+from music_organizer.metadata.mp3_gain import GainError, Mp3
+from music_organizer.metadata.opus_gain import Opus
 from music_organizer.services import file_info
 from music_organizer.services.library import file_exists, tag_data_for
 
@@ -55,52 +57,62 @@ def measure(ffmpeg: str, path: Path) -> Loudness:
     return Loudness(float(lufs[1]), float(peak[1]))
 
 
-def steps_for(loud: Loudness) -> int:
-    """By how many steps (mp3_gain.STEP) the song is changed."""
+def read(path: Path) -> Mp3 | Opus:
+    """A file whose loudness can be changed. Raises GainError."""
+    kind = {".mp3": Mp3, ".opus": Opus}.get(path.suffix.lower())
+    if kind is None:  # (an old m4a)
+        raise GainError("only mp3 and opus files can be normalized")
+    return kind(path.read_bytes())
+
+
+def steps_for(loud: Loudness, step: float) -> int:
+    """By how many steps (of so many dB) the song is changed."""
     if not loud.lufs > SILENT or not math.isfinite(loud.peak):
         return 0
     off = TARGET - loud.lufs
     if abs(off) <= CLOSE_ENOUGH:
         return 0
-    steps = round(off / STEP)
-    return steps if steps <= 0 else max(0, min(steps, math.floor((PEAK - loud.peak) / STEP), int(MOST_UP / STEP)))
+    steps = round(off / step)
+    return steps if steps <= 0 else max(0, min(steps, math.floor((PEAK - loud.peak) / step), int(MOST_UP / step)))
 
 
-def _looked(ffmpeg: str, path: Path) -> tuple[Mp3, int]:
+def _looked(ffmpeg: str, path: Path) -> tuple[Mp3 | Opus, int]:
     """The file, and by how many steps it is to be changed (as far as its gain values go: taken back, it is the same again)."""
-    song = Mp3(path.read_bytes())
+    song = read(path)
     down, up = song.room()
-    return song, max(down, min(up, steps_for(measure(ffmpeg, path))))
+    return song, max(down, min(up, steps_for(measure(ffmpeg, path), song.step)))
 
 
 def staged(ffmpeg: str, path: Path) -> None:
     """A new file, before it is in the library: normalized, and marked as such. Beside a job. One it doesn't work with stays as it
     is, without the mark: job_normalize tries again."""
-    if path.suffix != ".mp3":
-        return
     try:
         song, steps = _looked(ffmpeg, path)
         song.change(steps)
         path.write_bytes(song.data)
-        tagger.write_mark(path, json.dumps({"v": file_info.VERSION, "gain": steps * STEP}))
+        tagger.write_mark(path, json.dumps({"v": file_info.VERSION, "gain": steps * song.step}))
     except (GainError, NotMeasured, OSError) as e:
         log.warning("%s isn't normalized: %s", path, e)
 
 
 # ---------------- files in the library ----------------
 
-def _mp3s(session: Session, cfg: Config) -> list[AudioFile]:
-    return [f for f in session.exec(select(AudioFile).order_by(AudioFile.track_id)) if f.path.lower().endswith(".mp3") and file_exists(cfg, f)]
+def _files(session: Session, cfg: Config) -> list[AudioFile]:
+    return [f for f in session.exec(select(AudioFile).order_by(AudioFile.track_id)) if f.path.lower().endswith((".mp3", ".opus")) and file_exists(cfg, f)]
 
 
 def due(session: Session, cfg: Config) -> list[int]:
     """The songs whose file nobody has looked at yet."""
-    return [f.track_id for f in _mp3s(session, cfg) if not f.gain_state]
+    return [f.track_id for f in _files(session, cfg) if not f.gain_state]
+
+
+def is_changed(f: AudioFile) -> bool:
+    """The file isn't as it came: louder or quieter, or with the volume tag of a normalized opus file (tagger.R128)."""
+    return bool(f.gain) or f.gain_state == DONE and f.path.lower().endswith(".opus")
 
 
 def changed(session: Session, cfg: Config) -> list[int]:
-    """The songs that are louder or quieter than they came."""
-    return [f.track_id for f in _mp3s(session, cfg) if f.gain]
+    return [f.track_id for f in _files(session, cfg) if is_changed(f)]
 
 
 class Changed(RuntimeError):
@@ -109,17 +121,18 @@ class Changed(RuntimeError):
 
 def change(session: Session, cfg: Config, track: Track, f: AudioFile, steps: int | None, state: str, sound: int | None = None) -> None:
     """The song's file by that many steps louder, with its tags (they say what was done), in one go; the caller commits. None: what
-    was done is taken back. sound: that of the file that was measured (Mp3.sound)."""
+    was done is taken back. sound: that of the file that was measured (its .sound)."""
     path = cfg.library_path / f.path
     said, _known = file_info.said_gain(path)  # (a crash before the commit: the file knows better than the database)
     before = f.gain if said is None else said
+    step = read(path).step
     if steps is None:
-        steps = -round(before / STEP)
-    f.gain, f.gain_state = before + steps * STEP, state
+        steps = -round(before / step)
+    f.gain, f.gain_state = before + steps * step, state
     data = tag_data_for(session, track)
 
     def edit(copy: Path) -> None:
-        song = Mp3(copy.read_bytes())
+        song = read(copy)
         if sound is not None and song.sound() != sound:
             raise Changed("its audio file was replaced meanwhile")
         song.change(steps)

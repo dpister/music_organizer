@@ -1,4 +1,4 @@
-# Audio work: faster downloads, file types, normalizing (steps 1 to 7 built)
+# Audio work: faster downloads, file types, normalizing (built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
@@ -10,7 +10,7 @@ Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and
 - LibSync never converts an mp3 to opus: the way back is downloading again, or the old file where it is kept (songs without a working video).
 - **Normalizing** (never "even volume") brings songs to the same loudness by itself, for both types, without encoding the sound again, and can be taken
   back exactly. No label for it. All songs equally loud matters, not how loud.
-- No volume tags (ReplayGain, `R128_TRACK_GAIN`): a player may ignore them, or add something of its own ([F](#f-normalizing)).
+- mp3: no volume tags (a player may ignore them, or add something of its own). opus: one beside the header's gain ([F](#f-normalizing)).
 - Not threaded: searches ([matching-rework.md](matching-rework.md), section 7), tags, renaming, database writes, playlist
   export, several YouTube downloads at once. [Measured](#measured): nothing to gain, or a service's limit sets the pace.
 
@@ -55,19 +55,20 @@ Built: [files.md](../files.md#audio-files).
 Built: [files.md](../files.md#file-types), [states.md](../states.md#audio-file), [actions.md](../actions.md#audio-file), [sync.md](../sync.md#importing-files).
 
 ### F. Normalizing
-mp3 is built: [files.md](../files.md#normalizing). Built differently from the first plan: a new file is measured once it is finished (not during the conversion, about 1 s beside the job), and volume
-tags are taken out for good, not kept to be written back.
+Built: [files.md](../files.md#normalizing). Differently from the first plan: a new file is measured once it is finished (not during the conversion, about 1 s beside the job); volume
+tags of other programs are taken out for good; opus files get a volume tag of their own, as MusicBee needs one.
 
-**opus** (`metadata/opus_gain.py`, new): one gain value in the header (`OpusHead`, "output gain"), steps of 1/256 dB; the page's checksum is written anew. It depends a little on
-the player: RFC 7845 says players SHOULD apply it by default. Tried 2027-01-01 on a real file with ffmpeg: -10 dB in the header, measured -13.0 → -23.0 LUFS; taken back, the same bytes.
-The rest is as for mp3: `normalize.staged`, `due` and `changed` take opus files too, `R128_*` tags are taken out.
+**What the players do with opus** (tried by ear 2027-01-02; the same minute of a song, compared with the normalized mp3; 5 dB: concluded from what was heard)
 
-**Your players** (looked up 2027-01-01)
-- **MusicBee** (3.7.1 here) plays opus with BASSOPUS, which applies the header's gain. MusicBee puts its own volume analysis there too: don't run it on the library.
-  Nothing found about an extra 5 dB. A 3.5 build ignored the header for a while; fixed.
-- **Poweramp:** its developer says that the header's gain is always applied, tags or not. It adds 5 dB (a setting of its own) when a volume tag is present, because the
-  opus tag aims 5 dB lower than ReplayGain. So LibSync writes no tag. (Read as search excerpts: the forum refuses programs.)
-- **Try before building:** one song as mp3 and as opus, both normalized to the same loudness, in both players, ReplayGain on and off: equally loud.
+| File | MusicBee 3.7.1, ReplayGain on | Poweramp |
+|---|---|---|
+| header gain only | header ignored | equal |
+| header gain + `R128_TRACK_GAIN` 0 | louder (5 dB) | louder (5 dB) |
+| `REPLAYGAIN_TRACK_GAIN` only | louder (5 dB) | equal with ReplayGain on |
+| `R128_TRACK_GAIN` only | louder (5 dB) | louder (5 dB) |
+| **header gain + `R128_TRACK_GAIN` -5 dB** | **equal** | **equal** |
+
+MusicBee's decoder (BASSOPUS) applies the header by itself; MusicBee turns that off. Its own volume analysis writes into the header: don't run it on the library.
 
 ### G. Fingerprints (`duplicates.check_sound`)
 Built: [duplicates.md](../duplicates.md).
@@ -84,11 +85,10 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 | 5 | [storage.md](storage.md): cleaning up, Undo without the kept file, sizes in Settings. **Built 2027-01-01** | medium | |
 | 6 | E: mp3 and opus only, imports of other types, the label, *Convert to mp3*, *Restore*. **Built 2027-01-01** | large | 3, 5 |
 | 7 | F: normalizing mp3. **Built 2027-01-02**: [files.md](../files.md#normalizing) | medium | 3 |
-| 8 | F: normalizing opus | small | 7; the try in MusicBee and Poweramp |
+| 8 | F: normalizing opus. **Built 2027-01-02**: [files.md](../files.md#normalizing) | small | 7; the try in MusicBee and Poweramp |
 
 ## Tests
 Without network and without real conversions: `procs` replaced by a fake program that can be held, fail or write a file.
-- **F, opus:** ffmpeg measures the new loudness, taken back the bytes are the same.
 - **By hand, once:** a bulk download beside a bulk search, with the page open.
 
 ## Docs to change with it
@@ -99,6 +99,3 @@ Without network and without real conversions: `procs` replaced by a fake program
 
 ## Later (not part of this)
 Removing silence and intros: [open.md](open.md#files). They need the parts above, and loudness should be measured after a cut.
-
-## Left open
-- The try in MusicBee and Poweramp (F), before step 8.

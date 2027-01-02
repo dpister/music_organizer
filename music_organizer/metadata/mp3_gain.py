@@ -65,6 +65,7 @@ def _end(data: bytes | bytearray) -> int:
 
 class Mp3:
     """The gain values of an mp3 in memory: change(steps), then .data is the changed file."""
+    step = STEP
 
     def __init__(self, data: bytes):
         self.data = bytearray(data)

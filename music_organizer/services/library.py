@@ -66,7 +66,7 @@ def playlist_tracks(session: Session, playlist_id: int) -> list[tuple[PlaylistEn
 # ---------- files ----------
 
 def tag_data_for(session: Session, track: Track) -> TagData:
-    src = preferred_source(session, track)
+    src, f = preferred_source(session, track), audio_file_for(session, track.id)
     cover = None
     if track.cover_path:
         cover_file = get_data_dir() / track.cover_path
@@ -77,7 +77,7 @@ def tag_data_for(session: Session, track: Track) -> TagData:
         year=track.year, variant=track.variant,
         source_url=src.url if src else "", source_id=f"{src.platform}:{src.external_id}" if src else "",
         playlists=playlist_names_for(session, track.id), cover_jpeg=cover,
-        info=file_info.pack(session, track, src, audio_file_for(session, track.id)),
+        info=file_info.pack(session, track, src, f), normalized=file_info.normalized(f),
     )
 
 

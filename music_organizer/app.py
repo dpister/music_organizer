@@ -1712,11 +1712,11 @@ def job_normalize(ctx: jobs.JobContext) -> str:
                 try:
                     shutil.rmtree(folder, ignore_errors=True)
                     folder.mkdir(parents=True)
-                    shutil.copyfile(c.library_path / f.path, folder / "song.mp3")  # (the song's own file stays free: tags, renames)
+                    shutil.copyfile(c.library_path / f.path, folder / f"song{Path(f.path).suffix}")  # (the song's own file stays free: tags, renames)
                 except OSError as e:
                     problems.append(f"{track.title}: {str(e)[:120]}")
                     continue
-                song.give(folder / "song.mp3")
+                song.give(folder / f"song{Path(f.path).suffix}")
     ctx.progress(len(track_ids), len(track_ids), "")
     said = [f"{n} {what}" for n, what in ((counts[True], "normalized"), (counts[False], "fit already")) if n]
     return (f"{', '.join(said)}." if said else "Nothing changed.") + (f" Failed: {' | '.join(problems[:8])}" if problems else "")
@@ -1732,7 +1732,7 @@ def job_normalize_back(ctx: jobs.JobContext) -> str:
             break
         with jobs.track_scope("normalize", tid, ctx), _session() as s:
             track, f = s.get(Track, tid), audio_file_for(s, tid)
-            if track is None or f is None or not f.gain or not file_exists(c, f):
+            if track is None or f is None or not normalize.is_changed(f) or not file_exists(c, f):
                 continue
             ctx.progress(done, len(track_ids), f"{track.artist} - {track.title}")
             title = track.title

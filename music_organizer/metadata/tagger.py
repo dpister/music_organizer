@@ -293,10 +293,21 @@ class TagData:
     playlists: list[str]
     cover_jpeg: bytes | None = None
     info: str = ""  # services/file_info.py
+    normalized: bool = False  # services/normalize.py
+
+
+# The volume tag of a normalized opus file, in 1/256 dB: -5 dB. MusicBee follows the gain in an opus header only with such a tag, and adds
+# 5 dB to what the tag says, as Poweramp does (docs/files.md, Normalizing).
+R128 = "-1280"
 
 
 def write_mark(path: Path, info: str) -> None:
-    """Only the LIBSYNC tag, into an mp3 that isn't in the library yet."""
+    """Only the LIBSYNC tag, into a file that isn't in the library yet."""
+    if path.suffix == ".opus":
+        audio = OggOpus(path)
+        audio["libsync"] = info
+        audio.save()
+        return
     try:
         tags = ID3(path)
     except ID3NoHeaderError:
@@ -310,7 +321,9 @@ _VOLUME = re.compile(r"(?i)(replaygain|mp3gain)_")
 
 def remove_volume_tags(path: Path) -> None:
     """What other programs wrote about an mp3's loudness: wrong once it is normalized, and players add it to the sound.
-    (write_tags takes out those in TXXX.)"""
+    (write_tags takes out those in TXXX and in an opus file.)"""
+    if path.suffix.lower() != ".mp3":
+        return
     try:
         tags = ID3(path)
     except ID3NoHeaderError:
@@ -446,6 +459,8 @@ def _opus(path: Path, t: TagData) -> Save | None:
         audio["source_id"] = t.source_id
     if t.info:
         audio["libsync"] = t.info
+    if t.normalized:
+        audio["r128_track_gain"] = audio["r128_album_gain"] = R128
     if t.source_url:
         audio["comment"] = t.source_url
     if t.cover_jpeg:
