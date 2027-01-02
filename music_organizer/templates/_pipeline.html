@@ -40,7 +40,7 @@
       {% if r.src %}{{ act(t.id, 'video_check', L.video_check, 'Ask YouTube whether the video is still there (deleted, private, blocked here, members only or 18+)') }}{% endif %}
       {% if t.local_only %}{{ act(t.id, 'local_only_off', L.local_only_off, 'The song needs a video again: without one it shows under Unresolved state', ask=ask_local_only(yt, false, r)) }}
       {% elif r.has_file %}{{ act(t.id, 'local_only', L.local_only, 'The audio file is enough: the song needs no video, neither here nor in your YouTube playlists. Its sources stay known', ask=ask_local_only(yt, true, r)) }}{% endif %}
-      {% if r.age and not r.cookies %}<a class="menu-link" href="/settings?tab=setup#setup-{{ 'download' if r.cookies_set else 'cookies' }}">{{ icon('arrow-right') }} {{ 'Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and Deno' }}</a>{% endif %}
+      {% if r.age and not r.cookies %}<a class="menu-link" href="/settings?tab=setup#setup-{{ 'programs' if r.cookies_set else 'cookies' }}">{{ icon('arrow-right') }} {{ 'Download Deno' if r.cookies_set else 'Set YouTube cookies' if r.deno else 'Set YouTube cookies and Deno' }}</a>{% endif %}
       {% if not detail %}<a class="menu-link" href="/tracks/{{ t.id }}#sources">{{ icon('arrow-right') }} Show known sources</a>{% endif %}
     </div>
   </details>

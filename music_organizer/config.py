@@ -35,7 +35,7 @@ EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
-                             "ffmpeg_location", "open_in", "setup_not_needed", "country"})
+                             "ffmpeg_location", "open_in", "country"})
 # The keys of services, saved in the library: a new library can take them over (start_library).
 KEY_FIELDS = ("acoustid_api_key", "google_client_id", "google_client_secret")
 # Were this computer's settings until 2027-01: move_keys puts them into the library.
@@ -165,8 +165,6 @@ class Config:
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
-    # What you said you don't need (services/setup.py: "sound", "cookies", "youtube"; "download": its Deno): the Library page stops asking.
-    setup_not_needed: list[str] = field(default_factory=list)
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
@@ -221,8 +219,6 @@ def load_config() -> Config:
     known = {f.name for f in fields(Config)}
     raw = {**{k: v for k, v in library.items() if k not in COMPUTER_FIELDS},
            **{k: v for k, v in local.items() if k in COMPUTER_FIELDS}}
-    if local.get("fpcalc_banner_hidden") and "setup_not_needed" not in local:  # (its name until 2027-01)
-        raw["setup_not_needed"] = ["sound"]
     if raw.get("audio_format") == "m4a":  # (there was a third type)
         raw["audio_format"] = "opus"
     return Config(**{k: v for k, v in raw.items() if k in known})

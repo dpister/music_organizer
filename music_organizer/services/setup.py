@@ -1,7 +1,8 @@
-"""What there is to set up, by what it makes possible (Settings, Setup; the introduction on the Library page).
+"""What there is to set up (Settings, Setup; the introduction on the Library page): the programs, and the optional
+features with their keys, cookies and sign-in.
 
-A feature is ready when all its steps are done. Keys are the library's, programs, cookies and the sign-in this
-computer's (config.COMPUTER_FIELDS), so a feature can be ready on one computer and not on another.
+Keys are the library's; programs, cookies and the sign-in this computer's (config.COMPUTER_FIELDS), so a feature can be
+ready on one computer and not on another.
 """
 from __future__ import annotations
 
@@ -13,84 +14,74 @@ from music_organizer.sources.ytdlp import has_cookies
 
 
 @dataclass(frozen=True)
+class Program:
+    key: str        # tools.TOOLS
+    about: str
+    missing: str    # what the page says without it: "Needed", "Recommended", "Optional"
+    found: bool
+    newer: str = ""  # the newer version of the downloaded copy in use (tools.look_for_updates)
+
+    @property
+    def asked(self) -> bool:
+        """The introduction names it."""
+        return not self.found and self.missing != "Optional"
+
+
+@dataclass(frozen=True)
 class Step:
     key: str
     name: str
     done: bool
     problem: bool = False  # it was done, but doesn't work any more
-    here: bool = True      # only on this computer (else: in the library)
-    recommended: bool = False  # the feature works without it
-    update: bool = False       # there is a newer version (tools.look_for_updates)
+    program: bool = False  # a Program: downloaded in the Programs box, its card only shows it
 
 
 @dataclass(frozen=True)
 class Feature:
+    """Optional: LibSync works without it."""
     key: str
     name: str
     steps: tuple[Step, ...]
-    optional: bool = True
-    not_needed: bool = False  # you said so (Config.setup_not_needed)
 
     @property
     def ready(self) -> bool:
-        return all(s.done or s.recommended for s in self.steps)
-
-    @property
-    def complete(self) -> bool:
-        """Also what is only recommended."""
         return all(s.done for s in self.steps)
-
-    @property
-    def can_skip(self) -> bool:
-        """"Not needed" is offered: nothing that is left is necessary."""
-        return not self.complete and (self.optional or self.ready)
 
     @property
     def problem(self) -> bool:
         return any(s.problem for s in self.steps)
 
     @property
-    def started(self) -> bool:
-        return any(s.done or s.problem for s in self.steps)
-
-    @property
-    def update(self) -> bool:
-        return any(s.update for s in self.steps)
-
-    @property
-    def asks(self) -> bool:
-        """Still to do: the introduction names it."""
-        return not self.complete and not (self.not_needed and self.can_skip)
-
-    @property
     def unfolded(self) -> bool:
-        """Its card in Settings is open: needed, begun, or not working any more."""
-        return self.asks and (not self.optional or self.started)
+        """Its card in Settings is open: begun, or not working any more."""
+        return not self.ready and any((s.done or s.problem) and not s.program for s in self.steps)
+
+
+def programs(tools: dict) -> list[Program]:
+    """tools: services.tools.status."""
+    def program(key: str, missing: str, about: str) -> Program:
+        t = tools[key]
+        # (a newer version of a downloaded copy that isn't the one in use doesn't matter)
+        return Program(key, about, missing, t["found"], t.get("newer", "") if t.get("downloaded") else "")
+    return [
+        program("ffmpeg", "Needed", "Makes the audio files of downloads and conversions."),
+        # (yt-dlp calls running without Deno outdated, but most videos still download)
+        program("deno", "Recommended", "Helps yt-dlp to download from YouTube. Most videos still work without it, 18+ videos don't."),
+        program("fpcalc", "Optional", "Makes the fingerprints to recognise songs by their sound."),
+    ]
 
 
 def features(cfg: Config, tools: dict, account: dict | None) -> list[Feature]:
     """tools: services.tools.status; account: youtube_account.account."""
-    def feature(key: str, name: str, *steps: Step, optional: bool = True) -> Feature:
-        return Feature(key, name, steps, optional, key in cfg.setup_not_needed)
-
-    def newer(name: str) -> bool:  # (a newer version of a copy that isn't the one in use doesn't matter)
-        return bool(tools[name].get("downloaded") and tools[name].get("newer"))
-
     problem = bool(account and account.get("problem"))
     return [
-        # (yt-dlp calls running without Deno outdated, but most videos still download)
-        feature("download", "Download songs", Step("ffmpeg", "ffmpeg", tools["ffmpeg"]["found"], update=newer("ffmpeg")),
-                Step("deno", "Deno", tools["deno"]["found"], recommended=True, update=newer("deno")), optional=False),
-        feature("sound", "Recognise songs by their sound",
-                Step("fpcalc", "fpcalc", tools["fpcalc"]["found"], update=newer("fpcalc")),
-                Step("acoustid", "AcoustID key", bool(cfg.acoustid_api_key.strip()), here=False)),
-        feature("cookies", "18+ videos and private playlists",
-                Step("cookies", "YouTube cookies", has_cookies(cfg)),
-                Step("signed_in_deno", "Deno", tools["deno"]["found"])),
-        feature("youtube", "Change your YouTube playlists",
-                Step("client", "Client ID and secret", youtube_account.ready(cfg), here=False),
-                Step("sign_in", "Sign-in", account is not None and not problem, problem)),
+        Feature("sound", "Recognise songs by their sound", (
+            Step("fpcalc", "fpcalc", tools["fpcalc"]["found"], program=True),
+            Step("acoustid", "AcoustID key", bool(cfg.acoustid_api_key.strip())))),
+        Feature("cookies", "18+ videos and private playlists", (
+            Step("deno", "Deno", tools["deno"]["found"], program=True),
+            Step("cookies", "YouTube cookies", has_cookies(cfg)))),
+        Feature("youtube", "Change your YouTube playlists", (
+            Step("client", "Client ID and secret", youtube_account.ready(cfg)),
+            Step("sign_in", "Sign-in", account is not None and not problem, problem))),
     ]
-
-
-KEYS = ("download", "sound", "cookies", "youtube")

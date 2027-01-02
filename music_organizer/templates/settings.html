@@ -9,67 +9,45 @@
   {% for key, name in tabs.items() %}<a class="tab {% if tab == key %}on{% endif %}" href="?tab={{ key }}" data-tab="{{ key }}">{{ name }}</a>
   {% endfor %}
 </div>
-{% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings?tab=library" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
 {# buttons with their own form: a form can't be inside the settings form #}
-<form id="libchange" method="post"></form>
+<form id="libopen" method="post" action="/library/open"></form>
+<form id="libcreate" method="post" action="/library/create"></form>
+<form id="libmove" method="post" action="/library/move"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
 <form id="tools" method="post" action="/app/download-tool"></form>
-<form id="setup-no" method="post" action="/app/setup-needed"><input type="hidden" name="needed" value="false"></form>
-<form id="setup-yes" method="post" action="/app/setup-needed"><input type="hidden" name="needed" value="true"></form>
 <form id="storageclear" method="post" action="/settings/storage/clear"></form>
 <form id="ytaccount" method="post" action="/app/youtube/disconnect"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
 <div class="stack setpanel" data-panel="setup" {% if tab != 'setup' %}hidden{% endif %}>
-    {% macro tool_line(name, t) -%}
-      {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>
-        {% if t.newer %}<span class="small newer">{{ icon('triangle-alert') }} Update available: {{ t.newer }}</span>{% endif %}
-      {% elif t.found %}<span class="muted small">{{ icon('check', 'ok') }} Found{% if t.path %} {{ t.path }}{% endif %}</span>{% endif %}
-      {% if tool_job == name %}<span class="small" hx-get="/app/tool-wait?name={{ name }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
-      {% elif not t.found or t.downloaded %}<div class="row">
-        <button form="tools" name="name" value="{{ name }}"{% if t.downloaded and t.newer %} class="primary"{% endif %}>{{ L.tool_update if t.downloaded else L.tool_download }}</button>
-        <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
-    {%- endmacro %}
-  {% with f = setup|selectattr('key', 'equalto', 'download')|first %}
-  <details class="box setupcard" id="setup-download"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
-    <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">From YouTube, as mp3 or opus.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
-    <div class="stack setupbody">
-      <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'ffmpeg')|first) }}
-        <div class="stack field">
-          <div class="parthead"><strong>ffmpeg</strong><span class="muted small">Only on this computer</span></div>
-          {{ tool_line('ffmpeg', tools.ffmpeg) }}
-          <label class="own">Your own copy
-            <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(folder; empty = use PATH or the downloaded copy)"></label>
+  <fieldset class="box" id="setup-programs">
+    <legend>Programs</legend>
+    {% for p in programs %}{% set t = tools[p.key] %}
+    <div class="setuppart">
+      {{ sm.mark(p.key, p.found) }}
+      <div class="stack field">
+        <div class="proghead">
+          <div class="setuphead"><strong>{{ 'Deno' if p.key == 'deno' else p.key }}</strong><span class="muted small">{{ p.about }}</span></div>
+          {{ sm.program(p) }}
+          {% if tool_job == p.key %}<span class="small" hx-get="/app/tool-wait?name={{ p.key }}" hx-trigger="every 2s" hx-swap="none">Downloading…</span>
+          {% elif not t.found or t.downloaded %}<button form="tools" name="name" value="{{ p.key }}" title="From {{ t.about }}"{% if p.newer or p.asked %} class="primary"{% endif %}>{{ L.tool_update if t.downloaded else L.tool_download }}</button>{% endif %}
         </div>
+        <span class="muted small">{% if t.downloaded %}Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %}, on {{ t.info.date }}{% endif %}{% if p.newer %}. New: {{ p.newer }}{% endif %}
+          {%- elif t.found %}Your own copy{% if t.path %}: {{ t.path }}{% endif %}{% else %}From {{ t.about }}{% endif %}</span>
+        {% if p.key != 'deno' %}{% set own = c.ffmpeg_location if p.key == 'ffmpeg' else c.fpcalc_location %}
+        <details class="libchange owncopy"{% if own %} open{% endif %}><summary class="small">Use your own copy…</summary>
+          <input name="{{ p.key }}_location" value="{{ own }}" aria-label="Folder of your own copy of {{ p.key }}" placeholder="Folder (empty = PATH or the downloaded copy)"></details>{% endif %}
       </div>
-      <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'deno')|first) }}
-        <div class="stack field">
-          <div class="parthead"><strong>Deno</strong><span class="muted small">Only on this computer</span></div>
-          <span class="muted small">Recommended: yt-dlp, which downloads the songs, answers YouTube's JavaScript challenges with it. Most videos still download without it, but yt-dlp calls that outdated, and it can stop working. 18+ videos need it.</span>
-          {{ tool_line('deno', tools.deno) }}
-        </div>
-      </div>
-      {{ sm.needed(f) }}
     </div>
-  </details>
-  {% endwith %}
+    {% endfor %}
+    <p class="muted small">Only on this computer. Once a week LibSync looks for newer versions of the ones it downloaded.</p>
+  </fieldset>
   {% with f = setup|selectattr('key', 'equalto', 'sound')|first %}
-  <details class="box setupcard" id="setup-sound"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+  <details class="box setupcard" id="setup-sound"{% if f.unfolded %} open{% endif %}>
     <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Finds the right title and artist even when the video names them badly.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
     <div class="stack setupbody">
+      {% if not tools.fpcalc.found %}<p class="small">It also needs fpcalc, which makes the fingerprints. Download fpcalc under <a href="#setup-programs">Programs</a>.</p>{% endif %}
       <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'fpcalc')|first) }}
-        <div class="stack field">
-          <div class="parthead"><strong>fpcalc</strong><span class="muted small">Only on this computer</span></div>
-          <span class="muted small">Makes a fingerprint of each audio file (Chromaprint).</span>
-          {{ tool_line('fpcalc', tools.fpcalc) }}
-          <label class="own">Your own copy
-            <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(folder or file; empty = use PATH or the downloaded copy)"></label>
-        </div>
-      </div>
-      <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'acoustid')|first) }}
+        {% with s = f.steps|selectattr('key', 'equalto', 'acoustid')|first %}{{ sm.mark(s.key, s.done, s.problem) }}{% endwith %}
         <div class="stack field">
           <div class="parthead"><strong>AcoustID key</strong><span class="muted small">Kept in the library</span></div>
           <span class="muted small">Looks the fingerprint up in AcoustID's database. Free:</span>
@@ -81,16 +59,15 @@
           <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off" aria-label="AcoustID key" placeholder="API key">
         </div>
       </div>
-      {{ sm.needed(f) }}
     </div>
   </details>
   {% endwith %}
   {% with f = setup|selectattr('key', 'equalto', 'cookies')|first %}
-  <details class="box setupcard" id="setup-cookies"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+  <details class="box setupcard" id="setup-cookies"{% if f.unfolded %} open{% endif %}>
     <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Downloads and imports that YouTube only allows when signed in.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
     <div class="stack setupbody">
       <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'cookies')|first) }}
+        {% with s = f.steps|selectattr('key', 'equalto', 'cookies')|first %}{{ sm.mark(s.key, s.done, s.problem) }}{% endwith %}
         <div class="stack field">
           <div class="parthead"><strong>YouTube cookies</strong><span class="muted small">Only on this computer</span></div>
           <label class="own">Cookies file
@@ -101,24 +78,16 @@
             <span class="muted small">Type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
         </div>
       </div>
-      <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'signed_in_deno')|first) }}
-        <div class="stack field">
-          <div class="parthead"><strong>Deno</strong><span class="muted small">Only on this computer</span></div>
-          <span class="muted small">Without it, YouTube gives no audio to a signed-in download. Private playlists can be imported without it.
-            {% if not tools.deno.found %}Download it under <a href="#setup-download">Download songs</a>.{% endif %}</span>
-        </div>
-      </div>
-      {{ sm.needed(f) }}
+      {% if not tools.deno.found %}<p class="small">18+ videos also need Deno: without it, YouTube gives no audio to a signed-in download. Private playlists can be imported without it. Download Deno under <a href="#setup-programs">Programs</a>.</p>{% endif %}
     </div>
   </details>
   {% endwith %}
   {% with f = setup|selectattr('key', 'equalto', 'youtube')|first %}
-  <details class="box setupcard" id="setup-youtube"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+  <details class="box setupcard" id="setup-youtube"{% if f.unfolded %} open{% endif %}>
     <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Add, replace and remove videos from LibSync. Importing playlists works without it.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
     <div class="stack setupbody">
       <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'client')|first) }}
+        {% with s = f.steps|selectattr('key', 'equalto', 'client')|first %}{{ sm.mark(s.key, s.done, s.problem) }}{% endwith %}
         <div class="stack field">
           <div class="parthead"><strong>Client ID and secret</strong><span class="muted small">Kept in the library</span></div>
           <label class="own">Client ID
@@ -173,7 +142,7 @@
         </div>
       </div>
       <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'sign_in')|first) }}
+        {% with s = f.steps|selectattr('key', 'equalto', 'sign_in')|first %}{{ sm.mark(s.key, s.done, s.problem) }}{% endwith %}
         <div class="stack field">
           <div class="parthead"><strong>Sign-in</strong><span class="muted small">Only on this computer</span></div>
           {% include "_youtube_account.html" %}
@@ -186,7 +155,6 @@
         The ID and secret are kept in the library, the sign-in on this computer: on another computer with this library, you only sign in.</li>
       </ul>
     </div>
-      {{ sm.needed(f) }}
     </div>
   </details>
   {% endwith %}
@@ -197,23 +165,47 @@
     <legend>Library folder</legend>
     <div class="pathline"><code>{{ c.library_root }}</code>
       <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "library"}' hx-swap="none">Show in Explorer</button></div>
-    <p class="muted small">Pick a folder to store your library: Sync this folder across your devices.</p>
-    {% if problem %}<p class="err" data-once="problem">{{ problem }}</p>{% endif %}
-    <details class="libchange"{% if problem %} open{% endif %}>
-      <summary>Open another library, or move this one…</summary>
+    <p class="muted small">Everything of your library is in this folder. Sync it across your devices.</p>
+    <details class="libchange"{% if at == 'open' %} open{% endif %}>
+      <summary>Open another library</summary>
       <div class="stack">
+        {% if problem and at == 'open' %}<p class="err" data-once="problem at folder">{{ problem }}</p>{% endif %}
         <label>Folder
-          <span class="row"><input name="folder" form="libchange" id="libfolder" required size="60" placeholder="e.g. D:\Music\LibSync">
-            <button type="button" class="pickfolder" hidden onclick="pickFolder('libfolder')">Choose folder</button></span>
-          <span class="muted small">A hidden folder in it holds the database, covers, backups and these settings.
-            It is required to load the library into LibSync but does not need to be synced to your phone.</span></label>
-        <div class="row">
-          <button form="libchange" formaction="/library/open" data-confirm="Open this library?" data-confirm-ok="Open"
-            data-confirm-text="LibSync restarts and opens the library in that folder. A folder with a LibSync library ({{ library_data }}) opens with everything in it; for any other folder you're asked first whether to start a new, empty library there. This library stays as it is.">{{ L.library_open }}</button>
-          <button form="libchange" formaction="/library/move" data-confirm="Move the library?" data-confirm-ok="Move"
-            data-confirm-text="Everything in {{ c.library_root }} is copied to that folder (it must be empty). Then LibSync restarts there and removes the old copy."
-            data-confirm-note="Don't change songs while it copies: the progress is in the jobs panel.">{{ L.library_move }}</button>
-        </div>
+          <span class="row"><input name="folder" form="libopen" id="libopen-folder" required size="60" value="{{ folder if at == 'open' }}" placeholder="e.g. D:\Music\LibSync">
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libopen-folder')">Choose folder</button></span>
+          <span class="muted small">A folder with a LibSync library in it (with a hidden <code>{{ library_data }}</code> folder).</span></label>
+        <div class="row"><button form="libopen" data-confirm="Open this library?" data-confirm-ok="Open"
+          data-confirm-text="LibSync restarts and opens the library in that folder. This library stays as it is.">{{ L.library_open }}</button></div>
+      </div>
+    </details>
+    <details class="libchange"{% if at == 'create' %} open{% endif %}>
+      <summary>Create another library</summary>
+      <div class="stack">
+        {% if problem and at == 'create' %}<p class="err" data-once="problem at folder">{{ problem }}</p>{% endif %}
+        {% if new_library %}<div class="stack tight">
+          <strong>There is no LibSync library in <code>{{ new_library.folder }}</code> yet.</strong>
+          {% if new_library.music or new_library.has_data_dir %}<input type="hidden" form="libcreate" name="sure" value="{{ new_library.folder }}">
+          {% with q = new_library %}{% include "_still_syncing.html" %}{% endwith %}{% endif %}</div>{% endif %}
+        <label>Folder
+          <span class="row"><input name="folder" form="libcreate" id="libcreate-folder" required size="60" value="{{ folder if at == 'create' }}" placeholder="e.g. D:\Music\LibSync">
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libcreate-folder')">Choose folder</button></span>
+          <span class="muted small">It starts without songs. A folder that doesn't exist yet is created.</span></label>
+        {% if has_keys %}<label class="check"><input type="checkbox" form="libcreate" name="keys" value="true"{% if copy_keys %} checked{% endif %}> Copy the AcoustID key and the Google client from this library</label>{% endif %}
+        <div class="row"><button form="libcreate" data-confirm="Create a new library?" data-confirm-ok="Create"
+          data-confirm-text="LibSync creates an empty library in that folder, restarts and opens it. This library stays as it is.">{{ L.library_new }}</button></div>
+      </div>
+    </details>
+    <details class="libchange"{% if at == 'move' %} open{% endif %}>
+      <summary>Move this library</summary>
+      <div class="stack">
+        {% if problem and at == 'move' %}<p class="err" data-once="problem at folder">{{ problem }}</p>{% endif %}
+        <label>Folder
+          <span class="row"><input name="folder" form="libmove" id="libmove-folder" required size="60" value="{{ folder if at == 'move' }}" placeholder="e.g. D:\Music\LibSync">
+            <button type="button" class="pickfolder" hidden onclick="pickFolder('libmove-folder')">Choose folder</button></span>
+          <span class="muted small">An empty folder.</span></label>
+        <div class="row"><button form="libmove" data-confirm="Move the library?" data-confirm-ok="Move"
+          data-confirm-text="Everything in {{ c.library_root }} is copied to that folder (it must be empty). Then LibSync restarts there and removes the old copy."
+          data-confirm-note="Don't change songs while it copies: the progress is in the jobs panel.">{{ L.library_move }}</button></div>
       </div>
     </details>
   </fieldset>
@@ -383,7 +375,7 @@
   }));
   // A Setup card named in the address (#setup-sound) opens, also when it is the one of a click on this page.
   (() => {
-    const unfold = () => { const card = document.getElementById(location.hash.slice(1)); if (card && card.matches('.setupcard')) { card.open = true; card.scrollIntoView({block: 'center'}); } };
+    const unfold = () => { const card = document.getElementById(location.hash.slice(1)); if (card && card.matches('.setupcard, #setup-programs')) { if ('open' in card) card.open = true; card.scrollIntoView({block: 'center'}); } };
     unfold();
     window.addEventListener('hashchange', unfold);
   })();

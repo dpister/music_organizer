@@ -1,3 +1,4 @@
-{# GET /settings/setup-state: every changing piece of the Setup cards, swapped into the open page #}
+{# GET /settings/setup-state: every changing piece of the Setup tab, swapped into the open page #}
 {% import "_setup_marks.html" as sm %}
-{% for f in setup %}{{ sm.state(f, True) }}{{ sm.needed(f, True) }}{% for s in f.steps %}{{ sm.mark(s, True) }}{% endfor %}{% endfor %}
+{% for p in programs %}{{ sm.mark(p.key, p.found, oob=True) }}{{ sm.program(p, True) }}{% endfor %}
+{% for f in setup %}{{ sm.state(f, True) }}{% for s in f.steps if not s.program %}{{ sm.mark(s.key, s.done, s.problem, True) }}{% endfor %}{% endfor %}

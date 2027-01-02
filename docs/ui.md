@@ -40,18 +40,17 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 
 ## Introduction (Library)
 `#intro` in `library.html`: the steps and the five State parts. Its line hides and shows it (remembered per computer, `introHidden`); hidden, the line
-still names the steps. The first step, *Set up*, lists the [features](#settings) that aren't ready, each with its state and a link to its card;
-it is gone once all are ready or *Not needed*.
+still names the steps. The first step, *Set up*, names the needed and recommended programs that are missing; the [features](#settings)
+that aren't ready are one line under the steps ("Optional: …").
 
 ## Settings
 Tabs by topic (`app.SETTINGS_TABS`), not by where a setting is saved ([data-locations.md](data-locations.md)); where that matters, the page says it.
-- **Setup:** a card per feature (`services/setup.py`), which is what the steps in it make possible: programs, keys, cookies, sign-in. Ready: folded to
-  one line. Open by itself: needed (ffmpeg), begun, or not working any more. `#setup-<key>` in the address opens a card.
-  *Not needed* (`Config.setup_not_needed`, when nothing necessary is left): the Library page stops asking, also with the fpcalc banner.
-  Shown in the folded line too: *Update available* ([data-locations.md](data-locations.md#programs)).
-  A recommended step (Deno for downloads): the feature is ready without it, but it is asked for until *Not needed*.
+- **Setup** (`services/setup.py`): the *Programs* box, the one place where ffmpeg (needed), Deno (recommended) and fpcalc (optional) are downloaded and
+  updated (*Update available*: [data-locations.md](data-locations.md#programs)). Then a card per optional feature with its keys, cookies or sign-in; its
+  line also shows the program it needs. Folded, but begun or not working any more. `#setup-<key>` / `#setup-programs` in the address opens it.
   The marks follow each saved setting and the sign-in (`/settings/setup-state`, swapped out of band).
-- **Library:** folder, files, loudness, file names. **App:** only this computer's. **Names:** languages.
+- **Library:** the folder with *Open another library*, *Create another library*, *Move this library* ([data-locations.md](data-locations.md#choosing-a-library)), files,
+  loudness, file names. **App:** only this computer's. **Names:** languages.
 - A setting is saved when its field changes; there is no Save button.
 
 ## Actions box

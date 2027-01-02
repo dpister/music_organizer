@@ -1,16 +1,13 @@
 {# What is set up (services/setup.py). oob: the same pieces again, put into the open Settings page (_setup_state.html) #}
-{% macro step(s) %}<span class="setupstep {{ 'bad' if s.problem else 'done' if s.done }}">{{ icon('triangle-alert' if s.problem else 'circle-check' if s.done else 'circle') }} {{ s.name }}</span>{% endmacro %}
+{% macro sign(done, problem=False) %}{{ icon('triangle-alert' if problem else 'circle-check' if done else 'circle') }}{% endmacro %}
+{% macro step(s) %}<span class="setupstep {{ 'bad' if s.problem else 'done' if s.done }}">{{ sign(s.done, s.problem) }} {{ s.name }}</span>{% endmacro %}
 {% macro state(f, oob=False) %}<span class="setupstate" id="setup-state-{{ f.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <span class="setupsteps small">{% for s in f.steps %}{{ step(s) }}{% endfor %}</span>
   {% if f.problem %}<span class="pill bad">Not working</span>
-  {% elif f.ready and f.update %}<span class="pill warnp">Update available</span>
-  {% elif f.ready and not f.asks %}<span class="pill good">Ready</span>
-  {% elif f.ready %}<span class="pill warnp">{{ f.steps|rejectattr('done')|map(attribute='name')|join(', ') }} recommended</span>
-  {% elif f.not_needed %}<span class="pill">Not needed</span>
-  {% elif not f.optional %}<span class="pill warnp">Needed</span>
+  {% elif f.ready %}<span class="pill good">Ready</span>
   {% else %}<span class="pill">Optional</span>{% endif %}</span>{% endmacro %}
-{% macro mark(s, oob=False) %}<span class="stepmark" id="setup-mark-{{ s.key }}"{% if oob %} hx-swap-oob="true"{% endif %}><span class="setupstep {{ 'bad' if s.problem else 'done' if s.done }}" title="{{ "Doesn't work any more" if s.problem else 'Done' if s.done else 'To do' }}">{{ icon('triangle-alert' if s.problem else 'circle-check' if s.done else 'circle') }}</span></span>{% endmacro %}
-{% macro needed(f, oob=False) %}<div class="row setupneeded" id="setup-needed-{{ f.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
-  {%- if f.can_skip %}<button form="setup-{{ 'yes' if f.not_needed else 'no' }}" name="feature" value="{{ f.key }}">{{ L.setup_needed if f.not_needed else L.setup_not_needed }}</button>
-  <span class="muted small">{{ 'The Library page no longer asks for it.' if f.not_needed else 'The Library page stops asking for it.' }}</span>{% endif -%}
-</div>{% endmacro %}
+{% macro mark(key, done, problem=False, oob=False) %}<span class="stepmark" id="setup-mark-{{ key }}"{% if oob %} hx-swap-oob="true"{% endif %}><span class="setupstep {{ 'bad' if problem else 'done' if done }}" title="{{ "Doesn't work any more" if problem else 'Done' if done else 'To do' }}">{{ sign(done, problem) }}</span></span>{% endmacro %}
+{% macro program(p, oob=False) %}<span class="setupstate" id="setup-program-{{ p.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
+  {%- if p.newer %}<span class="pill warnp" title="{{ p.newer }}">Update available</span>
+  {%- elif p.found %}<span class="pill good">Ready</span>
+  {%- else %}<span class="pill {{ 'warnp' if p.asked }}">{{ p.missing }}</span>{% endif %}</span>{% endmacro %}

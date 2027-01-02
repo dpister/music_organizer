@@ -684,7 +684,7 @@ def test_settings_page_keeps_what_it_does_not_show(env, session):
     from music_organizer.config import load_config, save_config
     c = load_config()
     c.folder_template, c.music_db_lookup, c.anime_lookup, c.use_descriptions = "{category}", False, False, False
-    c.noise_words, c.setup_not_needed = ["MyTag"], ["cookies"]
+    c.noise_words = ["MyTag"]
     save_config(c)
     with TestClient(app) as client:
         page = client.get("/settings").text
@@ -705,7 +705,6 @@ def test_settings_page_keeps_what_it_does_not_show(env, session):
         # not on the page any more: unchanged by saving it
         assert (new.folder_template, new.music_db_lookup, new.anime_lookup, new.use_descriptions) == ("{category}", False, False, False)
         assert (new.playlist_dir, new.anime_name_language, new.noise_words) == ("pl", "english", ["MyTag"])
-        assert new.setup_not_needed == ["cookies"]
 
 
 def test_services_page_status_and_check_now(env, session, monkeypatch):

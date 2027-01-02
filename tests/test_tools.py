@@ -196,7 +196,7 @@ def test_settings_and_banner_offer_the_download_and_start_it(env, tmp_path, gith
         page = client.get("/").text
         assert "ffmpeg wasn't found" not in page and 'value="ffmpeg"' not in page  # found now: only fpcalc's line
         settings = client.get("/settings?tab=setup").text
-        assert "Downloaded by LibSync" in settings and "Download the latest version" in settings
+        assert "Downloaded by LibSync" in settings and has_action(settings, "tool_update")
         assert client.post("/app/download-tool", data={"name": "nothing"}).status_code == 404
 
 
@@ -244,58 +244,38 @@ def test_http_download_stops_when_the_job_is_stopped(tmp_path, monkeypatch):
     assert not http.is_down("github")  # stopping is not a failure of GitHub
 
 
-def _asked(page):
-    """The features the introduction asks for."""
-    intro = page[page.index('id="intro"'):page.index("The five parts")]
-    return re.findall(r"#setup-(\w+)", intro)
+def _intro(page):
+    return page[page.index('id="intro"'):page.index("The five parts")]
 
 
-def test_what_is_set_up(env, monkeypatch):
-    """A feature is ready when all its steps are done; what isn't is asked for until you say it isn't needed."""
+def test_what_is_set_up(env):
     from music_organizer.app import app
-    from music_organizer.config import load_config, local_settings_path, save_config
+    from music_organizer.config import load_config
     from music_organizer.services import setup
     from music_organizer.sources import youtube_account
 
     def state():
         c = load_config()
         return {f.key: f for f in setup.features(c, found, youtube_account.account(c))}
-    found = {name: {"found": True} for name in tools.TOOLS}
-    assert [k for k, f in state().items() if f.ready] == ["download"]
-    assert state()["sound"].unfolded and state()["sound"].optional  # fpcalc is there, the key isn't
-    assert not state()["youtube"].unfolded and state()["youtube"].asks
-    found["ffmpeg"]["found"] = False
+    found = {name: {"found": False} for name in tools.TOOLS}
+    assert [(p.key, p.missing, p.asked) for p in setup.programs(found)] == [
+        ("ffmpeg", "Needed", True), ("deno", "Recommended", True), ("fpcalc", "Optional", False)]
+    found = {name: {"found": True, "newer": "v2", "downloaded": name == "deno"} for name in tools.TOOLS}
+    assert not any(p.asked for p in setup.programs(found))
+    assert [p.key for p in setup.programs(found) if p.newer] == ["deno"]  # your own copies aren't LibSync's to update
+    assert not any(f.ready or f.unfolded for f in state().values())  # a program alone opens no card
     with TestClient(app) as client:
-        assert client.post("/app/setup-needed", data={"feature": "nothing", "needed": "false"}).status_code == 404
-        found["deno"]["found"] = False
-        client.post("/app/setup-needed", data={"feature": "download", "needed": "false"})
-        assert state()["download"].asks and not state()["download"].can_skip  # ffmpeg can't be left out
-        found["ffmpeg"]["found"] = True  # only Deno is left, which is recommended
-        assert state()["download"].ready and state()["download"].can_skip and not state()["download"].asks
-        client.post("/app/setup-needed", data={"feature": "download", "needed": "true"})
-        assert state()["download"].asks and state()["download"].unfolded and not state()["cookies"].ready
-        found["deno"]["found"] = True
-        assert state()["download"].complete and not state()["download"].asks
-        client.post("/app/setup-needed", data={"feature": "youtube", "needed": "false"})
-        assert state()["youtube"].not_needed and "youtube" not in _asked(client.get("/").text)
-        assert has_action(client.get("/settings").text, "setup_needed")
-        client.post("/app/setup-needed", data={"feature": "youtube", "needed": "true"})
-        assert state()["youtube"].asks and "youtube" in _asked(client.get("/").text)
         client.post("/settings", data={"acoustid_api_key": "K", "google_client_id": "ID", "google_client_secret": "S"})
-        assert state()["sound"].ready and not state()["youtube"].ready
+        assert state()["sound"].ready and not state()["youtube"].ready and state()["youtube"].unfolded
         youtube_account._save({"client_id": "ID", "refresh_token": "RT"})
         assert state()["youtube"].ready
         youtube_account._save({"client_id": "ID", "refresh_token": "RT", "problem": "ended", "ended": True})
         assert state()["youtube"].problem and state()["youtube"].unfolded
         html = client.get("/settings/setup-state").text
-        assert "Not working" in html and html.count("hx-swap-oob") == 4 + 4 + 8  # states, buttons, steps
-    c = load_config()
-    c.setup_not_needed = []
-    save_config(c)
-    old = json.loads(local_settings_path().read_text("utf-8"))
-    del old["setup_not_needed"]
-    local_settings_path().write_text(json.dumps(old | {"fpcalc_banner_hidden": True}), "utf-8")
-    assert load_config().setup_not_needed == ["sound"]  # its "Don't show again" of before
+        assert "Not working" in html and html.count("hx-swap-oob") == 3 * 2 + 3 + 4  # programs, cards, their own steps
+        page = client.get("/settings").text
+        for part in re.findall(r'hx-swap-oob|id="(setup-[\w-]+)"', html):
+            assert not part or page.count(f'id="{part}"') == 1, part
 
 
 def _have(name, release, day):
@@ -333,7 +313,7 @@ def test_a_newer_version_of_a_downloaded_program_is_offered(env, monkeypatch):
     assert [tools.update_of(n) for n in ("deno", "fpcalc", "ffmpeg")] == ["v3.1", "", ""]  # (a build 20 days newer: no)
     with TestClient(app) as client:
         page = client.get("/settings").text
-        assert "Update available: v3.1" in page and page.count("Update available:") == 1
+        assert "New: v3.1" in page and page.count(">Update available<") == 1
         assert ">Update available<" in client.get("/settings/setup-state").text
     _have("ffmpeg", "Auto-Build old", day(100))
     assert tools.update_of("ffmpeg") == "Auto-Build new"
@@ -346,22 +326,17 @@ def test_a_newer_version_of_a_downloaded_program_is_offered(env, monkeypatch):
     assert tools.update_of("deno") == ""
 
 
-def test_the_library_page_names_each_missing_program(env, monkeypatch):
+def test_the_library_page_names_what_is_missing(env, monkeypatch):
+    """Needed and recommended programs are the introduction's first step; what is optional is one line, without a banner."""
     from music_organizer.app import app
     monkeypatch.setattr(tools.shutil, "which", lambda name: None)
     with TestClient(app) as client:
         page = client.get("/").text
-        assert "<strong>Set up</strong>" in page and _asked(page) == ["download", "sound", "cookies", "youtube"]  # the introduction's first step
-        assert "ffmpeg wasn't found" in page and "fpcalc wasn't found" in page
-        assert 'value="ffmpeg"' in page and 'value="fpcalc"' in page and "AcoustID key" in page
-        r = client.post("/app/setup-needed", data={"feature": "sound", "needed": "false"}, headers={"referer": "http://x/?status=fix"}, follow_redirects=False)
-        assert r.headers["location"] == "/?status=fix"
-        page = client.get("/").text
-        assert _asked(page) == ["download", "cookies", "youtube"]
-        assert "fpcalc wasn't found" not in page and "ffmpeg wasn't found" in page  # ffmpeg can't be hidden
-        assert client.get("/settings?tab=setup").text.count('form="tools" name="name"') == 3  # still offered (ffmpeg, fpcalc, Deno)
-    from music_organizer.config import load_config, local_settings_path
-    assert load_config().setup_not_needed == ["sound"] and "setup_not_needed" in local_settings_path().read_text()
+        assert "ffmpeg (needed) and Deno (recommended)" in _intro(page) and "ffmpeg wasn't found" in page
+        assert re.findall(r"#setup-(\w+)", _intro(page)) == ["programs", "sound", "cookies", "youtube"]
+        assert "fpcalc wasn't found" not in page and client.get("/settings").text.count('form="tools" name="name"') == 3
+        monkeypatch.setattr(tools.shutil, "which", lambda name: f"C:/bin/{name}.exe")
+        assert "<strong>Set up</strong>" not in _intro(client.get("/").text)
 
 
 def test_no_banner_when_both_are_found(env, monkeypatch):

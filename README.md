@@ -41,7 +41,7 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
 - **On this computer**, in `%LOCALAPPDATA%\LibSync`: the folder of the library, the program paths (ffmpeg, fpcalc,
   cookies), the YouTube sign-in, the window size, usage counts of the online services, logs and unfinished downloads.
 - Settings says what is only on this computer. **Open another library** switches to another
-  folder; **Move library here** moves the songs and `.libsync` to an empty folder.
+  folder; **Create another library** starts an empty one; **Move library here** moves the songs and `.libsync` to an empty folder.
 - Syncing to your phone: leave `.libsync` out (Syncthing: add `.libsync` to the folder's ignore patterns). Your
   player doesn't need it, and it has a `.nomedia` file so Android's media scan skips it anyway.
 - Only one computer should have a library open at a time: LibSync warns when another computer has it open.
@@ -59,10 +59,10 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
 ### ffmpeg (needed for downloads)
 Click **Download it** in the "ffmpeg wasn't found" banner, or in **Settings → Setup**. LibSync downloads
 yt-dlp's ffmpeg build from GitHub (about 90 MB), checks it and keeps it in `%LOCALAPPDATA%\LibSync\tools`. No
-restart needed. **Download the latest version** there updates it.
+restart needed. **Update** there gets the latest one.
 
 Or install it yourself (`winget install Gyan.FFmpeg`, then Restart LibSync at the top right), or enter the folder of an
-ffmpeg you already have in **Settings → Setup → Download songs**. That setting comes first, then PATH,
+ffmpeg you already have in **Settings → Setup → Programs**. That setting comes first, then PATH,
 then the downloaded copy.
 
 ### Audio fingerprinting (optional, recommended)
@@ -83,7 +83,7 @@ The key is stored with the library (`.libsync\settings.json`), so every computer
 ### Private playlists and 18+ videos (optional)
 Export your YouTube cookies to a `cookies.txt` file (from a private browser window, then close it) and enter its path in
 **Settings → Setup → 18+ videos and private playlists**. They are only used where YouTube needs a sign-in. 18+ videos also need
-Deno and an age-verified account. Deno is recommended in any case: **Settings → Setup → Download songs**.
+Deno and an age-verified account. Deno is recommended in any case: **Settings → Setup → Programs**.
 
 ### Changing your YouTube playlists (optional)
 Deleting, replacing or adding videos in your YouTube playlists needs a sign-in with a Google app you register yourself

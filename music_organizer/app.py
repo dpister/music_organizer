@@ -268,10 +268,8 @@ ACTIONS = {
     "youtube_sign_out": ("x", "Sign out"),
     "youtube_test": ("refresh-cw", "Test again"),
     "youtube_notice_close": ("x", "Close"),
-    "setup_not_needed": ("x", "Not needed"),
-    "setup_needed": ("undo-2", "Needed after all"),
     "storage_clear": ("trash-2", "Clear"),
-    "tool_update": ("refresh-cw", "Download the latest version"),
+    "tool_update": ("refresh-cw", "Update"),
     "history_undo": ("undo-2", "Undo"),
     "history_redo": ("redo-2", "Redo"),
     "history_undo_all": ("undo-2", "Undo for all"),
@@ -2084,7 +2082,7 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
                   next_offset=len(rows), query=_library_query(request), since=since, offset=0,
                   nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None,
                   tools=status_of_tools, tool_job=tool_job_running(),
-                  setup=setup.features(c, status_of_tools, youtube_account.account(c)))
+                  programs=setup.programs(status_of_tools), setup=setup.features(c, status_of_tools, youtube_account.account(c)))
 
 
 @app.get("/library-rows", response_class=HTMLResponse)
@@ -4166,21 +4164,42 @@ def in_use_open_anyway(request: Request):
     return _restart_into(request)
 
 
+def _library_problem(at: str, problem: str, folder: str) -> RedirectResponse:
+    """Back to Settings, Library: why it can't be done, in the part it was asked in (open | create | move), with the folder
+    you gave."""
+    return RedirectResponse("/settings?" + urlencode({"tab": "library", "problem": problem, "at": at, "folder": folder}), status_code=303)
+
+
 @app.post("/library/open", response_class=HTMLResponse)
-def library_open(request: Request, folder: Annotated[str, Form()], new: Annotated[str, Form()] = "",
-                 keys: Annotated[bool, Form()] = False):
-    """📂 Open another library: a folder with a .libsync (switch to it) or any other (a new library there, after
-    asking). keys: the new one gets the keys of this one."""
+def library_open(request: Request, folder: Annotated[str, Form()]):
+    """Open another library: a folder with a .libsync. Any other: "Create another library" opens with that folder."""
     path = Path(folder.strip().strip('"'))
     choice = library_dir.welcome_choice(path)
     if choice in ("existing", "new") and path.resolve() == cfg().library_path.resolve():
         choice = "That is the library that is open now."
-    if choice not in ("existing", "new"):
-        return RedirectResponse("/settings?" + urlencode({"problem": choice}), status_code=303)
-    if choice == "new" and new != "yes":
-        return RedirectResponse("/settings?" + urlencode({"ask_new": str(path)}), status_code=303)
     if choice == "new":
-        start_library(path, keys_of(cfg()) if keys else None)
+        return RedirectResponse("/settings?" + urlencode({"tab": "library", "ask_new": str(path)}), status_code=303)
+    if choice != "existing":
+        return _library_problem("open", choice, str(path))
+    library_dir.set_library_root(path)
+    return _restart_into(request)
+
+
+@app.post("/library/create", response_class=HTMLResponse)
+def library_create(request: Request, folder: Annotated[str, Form()], keys: Annotated[bool, Form()] = False,
+                   sure: Annotated[str, Form()] = ""):
+    """Create another library and open it. keys: it gets the keys of this one. sure: the folder whose warning (music or a
+    .libsync without a database in it: still syncing?) was on the page."""
+    path = Path(folder.strip().strip('"'))
+    choice = library_dir.welcome_choice(path)
+    if choice == "existing":
+        choice = "There is a library in that folder already. Use \"Open another library\"."
+    if choice != "new":
+        return _library_problem("create", choice, str(path))
+    q = library_dir.new_library_question(path)
+    if (q["music"] or q["has_data_dir"]) and sure != str(path):
+        return RedirectResponse("/settings?" + urlencode({"tab": "library", "ask_new": str(path), "keys": int(keys)}), status_code=303)
+    start_library(path, keys_of(cfg()) if keys else None)
     library_dir.set_library_root(path)
     return _restart_into(request)
 
@@ -4221,7 +4240,7 @@ def library_move(folder: Annotated[str, Form()]):
     new = Path(folder.strip().strip('"'))
     problem = library_dir.check_new_place(cfg().library_path, new)
     if problem:
-        return RedirectResponse("/settings?" + urlencode({"problem": problem}), status_code=303)
+        return _library_problem("move", problem, str(new))
     jobs.submit("move", f"Move the library to {new}", job_move_library, str(new))
     return RedirectResponse("/settings?tab=library", status_code=303)
 
@@ -4273,18 +4292,6 @@ def app_tool_wait(name: str = ""):
     if tool_job_running() == name:
         return Response(status_code=204)
     return Response(status_code=200, headers={"HX-Refresh": "true"})
-
-
-@app.post("/app/setup-needed")
-def app_setup_needed(request: Request, feature: Annotated[str, Form()], needed: Annotated[bool, Form()]):
-    """"Not needed" / "Needed after all" of a feature (services/setup.py): the Library page stops asking for it (but for
-    what is necessary: ffmpeg), Settings still offers it."""
-    if feature not in setup.KEYS:
-        raise HTTPException(404, "No such feature")
-    c = cfg()
-    c.setup_not_needed = [k for k in c.setup_not_needed if k != feature] + ([] if needed else [feature])
-    save_config(c)
-    return RedirectResponse(_back_path(request), status_code=303)
 
 
 @app.post("/app/download-tool")
@@ -4664,26 +4671,29 @@ SETTINGS_TABS = {"setup": "Setup", "library": "Library", "app": "App", "names": 
 
 @app.get("/settings", response_class=HTMLResponse)
 def settings_page(request: Request, problem: str = "", tab: str = "setup", shortcut_note: str = "",
-                  ask_new: str = "", storage_note: str = ""):
-    """Tabs by topic (SETTINGS_TABS). Where a setting is saved: config.COMPUTER_FIELDS; the page says it."""
+                  ask_new: str = "", storage_note: str = "", at: str = "open", folder: str = "", keys: bool = True):
+    """Tabs by topic (SETTINGS_TABS). Where a setting is saved: config.COMPUTER_FIELDS; the page says it.
+    problem, at, folder: _library_problem. ask_new: that folder has no library yet (keys: as you ticked it)."""
     c = cfg()
     status, account = tools.status(c), youtube_account.account(c)
     tab = "library" if problem or ask_new else tab if tab in SETTINGS_TABS else "setup"
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=status,
-                  tabs=SETTINGS_TABS, setup=setup.features(c, status, account), has_keys=bool(keys_of(c)),
+                  tabs=SETTINGS_TABS, programs=setup.programs(status), setup=setup.features(c, status, account), has_keys=bool(keys_of(c)),
                   tool_job=tool_job_running(), problem=problem, account=account_view(account), check_account=True,
                   ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
                   countries=countries.labels(),
                   library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
                   shortcut_note=shortcut_note, storage_note=storage_note, tab=tab,
-                  new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)
+                  new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None,
+                  at="create" if ask_new else at if problem else "", folder=ask_new or folder, copy_keys=keys)
 
 
 @app.get("/settings/setup-state", response_class=HTMLResponse)
 def settings_setup_state(request: Request):
     """What is set up now, after a setting was saved or you signed in: put into the open page (hx-swap-oob)."""
     c = cfg()
-    return render(request, "_setup_state.html", setup=setup.features(c, tools.status(c), youtube_account.account(c)))
+    status = tools.status(c)
+    return render(request, "_setup_state.html", programs=setup.programs(status), setup=setup.features(c, status, youtube_account.account(c)))
 
 
 @app.get("/settings/storage", response_class=HTMLResponse)
@@ -4707,7 +4717,7 @@ async def save_settings(request: Request):
     current = asdict(cfg())
     for f in fields(Config):  # settings that aren't on the page keep their value
         if (f.name in form and isinstance(current[f.name], str | list)
-                and f.name not in ("noise_words", "setup_not_needed", "library_root")):  # the library folder: Open / Move library
+                and f.name not in ("noise_words", "library_root")):  # the library folder: Open / Move library
             val = str(form[f.name]).strip()
             if f.name == "categories":
                 current[f.name] = [x.strip() for x in val.split(",") if x.strip()]

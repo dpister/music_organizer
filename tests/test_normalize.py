@@ -220,7 +220,7 @@ def test_a_new_library_has_it_on(env, tmp_path, monkeypatch):
     start_library(tmp_path / "New")
     monkeypatch.setattr(app_module.library_dir, "set_library_root", lambda path: None)
     with TestClient(app_module.app) as client:
-        client.post("/library/open", data={"folder": str(tmp_path / "Other"), "new": "yes"}, follow_redirects=False)
+        client.post("/library/create", data={"folder": str(tmp_path / "Other")}, follow_redirects=False)
     for name in ("New", "Other"):
         env.library_root = str(tmp_path / name)
         assert json.loads((tmp_path / name / ".libsync" / "settings.json").read_text("utf-8")) == {"normalize": True}

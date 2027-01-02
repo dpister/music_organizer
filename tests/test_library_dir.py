@@ -97,14 +97,13 @@ def test_a_new_library_can_take_over_the_keys(env, tmp_path):
     from music_organizer.app import app
     lib = env.library_path
     with TestClient(app) as client:
-        ask = {"ask_new": str(tmp_path / "A")}
-        assert 'name="keys"' not in client.get("/settings", params=ask).text  # none to copy
+        assert 'name="keys"' not in client.get("/settings").text  # none to copy
         env.acoustid_api_key, env.google_client_id, env.google_client_secret = "K", "ID", "S"
         save_config(env)
-        assert 'name="keys"' in client.get("/settings", params=ask).text
+        assert 'name="keys"' in client.get("/settings").text
         for name, keys in (("A", {"keys": "true"}), ("B", {})):
             library_dir.set_library_root(lib)
-            client.post("/library/open", data={"folder": str(tmp_path / name), "new": "yes"} | keys)
+            client.post("/library/create", data={"folder": str(tmp_path / name)} | keys)
             c = load_config()
             assert (c.acoustid_api_key, c.google_client_id, c.google_client_secret) == (("K", "ID", "S") if keys else ("", "", ""))
             assert c.normalize
@@ -404,17 +403,29 @@ def test_an_existing_library_opens_without_asking(tmp_path):
     db_session.reset_engine()
 
 
-def test_open_another_library_asks_before_a_new_one(env, tmp_path, exits, monkeypatch):
+def test_create_another_library(env, tmp_path, exits, monkeypatch):
     from music_organizer.app import app
     monkeypatch.setenv(config.LAUNCHER_ENV, "1")
-    empty = tmp_path / "Empty"
+    empty, syncing = tmp_path / "Empty", tmp_path / "Syncing"
+    (syncing / ".libsync").mkdir(parents=True)
     with TestClient(app) as client:
-        r = client.post("/library/open", data={"folder": str(empty)}, follow_redirects=False)
-        assert r.headers["location"].startswith("/settings?ask_new=") and exits == []
+        r = client.post("/library/open", data={"folder": str(empty)}, follow_redirects=False)  # nothing to open there
+        assert "ask_new=" in r.headers["location"] and exits == []
         page = client.get(r.headers["location"]).text
-        assert 'action="/library/open"' in page and "Create a new, empty library" in page
-        html = client.post("/library/open", data={"folder": str(empty), "new": "yes"}).text
+        assert "There is no LibSync library in" in page and f'value="{empty}"' in page and 'name="sure"' not in page
+        for data in ({}, {"sure": str(empty)}):  # a database may still be on its way: asked first, for just this folder
+            r = client.post("/library/create", data={"folder": str(syncing), **data}, follow_redirects=False)
+            assert "ask_new=" in r.headers["location"] and "keys=0" in r.headers["location"] and exits == []
+        page = client.get(r.headers["location"]).text
+        assert "still syncing" in page and f'name="sure" value="{syncing}"' in page
+        for at, folder, why in (("create", env.library_path, "a library in that folder already"), ("open", "x", "full path"), ("create", "x", "full path")):
+            r = client.post(f"/library/{at}", data={"folder": str(folder)}, follow_redirects=False)
+            page = client.get(r.headers["location"]).text
+            assert why in page and f'value="{folder}"' in page and page.count('class="libchange" open') == 1 and exits == []
+        html = client.post("/library/create", data={"folder": str(syncing), "sure": str(syncing)}).text
         assert "Restarting LibSync" in html and exits == [config.EXIT_RESTART]
+        assert load_config().library_root == str(syncing)
+        client.post("/library/create", data={"folder": str(empty)})
     assert load_config().library_root == str(empty)
 
 

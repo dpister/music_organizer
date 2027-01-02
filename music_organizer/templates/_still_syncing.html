@@ -1,0 +1,7 @@
+{# The chosen folder isn't empty, but has no database: q = library_dir.new_library_question #}
+<span>
+  {% if q.has_data_dir %}It has a <code>.libsync</code> folder, but no database (<code>library.db</code>) in it.
+  {% else %}It has {{ q.music }}{% if q.music >= 5000 %}+{% endif %} music file{{ '' if q.music == 1 else 's' }}, but no <code>.libsync</code> folder.{% endif %}
+  If this library is still syncing from another computer, wait until <code>.libsync\library.db</code> has arrived
+  and open the folder then: a new library now would make an empty database that Syncthing then has to choose between.
+</span>

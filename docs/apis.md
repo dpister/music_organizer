@@ -29,7 +29,7 @@ What each service is used for, its limits and what is sent. How the answers are 
 | YouTube Data API | `youtube_api` | Optional own Google app: sign-in, channel name, owned playlists, the state of every video (`videos.list`, 50 per call, once a day; country blocks judged locally), removing / inserting playlist items ([youtube-account.md](youtube-account.md)). Playlists are still read with yt-dlp | `accounts.google.com`, `oauth2.googleapis.com/token`, `/revoke`, `www.googleapis.com/youtube/v3/channels`, `/playlists`, `/playlistItems` |
 | Wayback Machine | `archive` | What a video was that died before LibSync saw it: copy list, then binary search (≤ ~10 reads) | `web.archive.org/cdx/search/cdx`, `web.archive.org/web/<time>id_/<watch page>` |
 | Cover images | `images` | YouTube thumbnails, Cover Art Archive, Deezer and Apple images | image URLs |
-| GitHub | `github` | On "Download it" / "Download the latest version", and once a week for the downloaded ones (is there a newer version?): latest release of ffmpeg (`yt-dlp/FFmpeg-Builds`), fpcalc (`acoustid/chromaprint`) or Deno, then its zip | `api.github.com/repos/<repo>/releases/latest`, asset URL |
+| GitHub | `github` | On "Download it" / "Update", and once a week for the downloaded ones (is there a newer version?): latest release of ffmpeg (`yt-dlp/FFmpeg-Builds`), fpcalc (`acoustid/chromaprint`) or Deno, then its zip | `api.github.com/repos/<repo>/releases/latest`, asset URL |
 
 Not a service of the app: the launcher's daily `pip install -U yt-dlp[default]` (PyPI).
 

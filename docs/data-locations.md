@@ -5,13 +5,13 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | Place | `config.` | What |
 |---|---|---|
 | `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, keys: AcoustID, Google client ID and secret), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, "Open LibSync in", country, `setup_not_needed`), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
 - Each has a spare copy (`settings.json.bak`, `config.write_settings`), read when the file is damaged. This computer's
   damaged without one: the welcome page asks for the library again.
 - **Keys** (`config.KEY_FIELDS`) are in the library in plain text: every computer that opens it has them, whoever gets the folder too. The YouTube
-  sign-in stays on this computer. A new library made from Settings can take them over (*Copy this library's keys*, `start_library`).
+  sign-in stays on this computer. *Create another library* can copy them (`start_library`).
 - The Google client was this computer's until 2027-01: `config.move_keys` (server start, before the database is opened) puts it into the
   library, which keeps its own if it has one. It leaves this computer's file only once the library has it.
 - New model fields are added as columns on startup (`db/session.py`). There are no data migrations: one library,
@@ -22,8 +22,9 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 
 ## Choosing a library
 - Not set up (`config.is_set_up()`): every page leads to the welcome page; the database isn't opened.
-- A folder without `.libsync\library.db` becomes a library only after "Create a new, empty library?" (welcome page,
-  Open another library). On a new computer, wait until Syncthing has brought the database over.
+- A folder without `.libsync\library.db` becomes a library only when you ask for one: "Create a new, empty library?" on the welcome page, **Create another
+  library** in Settings (`/library/create`; *Open another library* leads there with the folder filled in). With music or a `.libsync` in it, it says first
+  that the database may still be on its way (`sure`). On a new computer, wait until Syncthing has brought the database over.
 - **Open another library** saves the pointer and restarts (the database is opened once per run). The folder picker is
   pywebview's dialog in the window; typed in a browser tab.
 - **Move library here** (an empty folder): always copies, checks the database copy, switches, restarts; the restarted
