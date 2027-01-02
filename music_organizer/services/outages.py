@@ -17,12 +17,12 @@
 from __future__ import annotations
 
 import logging
+import queue
 import threading
 import time
 import uuid
 from collections import deque
 from collections.abc import Callable, Hashable, Iterable, Iterator
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
@@ -98,12 +98,34 @@ def responds(service: str) -> bool:
     return http.check(service) is True
 
 
-def _asked(services: Iterable[str]) -> dict[str, bool]:
-    services = list(services)
-    if not services:
-        return {}
-    with ThreadPoolExecutor(max_workers=len(services)) as pool:
-        return dict(zip(services, pool.map(responds, services)))
+def _asked(services: Iterable[str], enough: Callable[[], object] = lambda: False) -> dict[str, bool]:
+    """Which of them respond, all asked at once. A silent one takes until its timeout (up to http.CHECK_TIMEOUT): a stop of the
+    job doesn't wait for it, nor does your answer (enough): the ones still asked then count as silent. Daemon threads:
+    they don't hold up the app's end."""
+    found = dict.fromkeys(services, False)
+    answers_: queue.Queue[tuple[str, bool | Exception]] = queue.Queue()
+
+    def ask(service: str) -> None:
+        try:
+            answers_.put((service, responds(service)))
+        except jobs.JobCancelled:  # the app is closing
+            answers_.put((service, False))
+        except Exception as e:  # noqa: BLE001 - raised in the job's thread
+            answers_.put((service, e))
+    for service in found:
+        threading.Thread(target=ask, args=(service,), name=f"responds-{service}", daemon=True).start()
+    left = len(found)
+    while left and not enough():
+        jobs.check_stop()
+        try:
+            service, ok = answers_.get(timeout=0.1)
+        except queue.Empty:
+            continue
+        if isinstance(ok, Exception):
+            raise ok
+        found[service] = ok
+        left -= 1
+    return found
 
 
 def _names(services: Iterable[str]) -> str:
@@ -369,7 +391,7 @@ class Watch:
             if self._connection is None or self._connection.back():
                 self.down = {}
             return
-        for s, ok in _asked(s for s in self.down if s not in self._odd).items():
+        for s, ok in _asked((s for s in self.down if s not in self._odd), enough=lambda: self._choice).items():
             if ok:
                 self.down = {k: why for k, why in self.down.items() if k != s}
 
@@ -403,6 +425,8 @@ class Watch:
                     self.next_try = now + RETRY
                     odd = {s for s in self.down if s in self._odd}  # only a song can tell: one is tried
                     self._still_down()
+                    if self._choice:  # your answer came meanwhile: it goes first
+                        continue
                     self.down = {s: why for s, why in self.down.items() if s not in odd}
                     if self.down and by_timer and self.default() == "continue":
                         self.waited = True

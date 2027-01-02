@@ -27,6 +27,7 @@ connection, and Deezer, iTunes and MusicBrainz all silent at once (looked at eve
   in maintenance. Everything else "does not respond".
 - The log has every failure with its reason (`http.note_status`), also when no window opens, and your answer with the
   reasons (`Watch.act`).
+- Stop and your answer don't wait for a small question that is still open (`_asked`; a silent service takes up to 35 s).
 - yt-dlp's errors count through `ytdlp.no_answer` → `http.note_result`.
 
 ## AnisongDB's song search

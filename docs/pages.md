@@ -12,7 +12,9 @@ Code: `app.py` (`library_list`, `track_views`, `_shared`, `/library-rows`, `/lib
 - **Live:** every 3 s `GET /library-state` returns counts, the filter's songs and the songs changed since the last poll
   (`rows.changes`: counted after each commit and when a job queues or finishes a song). Changed rows are drawn again
   (more than 30, or songs moved within the filter: all shown rows). Not while a cell is edited or a menu is open. Nothing
-  changed: the kept answer (worked out again after 30 s at the latest).
+  changed: the kept answer (worked out again after 30 s at the latest). Every 1.5 s while a job has 1 to 10 of the songs shown.
+- **Never a poll per row:** a long job has every row shown. 150 rows asking for themselves filled the browser's 6 connections, and
+  every click (Stop, the outage window) waited behind them.
 - **Buttons of the Actions box** are sent in the background: [ui.md](ui.md#actions-box).
 
 ## Other pages

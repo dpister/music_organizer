@@ -95,7 +95,7 @@ def test_step_menus_order_and_options(env, session):
         assert "Unresolved state <span class=\"count\" data-tab=\"fix\">1</span>" in html  # still has no video
 
 
-def test_rows_refresh_themselves_while_work_is_pending(env, session):
+def test_the_poll_draws_a_row_again_when_its_job_is_done(env, session):
     import threading
 
     from music_organizer import app as app_module
@@ -114,14 +114,18 @@ def test_rows_refresh_themselves_while_work_is_pending(env, session):
     with TestClient(app_module.app) as client:
         app_module.jobs.submit_tracks("check", "slow", slow_check, [t.id])
         row = client.get(f"/tracks/{t.id}/row").text
-        assert "Searching…" in row and 'hx-trigger="every 1500ms [!this.querySelector(' in row  # polls while pending
+        head = row.split(">")[0]
+        assert "Searching…" in row and "data-pending" in head and "hx-trigger" not in head  # never a poll per row
+        seq = client.get("/library-state?since=0").json()["seq"]
+        assert client.get(f"/library-state?since={seq}").json()["changed"] == []
         gate.set()
         for _ in range(50):
             row = client.get(f"/tracks/{t.id}/row").text
             if "Searching…" not in row:
                 break
             threading.Event().wait(0.1)
-        assert "Searching…" not in row and "hx-trigger" not in row.split(">")[0]  # done: stops polling
+        assert "Searching…" not in row and "data-pending" not in row.split(">")[0]
+        assert client.get(f"/library-state?since={seq}").json()["changed"] == [t.id]
 
 
 def test_sorting_playlist_ticks_and_live_search(env, session):

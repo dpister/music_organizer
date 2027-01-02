@@ -641,8 +641,12 @@
       }
     } finally { refreshing = false; }
   }
-  setInterval(syncLibrary, 3000);
-  // A row drawn again (a song at work refreshes itself, a menu action answers with the row) stays selected:
+  // Sooner while a job has a few of the songs shown (one you just searched)
+  (function poll() {
+    const n = document.querySelectorAll('#track-rows tr[data-pending]').length;
+    setTimeout(async () => { try { await syncLibrary(); } finally { poll(); } }, n && n <= 10 ? 1500 : 3000);
+  })();
+  // A row drawn again (the poll, a menu action answers with the row) stays selected:
   // otherwise a song ticked while it works would be left out of the next action of the Actions box.
   document.addEventListener('htmx:beforeSwap', e => {
     const row = e.detail.target;

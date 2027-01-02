@@ -439,3 +439,33 @@ def test_search_db_of_one_song_asks_a_paused_service(two, session):  # noqa: F81
     app_module.job_check_db(Ctx(), [t.id], False, "", "you", True)
     session.expire_all()
     assert session.get(Track, t.id).db_status == "matched"
+
+
+@pytest.mark.parametrize("how", ["stop", "answer"])
+def test_a_silent_question_holds_up_neither_stop_nor_your_answer(env, monkeypatch, how):
+    """While the job waits, a service is asked and takes until its timeout."""
+    asked, release, left = threading.Event(), threading.Event(), []
+
+    def responds(_service):
+        if left and not asked.is_set():  # the job already waits (once: then its pause, http.DOWN_PAUSE)
+            asked.set()
+            release.wait(20)
+        return False
+    monkeypatch.setattr(outages, "responds", responds)
+    for name, value in (("RETRY", 0.02), ("SECOND_LOOK", 0), ("TICK", 0.01)):
+        monkeypatch.setattr(outages, name, value)
+    monkeypatch.setattr(outages.Watch, "ask", lambda self: left.append(1) or "wait")
+    outages._standing.clear()
+
+    def job(ctx, ids):
+        return f"{len(list(outages.songs(ctx, ids, outages.DOWNLOAD, ['youtube'])))} tried"
+    try:
+        job_id = jobs.submit("check", "x", job, [1, 2])
+        assert asked.wait(5)
+        began = time.monotonic()
+        assert jobs.cancel(job_id) if how == "stop" else outages.answer(job_id, "continue")
+        jobs.wait_idle(5)
+        assert time.monotonic() - began < 3
+    finally:
+        release.set()
+        outages._standing.clear()
