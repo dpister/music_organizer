@@ -21,7 +21,7 @@ from music_organizer.services.library import create_playlist, names_source, pref
 from music_organizer.services.naming import video_detection
 from music_organizer.sources import ytdlp
 from music_organizer.sources.ytdlp import classify_error
-from tests.conftest import make_mp3
+from tests.conftest import has_action, make_mp3
 
 # ---------- what YouTube says ----------
 
@@ -334,7 +334,7 @@ def test_find_sources_only_suggests_when_the_sound_differs(env, session, monkeyp
         found = videos.alternatives(session, t)
         window = client.post(f"/tracks/{t.id}/picker").text
         assert f"/picker/{found[0].id}/audio" in window and "Sounds different from your audio file (" in window
-        assert "Show next" in window and "Find something else" not in window
+        assert "Show next" in window and "Find more sources" not in window
         # Show next and Previous source only look: nothing is marked as wrong
         assert f'hx-get="/tracks/{t.id}/picker/{found[1].id}"' in window and "Previous source" not in window
         window = client.get(f"/tracks/{t.id}/picker/{found[1].id}").text
@@ -344,23 +344,20 @@ def test_find_sources_only_suggests_when_the_sound_differs(env, session, monkeyp
         assert f"/picker/{found[0].id}/audio" in window and "Previous source" not in window
         session.expire_all()
         assert videos.wrong_sources(session, t) == []
-        # Find something else is only on the last one: the ones you saw are wrong sources, then YouTube is searched
+        # Find more sources is only on the last one: YouTube is searched, the ones you saw stay
         window = client.get(f"/tracks/{t.id}/picker/{found[-1].id}").text
-        assert "Find something else" in window and "Show next" not in window
-        monkeypatch.setattr(app_module, "_search_sources", lambda track: searched.append(track.id))
-        client.post(f"/tracks/{t.id}/picker/{found[-1].id}/else")
+        assert has_action(window, "video_more") and "Show next" not in window
+        monkeypatch.setattr(app_module, "_search_sources", lambda track, more=False: searched.append((track.id, more)))
+        window = client.post(f"/tracks/{t.id}/picker/{found[-1].id}/more").text
+        assert "Nothing (more)" in window and f'hx-get="/tracks/{t.id}/picker/{found[-1].id}"' in window  # Previous source
         session.expire_all()
-        assert searched == [t.id] and videos.alternatives(session, t) == []
-        # Previous source takes the marks back one by one, the last one first
-        for src in reversed(found):
-            window = client.get(f"/tracks/{t.id}/picker").text
-            assert f"/picker/{src.id}/back" in window
-            window = client.post(f"/tracks/{t.id}/picker/{src.id}/back").text
-            assert f"/picker/{src.id}/audio" in window
+        assert searched == [(t.id, True)] and len(videos.alternatives(session, t)) == len(found)
+        # Mark wrong source: only the one shown, then the next one
+        assert has_action(client.get(f"/tracks/{t.id}/picker/{found[0].id}").text, "source_wrong")
+        window = client.post(f"/tracks/{t.id}/picker/{found[0].id}/wrong").text
+        assert f"/picker/{found[1].id}/audio" in window and "Previous source" not in window
         session.expire_all()
-        assert videos.wrong_sources(session, t) == [] and "Previous source" not in window
-        videos.mark_wrong(session, found[0])
-        session.commit()
+        assert [s.id for s in videos.wrong_sources(session, t)] == [found[0].id] and len(searched) == 1
         # you choose it: it stands in for the dead one, the others are discarded, then as on import: the cover
         chosen = found[1]
         r = client.post(f"/tracks/{t.id}/picker/{chosen.id}/local")
@@ -392,7 +389,7 @@ def test_find_sources_only_suggests_when_the_sound_differs(env, session, monkeyp
 
 def test_source_window_searches_and_never_uses_on_its_own(env, session, monkeypatch):
     """No sources found yet: the window searches (one at a time is shown, nothing is used without you, even the
-    same sound); when every one was skipped, it searches again, and then offers a link of your own."""
+    same sound); Find more sources goes on with the new ones and keeps the old; nothing new: a link of your own."""
     t, _dead = _song(session, title="Magia", artist="Kalafina", vid="dead1", alive=False, video_state="gone",
                      duration=310)
     _with_file(session, env, t)
@@ -403,15 +400,32 @@ def test_source_window_searches_and_never_uses_on_its_own(env, session, monkeypa
         window = client.get(f"/tracks/{t.id}/picker").text
         assert "<audio" in window and "Sounds the same as your audio file (" in window
         assert preferred_source(session, t).external_id == "dead1"
-        assert "Find something else" in window and "Show next" not in window  # the last one
+        assert has_action(window, "video_more") and "Show next" not in window  # the last one
         off1 = videos.suggestions(session, t)[0]
-        client.post(f"/tracks/{t.id}/picker/{off1.id}/else")  # nothing left: YouTube is searched again
+        client.post(f"/tracks/{t.id}/picker/{off1.id}/more")  # the same results: nothing new
         jobs.wait_idle()
-        window = client.get(f"/tracks/{t.id}/picker").text
+        window = client.get(f"/tracks/{t.id}/picker?after={off1.id}").text
         assert "Nothing (more) to show" in window and 'name="where"' in window
-        assert f"/picker/{off1.id}/back" in window  # also when nothing is left
-        window = client.post(f"/tracks/{t.id}/picker-link", data={"url": " "}).text
-        assert "Paste the link" in window
+        assert f'hx-get="/tracks/{t.id}/picker/{off1.id}"' in window  # Previous source
+        window = client.post(f"/tracks/{t.id}/picker-link", data={"url": " ", "after": off1.id}).text
+        assert "Paste the link" in window and 'name="where"' in window  # still the field for the link
+        # YouTube has another one now: the window goes on with it, the one you saw is still there
+        monkeypatch.setattr(videos, "search", lambda q, cfg, n=15: RESULTS[3:])
+        client.post(f"/tracks/{t.id}/picker/{off1.id}/more")
+        jobs.wait_idle()
+        session.expire_all()
+        assert [s.external_id for s in videos.alternatives(session, t)] == ["off1", "fan1"]
+        fan1 = videos.alternatives(session, t)[1]
+        window = client.get(f"/tracks/{t.id}/picker?after={off1.id}").text
+        assert f"/picker/{fan1.id}/audio" in window and "Previous source" in window
+        # the last one is wrong: the one before; none left: YouTube is searched, never for the wrong ones
+        window = client.post(f"/tracks/{t.id}/picker/{fan1.id}/wrong").text
+        assert f"/picker/{off1.id}/audio" in window
+        client.post(f"/tracks/{t.id}/picker/{off1.id}/wrong")
+        jobs.wait_idle()
+        session.expire_all()
+        assert videos.alternatives(session, t) == [] and len(videos.wrong_sources(session, t)) == 2
+        assert "Nothing (more) to show" in client.get(f"/tracks/{t.id}/picker").text
 
 
 def test_channel_is_the_producer_only_when_the_video_says_so(monkeypatch):

@@ -522,8 +522,8 @@ def discard_suggestions(session: Session, track: Track, keep: int | None = None)
 
 
 def wrong_sources(session: Session, track: Track) -> list[Source]:
-    """The sources marked as not this song: the song's own ("Mark wrong source") and found ones ("Find something
-    else"). Never used or suggested again until forgotten."""
+    """The sources marked as not this song ("Mark wrong source"), the song's own and found ones. Never used or
+    suggested again until forgotten."""
     return list(session.exec(select(Source).where(Source.track_id == track.id, Source.rejected == True)  # noqa: E712
                              .order_by(Source.id)))
 
@@ -532,13 +532,6 @@ def mark_wrong(session: Session, src: Source) -> None:
     """The source isn't this song: never used or suggested again until forgotten."""
     src.rejected, src.rejected_at = True, utcnow()
     session.add(src)
-
-
-def last_skipped(session: Session, track: Track) -> Source | None:
-    """The last source you said no to (Find something else): "Previous source" goes back to it. Not one that is gone."""
-    return session.exec(select(Source).where(Source.track_id == track.id, Source.alive == True,  # noqa: E712
-                                             Source.rejected == True)  # noqa: E712
-                        .order_by(Source.rejected_at.desc(), Source.id.desc())).first()
 
 
 def forget_wrong(session: Session, src: Source) -> None:

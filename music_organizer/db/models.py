@@ -140,7 +140,7 @@ class Source(SQLModel, table=True):
     # Why it can't be used, or 18+ (alive, needs cookies): "" | gone | blocked | members | age (sources/ytdlp.classify)
     video_state: str = ""
     rejected: bool = False  # you said "Mark wrong source": never suggest again
-    rejected_at: datetime | None = None  # when: "Previous source" in the source window goes back to the last one
+    rejected_at: datetime | None = None  # when
     # "Find another source" found it; not used until you (or a sound match) choose it
     suggested: bool = False
     # Stands in for a dead source: gives the audio and the playlist slot, the names stay the song's own video's

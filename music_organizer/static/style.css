@@ -856,7 +856,7 @@ table.searchlog svg.bad { color: var(--bad); }
 table.searchlog th .small { text-transform: none; letter-spacing: 0; margin-left: 6px; }
 
 /* the source window (Find another source, _picker.html) */
-#picker-dialog { width: min(680px, 94vw); max-width: none; }
+#picker-dialog { width: min(710px, 94vw); max-width: none; }
 .picker-head { justify-content: space-between; flex-wrap: nowrap; }
 .picker-head h3 { margin: 0; }
 .picker-head .icon-btn { background: transparent; border-color: transparent; padding: 4px; }

@@ -1,12 +1,10 @@
 {# The source window (Find another source / Show alternative sources): one source, with a preview; Replace Video on YouTube / locally,
-   Show next (the last one: Find something else) or Previous source. Shown in #picker-dialog (base.html); every answer replaces this content.
+   Show next (the last one: Find more sources), Previous source or Mark wrong source. Shown in #picker-dialog (base.html); every answer replaces this content.
    Needs t, best, more, searching, own, current, length, note, error, search_url, before and after (the sources next to this
-   one), skipped (the wrong source "Previous source" takes back), swap (app.swap_help), no_swap (why it can't be swapped) (app.picker_view). #}
+   one), last (the source you saw last, while Find more sources has no other one), swap (app.swap_help), no_swap (why it can't be swapped) (app.picker_view). #}
 {% set youtube_help = no_swap or swap.tip ~ '. It becomes the song\'s video in LibSync too' %}
 {% set local_help = 'Only LibSync uses this video as the song\'s video; your YouTube playlist stays as it is. The old video is then listed under Untracked songs (Import) while it is in the playlist. Undo in the History' %}
-{% macro back() %}{% if before %}<button type="button" class="back" hx-get="/tracks/{{ t.id }}/picker/{{ before.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_back }}</button>
-    {% elif skipped %}<button type="button" class="back" hx-post="/tracks/{{ t.id }}/picker/{{ skipped.id }}/back" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
-      title="Back to “{{ skipped.title or skipped.external_id }}”, which you said no to: it is no longer a wrong source">{{ L.video_back }}</button>{% endif %}{% endmacro %}
+{% macro back() %}{% if before %}<button type="button" class="back" hx-get="/tracks/{{ t.id }}/picker/{{ before.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_back }}</button>{% endif %}{% endmacro %}
 {% macro file_choice() %}{% if has_file %}<div class="row filechoice">
     <label class="inline"><input type="radio" name="overwrite" value="false" checked> Keep my audio file</label>
     <label class="inline" title="The source's audio becomes the song's audio file. Undo in the History brings yours back"><input type="radio" name="overwrite" value="true"> Overwrite it with the source's audio</label>
@@ -32,8 +30,8 @@
       <div class="row picker-nav">
         {{ back() }}
         {% if after %}<button type="button" hx-get="/tracks/{{ t.id }}/picker/{{ after.id }}" hx-target="#picker-body" hx-disabled-elt="#picker-body button">{{ L.video_next }}</button>
-        {% else %}<button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/else" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
-          title="None of these sources is the song: they are never suggested again (Wrong sources on the song page), and YouTube is searched again">{{ L.video_next_search }}</button>{% endif %}
+        {% else %}<button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/more" hx-target="#picker-body" hx-disabled-elt="#picker-body button"
+          title="Search YouTube for sources this song doesn't have yet. The ones you have stay">{{ L.video_more }}</button>{% endif %}
       </div>
     </div>
   </div>
@@ -58,13 +56,14 @@
   </div>
   {{ file_choice() }}
   <div class="row end">
+    <button type="button" class="back" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/wrong" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="This source isn't this song: it is never used or suggested again. Forget (Wrong sources on the song page) takes it back">{{ L.source_wrong }}</button>
     <button type="button" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/local" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ local_help }}">{{ L.video_local }}</button>
     <button type="button" class="primary" hx-post="/tracks/{{ t.id }}/picker/{{ best.id }}/youtube" hx-include="#picker-body [name=overwrite]" hx-target="#picker-body" hx-disabled-elt="#picker-body button" title="{{ youtube_help }}"{% if no_swap %} disabled{% endif %}>{{ L.video_youtube }}</button>
   </div>
   {% if no_swap %}<p class="muted small">{{ N.video_youtube }} isn't possible: {{ no_swap }}</p>{% elif swap.left %}<p class="leftout">{{ icon('triangle-alert') }}<span>{{ swap.left }}</span></p>{% endif %}
 
   {% elif searching %}
-  <div hx-get="/tracks/{{ t.id }}/picker" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
+  <div hx-get="/tracks/{{ t.id }}/picker{% if last %}?after={{ last.id }}{% endif %}" hx-trigger="every 2s" hx-target="#picker-body" class="picker-wait">
     <p>Searching YouTube for sources with the same length and version…</p>
     <p class="muted small">Progress is in the jobs panel. You can close this window: the sources found wait for you.</p>
     {{ back() }}
@@ -74,6 +73,7 @@
   <p>{% if note %}Nothing (more) to show: {{ note }}.{% else %}Nothing (more) found.{% endif %}</p>
   <form class="stack tight" hx-post="/tracks/{{ t.id }}/picker-link" hx-target="#picker-body" hx-disabled-elt="#picker-body button">
     <span class="small">Find it yourself: <a href="{{ search_url }}" target="_blank" rel="noopener">{{ L.video_search }}</a>, copy the link of the right video and paste it here.</span>
+    {% if last %}<input type="hidden" name="after" value="{{ last.id }}">{% endif %}
     <input name="url" placeholder="https://www.youtube.com/watch?v=…" required autocomplete="off">
     {{ file_choice() }}
     <div class="row end">

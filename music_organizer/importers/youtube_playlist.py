@@ -92,7 +92,7 @@ def snapshot_source(source: Source, entry: dict[str, Any]) -> None:
 
 def found_only(source: Source) -> bool:
     """Known only because a search found it (or you pasted its link) and not used: a suggestion, or one you said is
-    another song ("Find something else"). Such a video is no song of the library yet."""
+    another song ("Mark wrong source"). Such a video is no song of the library yet."""
     return source.suggested or (source.rejected and bool(source.origin))
 
 

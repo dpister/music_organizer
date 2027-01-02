@@ -63,7 +63,8 @@ LABELS = {
     "edit": "Edit", "reset_field": "Reset field", "undo": "Undo", "redo": "Redo", "lookup": "Look up with the new video",
     "playlist_add": "Add to playlist", "playlist_remove": "Remove from playlist", "playlist_category": "Playlist category",
     "cleanup": "Format clean-up", "names": "Names page", "import": "Import", "legacy": "Change",
-    "redetect": "Re-detect names", "cover_thumbnail": "Use YouTube thumbnail",  # (the last one no longer exists)
+    "redetect": "Re-detect names",
+    "cover_thumbnail": "Use YouTube thumbnail", "video_next_search": "Find something else",  # (these no longer exist)
 }
 # Actions whose Undo the next search may take back: the page says how to keep it.
 SEARCHES = {"db_search", "db_accept", "video_check", "lookup", "redetect"}

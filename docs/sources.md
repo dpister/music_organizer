@@ -57,7 +57,7 @@ Video. Names don't change, except:
 
 ## Find another source (`videos.find_sources`)
 Offered for a dead, 18+ or missing video; "Show alternative sources (n)" once there are some. On the song
-page always; *Find more sources* beside it searches again and keeps the ones there are.
+page always; *Find more sources* (beside it, and on the last one in the source window) searches again and keeps the ones there are.
 - **"The video"** in every rule is the song's own video (`library.names_source`), even when gone or replaced. A
   replacement only gives the audio.
 - **Searches:** yt-dlp, flat, one call each, at most three, until three sources fit: artist + title (+ version), the own
@@ -106,9 +106,10 @@ same as your file (93 %)", an audio player, and *Your file* below when there is 
   not signed in or no playlist has the old video.
 - **Replace source link locally:** LibSync only; window closes, page reloads. The song is *Not in playlist*; the old video is
   untracked while it is in the YouTube playlist.
-- **Show next / Previous source:** only look. **Find something else** (on the last one): every source seen goes to
-  Wrong sources and YouTube is searched again. *Previous source* on the first one takes these marks back, last first
-  (`Source.rejected_at`).
+- **Show next / Previous source:** only look. **Find more sources** (on the last one): YouTube is searched for ones the
+  song doesn't have; the ones seen stay, the window goes on with the first new one (`picker?after=<last seen>`).
+- **Mark wrong source:** the one shown goes to [Wrong sources](#wrong-sources); then the next one, else the one before;
+  none left: YouTube is searched.
 
 ## Choosing a source (`videos.use_source`)
 From the window, a pasted link (*Add source link*), or *Show source* on the song page (any source or suggestion, also one that
@@ -130,6 +131,6 @@ is gone: the same window, without a preview).
 - A source of another song is refused; an unplayable one says why.
 
 ## Wrong sources
-*Mark wrong source* (`Source.rejected`): moves to Wrong sources, never suggested or used again; if it was the video, the song
+*Mark wrong source* (song page, source window; `app.mark_wrong_source`, `Source.rejected`): moves to Wrong sources, never suggested or used again; if it was the video, the song
 has none until you choose. *Forget* / *Forget wrong sources* take the marks back (own sources back under Sources,
 found ones under Suggestions). Song page lists **Sources** (star: in use), **Suggestions**, **Wrong sources**.

@@ -199,7 +199,7 @@ ACTIONS = {
     "normalize": ("music", "Normalize"),  # Settings
     "video_check": ("refresh-cw", "Check Video"),
     "video_find": ("search", "Find another source"),
-    "video_more": ("search", "Find more sources"),  # song page: beside video_show
+    "video_more": ("search", "Find more sources"),  # song page: beside video_show; source window: instead of video_next on the last source
     "source_show": ("music", "Show source"),  # one source, in the window of video_show
     "video_show": ("music", "Show alternative sources"),  # instead of video_find once there are some
     "video_search": ("external-link", "Search on YouTube"),
@@ -209,7 +209,6 @@ ACTIONS = {
     "local_only_off": ("x", "Remove local only mark"),
     "video_local": ("check", "Replace source link locally"),
     "video_next": ("arrow-right", "Show next"),
-    "video_next_search": ("search", "Find something else"),  # instead of video_next on the last source
     "video_back": ("arrow-left", "Previous source"),
     "source_wrong": ("ban", "Mark wrong source"),
     "source_forget": ("undo-2", "Forget"),
@@ -3424,17 +3423,28 @@ def add_source(track_id: int, session: SessionDep, url: Annotated[str, Form()]):
 
 # ---------------- the source window ("Find another source") ----------------
 # One source at a time with a preview: Replace Video on YouTube / locally, Show next and Previous source (only looking).
-# On the last one Find something else: the ones you saw are marked as not this song and YouTube is searched again.
-# Previous source on the first one takes back the last of those marks.
+# On the last one Find more sources: YouTube is searched for ones the song doesn't have yet; the ones you saw stay.
+# Mark wrong source is the only thing here that marks a source as not this song.
+
+def sources_after(session: Session, track: Track, src: Source) -> list[Source]:
+    """The sources the window shows after this one."""
+    found = videos.alternatives(session, track)
+    return found[next((i for i, s in enumerate(found) if s.id == src.id), -1) + 1:]
+
 
 def picker_view(request: Request, session: Session, track: Track, error: str = "",
-                show: Source | None = None) -> HTMLResponse:
+                show: Source | None = None, after: Source | None = None) -> HTMLResponse:
+    """show: this source. after: the one that follows this one (Find more sources); none yet: the search, or a link of yours."""
+    last = None  # the source you saw last, while nothing follows it
+    if after is not None and after.track_id == track.id:
+        following = sources_after(session, track, after)
+        show, last = (following[0], None) if following else (None, after)
     found = others = videos.alternatives(session, track)
     if (show is not None and show.track_id == track.id and not show.rejected and show.id != track.preferred_source_id
             and all(s.id != show.id for s in found)):
         found = [show, *found]  # one that is gone ("Show source"): going back to it is possible
     at = next((i for i, s in enumerate(found) if show is not None and s.id == show.id), 0)
-    best = found[at] if found else None
+    best = found[at] if found and last is None else None
     searching = "videos" in jobs.pending_for(track.id)
     own = names_source(session, track)
     c = cfg()
@@ -3447,9 +3457,9 @@ def picker_view(request: Request, session: Session, track: Track, error: str = "
                else swap["off"])
     return render(request, "_picker.html", t=track, has_file=file_exists(c, audio_file_for(session, track.id)), swap=swap, no_swap=no_swap,
                   best=best, more=len(found) - at - 1, after=found[at + 1] if at + 1 < len(found) else None,
-                  before=found[at - 1] if at else None, skipped=None if at else videos.last_skipped(session, track),
+                  before=last or (found[at - 1] if at else None), last=last,
                   comparing=best is not None and best.alive and comparing(session, track, best),
-                  searching=searching and not found, own=own, current=preferred_source(session, track),
+                  searching=searching and best is None, own=own, current=preferred_source(session, track),
                   length=videos.reference_length(session, track, c), note=_found_note.get(track.id, ""),
                   error=error, search_url=search_url((videos.search_queries(session, track) or [track.title])[0]))
 
@@ -3469,18 +3479,18 @@ def picker_sound(request: Request, track_id: int, source_id: int, session: Sessi
     return render(request, "_picker_sound.html", t=track, best=src, comparing=comparing(session, track, src))
 
 
-def _search_sources(track: Track) -> None:
+def _search_sources(track: Track, more: bool = False) -> None:
+    """more: also for a song that has other sources; they stay."""
     if "videos" not in jobs.pending_for(track.id):
         _found_note.pop(track.id, None)
-        jobs.submit_tracks("videos", f"Find another source of {track.title}", job_find_sources, [track.id])
+        name = ACTIONS["video_more" if more else "video_find"][1]
+        jobs.submit_tracks("videos", f"{name} of {track.title}", job_find_sources, [track.id], more)
 
 
 @app.post("/tracks/{track_id}/find-more")
 def find_more_sources(track_id: int, session: SessionDep):
     """Find more sources (song page): the page shows them under Suggestions when the search is done."""
-    track = session.get(Track, track_id) or _404()
-    if "videos" not in jobs.pending_for(track_id):
-        jobs.submit_tracks("videos", f"Find more sources of {track.title}", job_find_sources, [track_id], True)
+    _search_sources(session.get(Track, track_id) or _404(), more=True)
     return _back(track_id)
 
 
@@ -3497,9 +3507,9 @@ def picker_open(request: Request, track_id: int, session: SessionDep):
 
 
 @app.get("/tracks/{track_id}/picker", response_class=HTMLResponse)
-def picker_state(request: Request, track_id: int, session: SessionDep):
-    """Asked every 2 s while the search runs."""
-    return picker_view(request, session, session.get(Track, track_id) or _404())
+def picker_state(request: Request, track_id: int, session: SessionDep, after: int = 0):
+    """Asked every 2 s while the search runs. after: the source you saw last (Find more sources)."""
+    return picker_view(request, session, session.get(Track, track_id) or _404(), after=session.get(Source, after))
 
 
 @app.get("/tracks/{track_id}/picker/{source_id}", response_class=HTMLResponse)
@@ -3517,21 +3527,18 @@ def picker_action(request: Request, track_id: int, source_id: int, action: str, 
         _404()
     if action in ("youtube", "local"):
         return _replaced(request, session, track, src, action == "youtube", overwrite)
-    if action == "back":  # Previous source on the first one: no longer a wrong source
-        with history.action(session, track, "video_back"):
-            videos.forget_wrong(session, src)
-        session.commit()
-        return picker_view(request, session, track, show=src)
-    if action == "else":  # Find something else: the sources you saw are never suggested again ("Wrong sources")
-        found = videos.alternatives(session, track)
-        seen = next((i for i, s in enumerate(found) if s.id == src.id), -1) + 1
-        with history.action(session, track, "video_next_search"):
-            for s in found[:seen]:
-                videos.mark_wrong(session, s)
-        session.commit()
-        if len(found) == seen:  # (else: one that was found meanwhile)
+    if action == "more":  # Find more sources: the ones you saw stay
+        if not sources_after(session, track, src):  # (else: one that was found meanwhile)
+            _search_sources(track, more=True)
+        return picker_view(request, session, track, after=src)
+    if action == "wrong":  # Mark wrong source: on to the next one, else the one before; none left: YouTube is searched
+        following = sources_after(session, track, src)
+        mark_wrong_source(session, track, src)
+        left = following or videos.alternatives(session, track)[-1:]
+        if not left:
             _search_sources(track)
-    return picker_view(request, session, track)
+        return picker_view(request, session, track, show=left[0] if left else None)
+    _404()
 
 
 def _replaced(request: Request, session: Session, track: Track, src: Source, youtube: bool, overwrite: bool) -> HTMLResponse:
@@ -3574,13 +3581,14 @@ def picker_thumbnail(track_id: int, source_id: int, session: SessionDep):
 
 @app.post("/tracks/{track_id}/picker-link", response_class=HTMLResponse)
 def picker_link(request: Request, track_id: int, session: SessionDep, url: Annotated[str, Form()] = "",
-                where: Annotated[str, Form()] = "local", overwrite: Annotated[bool, Form()] = False):
+                where: Annotated[str, Form()] = "local", overwrite: Annotated[bool, Form()] = False,
+                after: Annotated[int, Form()] = 0):
     """A link of your own, in the source window when nothing fits: the same two ways to replace the song."""
     track = session.get(Track, track_id) or _404()
     with history.action(session, track, "video_youtube" if where == "youtube" else "video_local"):
         src, error = read_source_link(session, track, url)
         if src is None:
-            return picker_view(request, session, track, error)
+            return picker_view(request, session, track, error, after=session.get(Source, after))
         if src.id != track.preferred_source_id:  # if YouTube refuses, it isn't used: the window shows it like a found one
             src.rejected, src.suggested = False, bool(src.origin)
         session.commit()
@@ -3663,23 +3671,31 @@ def duplicate_action(track_id: int, other_id: int, action: str, session: Session
     return _back(track_id)
 
 
+def mark_wrong_source(session: Session, track: Track, src: Source) -> None:
+    """Mark wrong source (song page, source window): never used or suggested again until forgotten."""
+    with history.action(session, track, "source_wrong"):
+        videos.mark_wrong(session, src)
+        if track.preferred_source_id == src.id:
+            track.preferred_source_id = None
+            might_be_found_now(session, track)  # another video: other names to search with
+        session.add(track)
+    session.commit()
+    after_track_change(session, track)
+
+
 @app.post("/tracks/{track_id}/sources/{source_id}/{action}")
 def source_action(track_id: int, source_id: int, action: str, session: SessionDep):
     track = session.get(Track, track_id) or _404()
     src = session.get(Source, source_id)
     if src is None or src.track_id != track_id:
         _404()
-    with history.action(session, track, "source_wrong" if action == "reject" else "source_forget"):
-        if action == "reject":
-            videos.mark_wrong(session, src)
-            if track.preferred_source_id == src.id:
-                track.preferred_source_id = None
-                might_be_found_now(session, track)  # another video: other names to search with
-        elif action == "forget":  # "Forget" a wrong mark (the Wrong sources list)
+    if action == "reject":
+        mark_wrong_source(session, track, src)
+    elif action == "forget":  # "Forget" a wrong mark (the Wrong sources list)
+        with history.action(session, track, "source_forget"):
             videos.forget_wrong(session, src)
-        session.add_all([track, src])
-    session.commit()
-    after_track_change(session, track)
+        session.commit()
+        after_track_change(session, track)
     return _back(track_id)
 
 
