@@ -1,21 +1,188 @@
 {% extends "base.html" %}
 {% block content %}
+{% import "_setup_marks.html" as sm %}
 <div class="pagehead narrow">
   <h2>Settings</h2>
   <span id="save-state" class="small muted" role="status"></span>
 </div>
 <div class="tabs narrow" id="settabs">
-  <a class="tab {% if tab == 'library' %}on{% endif %}" href="?tab=library" data-tab="library">This library</a>
-  <a class="tab {% if tab == 'computer' %}on{% endif %}" href="?tab=computer" data-tab="computer">This computer</a>
+  {% for key, name in tabs.items() %}<a class="tab {% if tab == key %}on{% endif %}" href="?tab={{ key }}" data-tab="{{ key }}">{{ name }}</a>
+  {% endfor %}
 </div>
 {% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
-{# the Open / Move buttons have their own form: a form can't be inside the settings form #}
+{# buttons with their own form: a form can't be inside the settings form #}
 <form id="libchange" method="post"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
 <form id="tools" method="post" action="/app/download-tool"></form>
+<form id="setup-no" method="post" action="/app/setup-needed"><input type="hidden" name="needed" value="false"></form>
+<form id="setup-yes" method="post" action="/app/setup-needed"><input type="hidden" name="needed" value="true"></form>
 <form id="storageclear" method="post" action="/settings/storage/clear"></form>
 <form id="ytaccount" method="post" action="/app/youtube/disconnect"></form>
 <form id="settings" method="post" action="/settings" class="narrow">
+<div class="stack setpanel" data-panel="setup" {% if tab != 'setup' %}hidden{% endif %}>
+    {% macro tool_line(name, t) -%}
+      {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>
+      {% elif t.found %}<span class="muted small">{{ icon('check', 'ok') }} Found{% if t.path %} {{ t.path }}{% endif %}</span>{% endif %}
+      {% if tool_job == name %}<span class="small" hx-get="/app/tool-wait?name={{ name }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
+      {% elif not t.found or t.downloaded %}<div class="row">
+        <button form="tools" name="name" value="{{ name }}">{{ L.tool_update if t.downloaded else L.tool_download }}</button>
+        <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
+    {%- endmacro %}
+  {% with f = setup|selectattr('key', 'equalto', 'download')|first %}
+  <details class="box setupcard" id="setup-download"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+    <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">From YouTube, as mp3 or opus.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
+    <div class="stack setupbody">
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'ffmpeg')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>ffmpeg</strong><span class="muted small">Only on this computer</span></div>
+          {{ tool_line('ffmpeg', tools.ffmpeg) }}
+          <label class="own">Your own copy
+            <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(folder; empty = use PATH or the downloaded copy)"></label>
+        </div>
+      </div>
+      {{ sm.needed(f) }}
+    </div>
+  </details>
+  {% endwith %}
+  {% with f = setup|selectattr('key', 'equalto', 'sound')|first %}
+  <details class="box setupcard" id="setup-sound"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+    <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Finds the right title and artist even when the video names them badly.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
+    <div class="stack setupbody">
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'fpcalc')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>fpcalc</strong><span class="muted small">Only on this computer</span></div>
+          <span class="muted small">Makes a fingerprint of each audio file (Chromaprint).</span>
+          {{ tool_line('fpcalc', tools.fpcalc) }}
+          <label class="own">Your own copy
+            <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(folder or file; empty = use PATH or the downloaded copy)"></label>
+        </div>
+      </div>
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'acoustid')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>AcoustID key</strong><span class="muted small">Kept in the library</span></div>
+          <span class="muted small">Looks the fingerprint up in AcoustID's database. Free:</span>
+          <ol class="small">
+            <li>Log in at <a href="https://acoustid.org/login" target="_blank" rel="noopener">acoustid.org</a>.</li>
+            <li><a href="https://acoustid.org/new-application" target="_blank" rel="noopener">Register an application</a>, with any name and version.</li>
+            <li>Paste the API key of that application here.</li>
+          </ol>
+          <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off" aria-label="AcoustID key" placeholder="API key">
+        </div>
+      </div>
+      {{ sm.needed(f) }}
+    </div>
+  </details>
+  {% endwith %}
+  {% with f = setup|selectattr('key', 'equalto', 'cookies')|first %}
+  <details class="box setupcard" id="setup-cookies"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+    <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Downloads and imports that YouTube only allows when signed in.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
+    <div class="stack setupbody">
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'cookies')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>YouTube cookies</strong><span class="muted small">Only on this computer</span></div>
+          <label class="own">Cookies file
+            <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt">
+            <span class="muted small">Export it with <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a> from a private window, then close it. 18+ videos need an account whose age is verified.</span></label>
+          <label class="own">Or: cookies from browser
+            <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
+            <span class="muted small">Type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
+        </div>
+      </div>
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'deno')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>Deno</strong><span class="muted small">Only on this computer</span></div>
+          <span class="muted small">Without it, YouTube gives no audio to a signed-in download. Private playlists can be imported without it.</span>
+          {{ tool_line('deno', tools.deno) }}
+        </div>
+      </div>
+      {{ sm.needed(f) }}
+    </div>
+  </details>
+  {% endwith %}
+  {% with f = setup|selectattr('key', 'equalto', 'youtube')|first %}
+  <details class="box setupcard" id="setup-youtube"{% if f.unfolded or tool_job in f.steps|map(attribute='key') %} open{% endif %}>
+    <summary><span class="setuphead"><strong>{{ f.name }}</strong><span class="muted small">Add, replace and remove videos from LibSync. Importing playlists works without it.</span></span>{{ sm.state(f) }}{{ icon('chevron-down', 'caret') }}</summary>
+    <div class="stack setupbody">
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'client')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>Client ID and secret</strong><span class="muted small">Kept in the library</span></div>
+          <label class="own">Client ID
+            <input name="google_client_id" value="{{ c.google_client_id }}" autocomplete="off" placeholder="….apps.googleusercontent.com"></label>
+          <label class="own">Client secret
+            <input name="google_client_secret" type="password" value="{{ c.google_client_secret }}" autocomplete="off"></label>
+    <details class="howto">
+      <summary>{{ icon('info') }} How to set it up (about 5 minutes, free)</summary>
+      <p class="small"><strong>A. Your Google account's own channel</strong></p>
+      <ol class="small">
+        <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google's "Personal mode" page</a>
+          with exactly the Google account that owns the playlists (only that account can sign in later).
+          Choose the application type <strong>Desktop app</strong> and create it.</li>
+        <li>Copy the <strong>Client ID</strong> and the <strong>Client secret</strong> into the fields above. Google shows the secret only once.</li>
+        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page, check that the same project
+          is chosen at the top, and click <strong>Enable</strong>.</li>
+        <li>Click <strong>Sign in with Google</strong> under it and allow LibSync to manage your YouTube account.</li>
+      </ol>
+      <p class="small"><strong>B. A channel with its own name (Brand Account)</strong></p>
+      <ol class="small">
+        <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Create a new project</a> with the Google account
+          that manages the channel. A project from way A can't be changed into this kind. Keep the new project chosen at the top in all steps.</li>
+        <li>Open the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>,
+          click <strong>Get started</strong> and fill it in: any app name, your email address, audience <strong>External</strong>.</li>
+        <li>Under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, "Test users", add the email address of the Google account
+          that manages the channel.</li>
+        <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, create a client of the type
+          <strong>Desktop app</strong> and copy its <strong>Client ID</strong> and <strong>Client secret</strong> into the fields above.</li>
+        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page and click <strong>Enable</strong> for the same project.</li>
+        <li>Click <strong>Sign in with Google</strong> under it and pick the channel that owns the playlists. Google warns that it hasn't verified
+          the app: it is your own, so go on (<strong>Continue</strong>, or <strong>Advanced</strong> and <strong>Go to …</strong>).</li>
+      </ol>
+      <p class="small">With B, Google ends the sign-in after 7 days and you sign in again. <strong>To sign in only once (optional):</strong>
+        under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, click <strong>Publish app</strong>, so that the status is "In production", then sign in again.
+        If the button is grey, Google wants the <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener">Branding</a> page filled in first. Try:</p>
+      <ul class="small">
+        <li>App name, support email and, at the bottom, the developer's email: yours.</li>
+        <li>Logo: <strong>leave it empty</strong>. With a logo, Google wants to verify the app. Terms of service: can stay empty.</li>
+        <li>Authorized domain: <code>github.com</code></li>
+        <li>Home page: <code>https://github.com/dpister/music_organizer</code></li>
+        <li>Privacy policy: <code>https://github.com/dpister/music_organizer/blob/main/PRIVACY.md</code></li>
+      </ul>
+      <p class="muted small">Google doesn't say which field it misses, and for some people the button stays grey. Then keep the app in "Testing". You never need to have it verified.</p>
+      <p class="small"><strong>If Google refuses</strong></p>
+      <ul class="small">
+        <li><strong>403 client_user_mismatch:</strong> an app from way A, but you picked another account or channel than the one that made it. Use that account, or way B.</li>
+        <li><strong>403 access_denied</strong> ("the app is being tested"): the app is in "Testing" and the account isn't one of the test users. Step 3 of way B.</li>
+        <li><strong>The sign-in is no longer valid:</strong> the 7 days are over. Sign in again.</li>
+        <li><strong>The YouTube Data API is switched off:</strong> enable it for the same project and wait a few minutes.</li>
+      </ul>
+    </details>
+        </div>
+      </div>
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'sign_in')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>Sign-in</strong><span class="muted small">Only on this computer</span></div>
+          {% include "_youtube_account.html" %}
+        </div>
+      </div>
+    <div class="muted small whyboth">You need both the sign in and the client:
+      <ul>
+        <li>The client ID and secret say which app is asking. Google only lets registered apps change playlists, so LibSync becomes your own private app.</li>
+        <li>The sign-in allows that app to use your account. You do each once. Google has no smaller permission than "manage your YouTube account". LibSync never sees your password.
+        The ID and secret are kept in the library, the sign-in on this computer: on another computer with this library, you only sign in.</li>
+      </ul>
+    </div>
+      {{ sm.needed(f) }}
+    </div>
+  </details>
+  {% endwith %}
+</div>
+
 <div class="stack setpanel" data-panel="library" {% if tab != 'library' %}hidden{% endif %}>
   <fieldset class="box">
     <legend>Library folder</legend>
@@ -69,128 +236,23 @@
       {% endfor %}
     </div>
   </fieldset>
+</div>
 
+<div class="stack setpanel" data-panel="names" {% if tab != 'names' %}hidden{% endif %}>
   <fieldset class="box">
-    <legend>Name detection</legend>
-    <div class="stack tight">
-      <strong>Words to remove from titles</strong>
-      {% include "_noise_words.html" %}
-    </div>
-    <label>Anime names in
+    <legend>Languages</legend>
+    <label>Anime names
       <select name="anime_name_language">
-        <option value="common" {% if c.anime_name_language == 'common' %}selected{% endif %}>Same language as the video title</option>
-        <option value="romaji" {% if c.anime_name_language == 'romaji' %}selected{% endif %}>Romaji (Shingeki no Kyojin)</option>
-        <option value="english" {% if c.anime_name_language == 'english' %}selected{% endif %}>English (Attack on Titan)</option>
-        <option value="native" {% if c.anime_name_language == 'native' %}selected{% endif %}>Original Japanese (進撃の巨人)</option>
-      </select></label>
-    <label>AcoustID API key
-      <input name="acoustid_api_key" value="{{ c.acoustid_api_key }}" autocomplete="off">
-      <span class="muted small">For audio fingerprints; free at <a href="https://acoustid.org/new-application" target="_blank" rel="noopener">acoustid.org/new-application</a>.</span></label>
+        {% for value, name in (('common', 'Same language as the video title'), ('english', 'English (Attack on Titan)'),
+                               ('romaji', 'Original, in Latin letters (Shingeki no Kyojin)'), ('native', 'Original script (進撃の巨人)')) %}
+        <option value="{{ value }}" {% if c.anime_name_language == value %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <span class="muted small">Songs get it at their next database search. A name you chose on the <a href="/names">Names</a> page comes first.</span></label>
   </fieldset>
 </div>
 
-<div class="stack setpanel" data-panel="computer" {% if tab != 'computer' %}hidden{% endif %}>
-  <fieldset class="box">
-    <legend>Programs</legend>
-    {% macro tool_line(name, t) -%}
-      {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>{% endif %}
-      {% if tool_job == name %}<span class="small" hx-get="/app/tool-wait?name={{ name }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
-      {% elif not t.found or t.downloaded %}<div class="row">
-        <button form="tools" name="name" value="{{ name }}">{{ L.tool_update if t.downloaded else L.tool_download }}</button>
-        <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
-    {%- endmacro %}
-    <div class="stack field">
-      <label>ffmpeg folder
-        <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(empty = use PATH or the downloaded copy)">
-        <span class="muted small">{% if tools.ffmpeg.found %}{% if not tools.ffmpeg.downloaded %}{{ icon('check', 'ok') }} ffmpeg found{% endif %}{% else %}ffmpeg NOT found: needed for downloads.{% endif %}</span></label>
-      {{ tool_line('ffmpeg', tools.ffmpeg) }}
-    </div>
-    <div class="stack field">
-      <label>fpcalc (Chromaprint, for audio fingerprints)
-        <input name="fpcalc_location" value="{{ c.fpcalc_location }}" placeholder="(empty = use PATH or the downloaded copy)">
-        <span class="muted small">{% if tools.fpcalc.found %}{% if not tools.fpcalc.downloaded %}{{ icon('check', 'ok') }} Found {{ tools.fpcalc.path }}{% endif %}{% else %}NOT found: only needed for audio fingerprints.{% endif %}</span></label>
-      {{ tool_line('fpcalc', tools.fpcalc) }}
-    </div>
-    <div class="stack field">
-      <span>Deno (for 18+ videos)
-        <span class="muted small">{% if tools.deno.found %}{% if not tools.deno.downloaded %}{{ icon('check', 'ok') }} Found {{ tools.deno.path }}{% endif %}{% else %}NOT found: needed for 18+ downloads.{% endif %}</span></span>
-      {{ tool_line('deno', tools.deno) }}
-    </div>
-  </fieldset>
-
-  <fieldset class="box">
-    <legend>YouTube cookies</legend>
-    <label>Cookies file
-      <input name="cookies_file" value="{{ c.cookies_file }}" placeholder="e.g. C:\Users\you\Music\.cookies\www.youtube.com_cookies.txt">
-      <span class="muted small">For 18+ videos and private playlists. Export it with <a href="https://chromewebstore.google.com/detail/get-cookiestxt-locally/cclelndahbckbenkjhflpdbgdldlbecc" target="_blank" rel="noopener">Get cookies.txt LOCALLY</a> from a private window, then close it.
-      {% if (c.cookies_file or c.cookies_from_browser) and not tools.deno.found %}<br><strong>Needs Deno</strong> (Programs, above): without it YouTube gives no audio to a signed-in download.{% endif %}</span></label>
-    <label>Cookies from browser
-      <input name="cookies_from_browser" value="{{ c.cookies_from_browser }}">
-      <span class="muted small">Alternatively, type in the browser name (firefox, chrome, edge, …) and LibSync will try to export it.</span></label>
-  </fieldset>
-
-  <fieldset class="box">
-    <legend>YouTube playlists</legend>
-    <p class="muted small">Optional: lets LibSync change your own YouTube playlists. Importing and checking playlists works without it.</p>
-    <details class="howto">
-      <summary>{{ icon('info') }} How to set it up (about 5 minutes, free)</summary>
-      <p class="small"><strong>A. Your Google account's own channel</strong></p>
-      <ol class="small">
-        <li>Open <a href="https://console.cloud.google.com/auth/overview/personal" target="_blank" rel="noopener">Google's "Personal mode" page</a>
-          with exactly the Google account that owns the playlists (only that account can sign in later).
-          Choose the application type <strong>Desktop app</strong> and create it.</li>
-        <li>Copy the <strong>Client ID</strong> and the <strong>Client secret</strong> into the fields below. Google shows the secret only once.</li>
-        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page, check that the same project
-          is chosen at the top, and click <strong>Enable</strong>.</li>
-        <li>Click <strong>Sign in with Google</strong> below and allow LibSync to manage your YouTube account.</li>
-      </ol>
-      <p class="small"><strong>B. A channel with its own name (Brand Account)</strong></p>
-      <ol class="small">
-        <li><a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener">Create a new project</a> with the Google account
-          that manages the channel. A project from way A can't be changed into this kind. Keep the new project chosen at the top in all steps.</li>
-        <li>Open the <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener">Google Auth Platform</a>,
-          click <strong>Get started</strong> and fill it in: any app name, your email address, audience <strong>External</strong>.</li>
-        <li>Under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, "Test users", add the email address of the Google account
-          that manages the channel.</li>
-        <li>Under <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener">Clients</a>, create a client of the type
-          <strong>Desktop app</strong> and copy its <strong>Client ID</strong> and <strong>Client secret</strong> into the fields below.</li>
-        <li>Open the <a href="{{ ENABLE_API }}" target="_blank" rel="noopener">YouTube Data API v3</a> page and click <strong>Enable</strong> for the same project.</li>
-        <li>Click <strong>Sign in with Google</strong> below and pick the channel that owns the playlists. Google warns that it hasn't verified
-          the app: it is your own, so go on (<strong>Continue</strong>, or <strong>Advanced</strong> and <strong>Go to …</strong>).</li>
-      </ol>
-      <p class="small">With B, Google ends the sign-in after 7 days and you sign in again. <strong>To sign in only once (optional):</strong>
-        under <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener">Audience</a>, click <strong>Publish app</strong>, so that the status is "In production", then sign in again.
-        If the button is grey, Google wants the <a href="https://console.cloud.google.com/auth/branding" target="_blank" rel="noopener">Branding</a> page filled in first. Try:</p>
-      <ul class="small">
-        <li>App name, support email and, at the bottom, the developer's email: yours.</li>
-        <li>Logo: <strong>leave it empty</strong>. With a logo, Google wants to verify the app. Terms of service: can stay empty.</li>
-        <li>Authorized domain: <code>github.com</code></li>
-        <li>Home page: <code>https://github.com/dpister/music_organizer</code></li>
-        <li>Privacy policy: <code>https://github.com/dpister/music_organizer/blob/main/PRIVACY.md</code></li>
-      </ul>
-      <p class="muted small">Google doesn't say which field it misses, and for some people the button stays grey. Then keep the app in "Testing". You never need to have it verified.</p>
-      <p class="small"><strong>If Google refuses</strong></p>
-      <ul class="small">
-        <li><strong>403 client_user_mismatch:</strong> an app from way A, but you picked another account or channel than the one that made it. Use that account, or way B.</li>
-        <li><strong>403 access_denied</strong> ("the app is being tested"): the app is in "Testing" and the account isn't one of the test users. Step 3 of way B.</li>
-        <li><strong>The sign-in is no longer valid:</strong> the 7 days are over. Sign in again.</li>
-        <li><strong>The YouTube Data API is switched off:</strong> enable it for the same project and wait a few minutes.</li>
-      </ul>
-    </details>
-    <div class="muted small whyboth">You need both the sign in and the client:
-      <ul>
-        <li>The client ID and secret say which app is asking. Google only lets registered apps change playlists, so LibSync becomes your own private app.</li>
-        <li>The sign-in allows that app to use your account. You do each once. Google has no smaller permission than "manage your YouTube account". LibSync never sees your password.
-        The sign-in stays on this computer; on another computer, paste the same ID and secret and sign in there.</li>
-      </ul>
-    </div>
-    <label>Client ID
-      <input name="google_client_id" value="{{ c.google_client_id }}" autocomplete="off" placeholder="….apps.googleusercontent.com"></label>
-    <label>Client secret
-      <input name="google_client_secret" type="password" value="{{ c.google_client_secret }}" autocomplete="off"></label>
-    {% include "_youtube_account.html" %}
-  </fieldset>
-
+<div class="stack setpanel" data-panel="app" {% if tab != 'app' %}hidden{% endif %}>
+  <p class="muted small">Only for this computer.</p>
   <fieldset class="box">
     <legend>App</legend>
     <label>Open LibSync in
@@ -269,6 +331,7 @@
       if (country) country.dataset.saved = answer.country || '';
       const at = new Date().toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'});
       if (form.elements.country && document.activeElement !== form.elements.country) form.elements.country.value = answer.country || '';
+      setupState();
       show(`Saved ${at}` + (answer.renaming ? ' · existing files are renamed in the background' : ''), 'found', true);
     }
     const queue = () => { running = running.then(save); };  // one after the other, in the order you changed things
@@ -294,20 +357,21 @@
     form.addEventListener('change', e => { if (e.target.form === form) queue(); });  // not the library folder field
     form.addEventListener('submit', e => { e.preventDefault(); document.activeElement.blur(); });
   })();
-  // The two tabs switch without a reload (a field you just left is still being saved); the address keeps the tab.
+  // The tabs switch without a reload (a field you just left is still being saved); the address keeps the tab.
   document.querySelectorAll('#settabs .tab').forEach(tab => tab.addEventListener('click', e => {
     e.preventDefault();
     document.querySelectorAll('#settabs .tab').forEach(t => t.classList.toggle('on', t === tab));
     document.querySelectorAll('.setpanel').forEach(p => { p.hidden = p.dataset.panel !== tab.dataset.tab; });
     history.replaceState(null, '', '?tab=' + tab.dataset.tab);
   }));
-  // Words to remove from titles: saved at once, the rest of the form is left as you typed it.
-  async function noiseWord(action, word) {
-    if (!word.trim()) return;
-    const r = await fetch('/settings/noise', {method: 'POST', body: new URLSearchParams({[action]: word})}).catch(() => null);
-    if (!r || !r.ok) { alert('That could not be saved.'); return; }
-    document.getElementById('noise-words').outerHTML = await r.text();
-    if (action === 'add') document.getElementById('noise-add').focus();
-  }
+  // A Setup card named in the address (#setup-sound) opens, also when it is the one of a click on this page.
+  (() => {
+    const unfold = () => { const card = document.getElementById(location.hash.slice(1)); if (card && card.matches('.setupcard')) { card.open = true; card.scrollIntoView({block: 'center'}); } };
+    unfold();
+    window.addEventListener('hashchange', unfold);
+  })();
+  // What is set up is shown anew after each saved setting and when the sign-in was looked at
+  const setupState = () => htmx.ajax('GET', '/settings/setup-state', {source: '#settabs', target: '#settabs', swap: 'none'});
+  document.body.addEventListener('htmx:afterSettle', e => { if (e.detail.elt.id === 'ytaccount-state') setupState(); });
 </script>
 {% endblock %}

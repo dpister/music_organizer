@@ -13,7 +13,7 @@ names, ids and seasons ([apis.md](apis.md)).
 - **One name per anime:** only AniList's names are written; its id is stored with the song, and every song of one id
   gets the same name. Which name: your choice on the Names page, else setting *Anime names* (`anime_name_language`):
   "Same language as the video title" (default: the name the library's videos of that anime use, English when tied),
-  Romaji, English or Native.
+  English, Romaji ("Original, in Latin letters") or Native ("Original script").
 - AniList doesn't answer: the series stays, the song is [Incomplete](states.md#incomplete). AniList knows no anime of that name: it wasn't one (an album in the video
   title) and is removed, unless hinted or locked.
 

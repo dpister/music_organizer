@@ -89,13 +89,13 @@ def test_settings_lists_and_removes_shortcuts(env, places):
     from music_organizer.app import app
     desk, start, _, _ = places
     with TestClient(app) as client:
-        page = client.get("/settings?tab=computer").text
+        page = client.get("/settings?tab=app").text
         assert "No shortcuts yet." in page and "Create new shortcut" in page and "Create shortcuts" not in page
         install.create_shortcuts()  # setup.bat
-        page = client.get("/settings?tab=computer").text
+        page = client.get("/settings?tab=app").text
         assert str(desk / "LibSync.lnk") in page and page.count('value="remove_one"') == 2 and 'data-panel="library" hidden' in page
         r = client.post("/app/shortcuts", data={"action": "remove_one", "link": str(desk / "LibSync.lnk")}, follow_redirects=False)
-        assert r.headers["location"].startswith("/settings?tab=computer&shortcut_note=Removed")
+        assert r.headers["location"].startswith("/settings?tab=app&shortcut_note=Removed")
         r = client.post("/app/shortcuts", data={"action": "remove_one", "link": str(desk / "Other.lnk")}, follow_redirects=False)
         assert "already+gone" in r.headers["location"]
     assert install.made() == [start / "LibSync.lnk"]

@@ -20,7 +20,7 @@ from music_organizer.services import beside, history, normalize
 from music_organizer.services.tools import ffmpeg_dir
 
 STAYS = tuple(f".{f}" for f in AUDIO_FORMATS)
-NO_FFMPEG = "ffmpeg not found: download it (or set its folder) in Settings → This computer."
+NO_FFMPEG = "ffmpeg not found: download it (or set its folder) in Settings → Setup."
 # The sound in at most two channels: libmp3lame and libopus refuse some others. opus: ffmpeg's default of 96 kbps is too little
 _TWO = ["-af", "aformat=channel_layouts=stereo|mono"]
 _ENCODE = {"mp3": ["-codec:a", "libmp3lame", "-q:a", "0", *_TWO], "opus": ["-codec:a", "libopus", "-b:a", "160k", *_TWO]}

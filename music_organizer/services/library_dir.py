@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Callable
 
 from music_organizer.config import (
-    COMPUTER_FIELDS, LIBRARY_DATA, _read, data_dir_of, get_data_dir, library_root, local_dir, local_settings_path,
+    COMPUTER_FIELDS, LIBRARY_DATA, MOVED_FIELDS, _read, data_dir_of, get_data_dir, library_root, local_dir, local_settings_path,
     prepare_data_dir, write_json, write_settings,
 )
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS
@@ -288,7 +288,8 @@ def release() -> None:
 
 def set_library_root(root: Path) -> None:
     """This computer's pointer to its library (the other computer settings stay). Takes effect at the next start."""
-    computer = {k: v for k, v in _read(local_settings_path()).items() if k in COMPUTER_FIELDS}
+    computer = {k: v for k, v in _read(local_settings_path()).items()
+                if k in COMPUTER_FIELDS or k in MOVED_FIELDS}
     computer["library_root"] = str(root)
     write_settings(local_settings_path(), computer)
 

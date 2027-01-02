@@ -35,7 +35,7 @@ from sqlmodel import Session, func, select
 from music_organizer import install, procs, recycle, safe_files, server
 from music_organizer import countries
 from music_organizer.config import (
-    AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
+    AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, keys_of, local_dir, save_config,
     start_library, windows_country,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
@@ -50,8 +50,8 @@ from music_organizer.metadata.mp3_gain import GainError
 from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
-from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, file_types, follow_up, history, jobs, library_dir, normalize, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.metadata.title_parser import OLD_VARIANTS, VARIANT_LABELS, VARIANTS
+from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, file_types, follow_up, history, jobs, library_dir, normalize, outages, replay, search, search_log, setup, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -253,6 +253,8 @@ ACTIONS = {
     "youtube_sign_out": ("x", "Sign out"),
     "youtube_test": ("refresh-cw", "Test again"),
     "youtube_notice_close": ("x", "Close"),
+    "setup_not_needed": ("x", "Not needed"),
+    "setup_needed": ("undo-2", "Needed after all"),
     "storage_clear": ("trash-2", "Clear"),
     "tool_update": ("refresh-cw", "Download the latest version"),
     "history_undo": ("undo-2", "Undo"),
@@ -300,7 +302,7 @@ def _question(texts: tuple) -> dict:
     return dict(zip(("title", "text", "note", "ok", "options", "left"), texts))
 
 
-SIGN_IN_FIRST = "sign in to YouTube first: Settings, This computer"
+SIGN_IN_FIRST = "sign in to YouTube first: Settings, Setup"
 
 
 @dataclass(frozen=True)
@@ -378,10 +380,10 @@ def youtube_access(c: Config) -> YouTubeAccess:
     if who is None:
         return YouTubeAccess(SIGN_IN_FIRST)
     if who.get("ended"):
-        return YouTubeAccess("the YouTube sign-in has ended: sign in again in Settings, This computer",
+        return YouTubeAccess("the YouTube sign-in has ended: sign in again in Settings, Setup",
                              ended=not who.get("notice_closed"))
     if who.get("problem"):
-        return YouTubeAccess("the YouTube sign-in doesn't work: see Settings, This computer")
+        return YouTubeAccess("the YouTube sign-in doesn't work: see Settings, Setup")
     ends, sure = (None if who.get("soon_closed") else youtube_account.ends_soon(who)) or (None, False)
     return YouTubeAccess("", frozenset(who.get("foreign") or ()), ends=ends, ends_sure=sure)
 
@@ -621,7 +623,7 @@ ACTION_ICONS = {key: icon(ic) for key, (ic, _name) in ACTIONS.items()}  # an ico
 OWN_ENTRY_HELP = ("Paste the link of the song in a music database: a Deezer track, a MusicBrainz recording or an "
                   "Apple Music song. It is checked like a found entry: if it doesn't fit the video it is only "
                   "\"Unsure DB\" until you use it.")
-templates.env.globals.update(BUILTIN_NOISE=[label for label, _pattern in BUILTIN_NOISE], VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
+templates.env.globals.update(VARIANTS=VARIANTS, VARIANT_LABELS=VARIANT_LABELS, EDITABLE_FIELDS=EDITABLE_FIELDS,
                              L=ACTION_LABELS, N=ACTION_NAMES, I=ACTION_ICONS, icon=icon,
                              C={key: confirm_attrs(*texts) for key, texts in CONFIRMS.items()}, confirm=confirm_attrs,
                              ask_playlist=ask_playlist, ask_playlist_box=ask_playlist_box, ask_delete_song=ask_delete_song, ask_local_only=ask_local_only,
@@ -1822,7 +1824,7 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     # Its file isn't of the library's type: what can be done about it (nothing: the label is green and dashed)
     other_type = file_types.type_of(f) if has_file and file_types.type_of(f) != c.audio_format else ""
     no_download = ("the song has no video" if src is None else "the video is gone" if dead
-                   else "its video is 18+ (Settings → This computer: YouTube cookies and Deno)" if age and not cookies else "")
+                   else "its video is 18+ (Settings → Setup: YouTube cookies and Deno)" if age and not cookies else "")
     convertible, restore = bool(other_type) and file_types.convertible(other_type, c), shared["restorable"].get(track.id)
     stuck = bool(other_type and no_download and not convertible and not restore)
     labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track), "format" if other_type else "",
@@ -2056,6 +2058,7 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
     limit = max(PAGE_ROWS, limit)
     rows = lst.rows(session, c, 0, limit)
     playlists = list(session.exec(select(Playlist).order_by(Playlist.name)))
+    status_of_tools = tools.status(c)
     return render(request, "library.html", rows=rows, q=q, playlist=playlist, status=status, playlists=playlists,
                   quick=[(key, name) for key, (name, _pred) in QUICK_FILTERS.items()], counts=lst.counts,
                   filters=FILTERS, filter_icons=FILTER_ICONS, filter_tips=FILTER_TIPS,
@@ -2065,7 +2068,8 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
                   more=len(lst.songs) > len(rows),
                   next_offset=len(rows), query=_library_query(request), since=since, offset=0,
                   nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None,
-                  tools=tools.status(c), tool_job=tool_job_running())
+                  tools=status_of_tools, tool_job=tool_job_running(),
+                  setup=setup.features(c, status_of_tools, youtube_account.account(c)))
 
 
 @app.get("/library-rows", response_class=HTMLResponse)
@@ -4148,9 +4152,10 @@ def in_use_open_anyway(request: Request):
 
 
 @app.post("/library/open", response_class=HTMLResponse)
-def library_open(request: Request, folder: Annotated[str, Form()], new: Annotated[str, Form()] = ""):
+def library_open(request: Request, folder: Annotated[str, Form()], new: Annotated[str, Form()] = "",
+                 keys: Annotated[bool, Form()] = False):
     """📂 Open another library: a folder with a .libsync (switch to it) or any other (a new library there, after
-    asking)."""
+    asking). keys: the new one gets the keys of this one."""
     path = Path(folder.strip().strip('"'))
     choice = library_dir.welcome_choice(path)
     if choice in ("existing", "new") and path.resolve() == cfg().library_path.resolve():
@@ -4160,7 +4165,7 @@ def library_open(request: Request, folder: Annotated[str, Form()], new: Annotate
     if choice == "new" and new != "yes":
         return RedirectResponse("/settings?" + urlencode({"ask_new": str(path)}), status_code=303)
     if choice == "new":
-        start_library(path)
+        start_library(path, keys_of(cfg()) if keys else None)
     library_dir.set_library_root(path)
     return _restart_into(request)
 
@@ -4203,13 +4208,13 @@ def library_move(folder: Annotated[str, Form()]):
     if problem:
         return RedirectResponse("/settings?" + urlencode({"problem": problem}), status_code=303)
     jobs.submit("move", f"Move the library to {new}", job_move_library, str(new))
-    return RedirectResponse("/settings", status_code=303)
+    return RedirectResponse("/settings?tab=library", status_code=303)
 
 
 @app.post("/app/shortcuts")
 def app_shortcuts(action: Annotated[str, Form()], folder: Annotated[str, Form()] = "",
                   link: Annotated[str, Form()] = ""):
-    """Settings → This computer → Shortcuts (music_organizer/install.py; setup.bat makes the desktop and Start
+    """Settings → App → Shortcuts (music_organizer/install.py; setup.bat makes the desktop and Start
     menu ones). here: one in the folder typed or chosen; remove_one: one LibSync made (never another file)."""
     try:
         if action == "remove_one":
@@ -4223,7 +4228,7 @@ def app_shortcuts(action: Annotated[str, Form()], folder: Annotated[str, Form()]
             raise HTTPException(400, "Unknown action")
     except (install.InstallError, OSError) as e:
         note = f"The shortcut could not be changed: {e}"
-    return RedirectResponse("/settings?" + urlencode({"tab": "computer", "shortcut_note": note}), status_code=303)
+    return RedirectResponse("/settings?" + urlencode({"tab": "app", "shortcut_note": note}), status_code=303)
 
 
 @app.post("/app/open-folder")
@@ -4255,11 +4260,14 @@ def app_tool_wait(name: str = ""):
     return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
-@app.post("/app/hide-fpcalc-banner")
-def app_hide_fpcalc_banner(request: Request):
-    """"Don't show again" on the fpcalc line of the library's banner (optional program; Settings still offers it)."""
+@app.post("/app/setup-needed")
+def app_setup_needed(request: Request, feature: Annotated[str, Form()], needed: Annotated[bool, Form()]):
+    """"Not needed" / "Needed after all" of an optional feature (services/setup.py): the Library page stops asking
+    for it, Settings still offers it."""
+    if feature not in setup.OPTIONAL:
+        raise HTTPException(404, "No such feature")
     c = cfg()
-    c.fpcalc_banner_hidden = True
+    c.setup_not_needed = [k for k in c.setup_not_needed if k != feature] + ([] if needed else [feature])
     save_config(c)
     return RedirectResponse(_back_path(request), status_code=303)
 
@@ -4553,7 +4561,7 @@ def job_artist_cleanup(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     return f"Cleaned up {len(track_ids)} artist fields (comma lists, featured artists and remixers added)."
 
 
-# ---------------- your YouTube account (Settings → This computer) ----------------
+# ---------------- your YouTube account (Settings → Setup) ----------------
 
 def _imported_playlists(session: Session) -> list[str]:
     """The links of the playlists that come from YouTube."""
@@ -4633,21 +4641,34 @@ def youtube_test(request: Request):
 @app.post("/app/youtube/disconnect")
 def youtube_disconnect():
     youtube_account.disconnect(cfg())
-    return RedirectResponse("/settings?tab=computer", status_code=303)
+    return RedirectResponse("/settings?tab=setup", status_code=303)
+
+
+SETTINGS_TABS = {"setup": "Setup", "library": "Library", "names": "Names", "app": "App"}
 
 
 @app.get("/settings", response_class=HTMLResponse)
-def settings_page(request: Request, problem: str = "", tab: str = "library", shortcut_note: str = "",
+def settings_page(request: Request, problem: str = "", tab: str = "setup", shortcut_note: str = "",
                   ask_new: str = "", storage_note: str = ""):
-    """Two tabs: This library (saved in .libsync) and This computer (saved in %LOCALAPPDATA%\\LibSync)."""
+    """Tabs by topic (SETTINGS_TABS). Where a setting is saved: config.COMPUTER_FIELDS; the page says it."""
     c = cfg()
-    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=tools.status(c),
-                  tool_job=tool_job_running(), problem=problem, account=account_view(youtube_account.account(c)), check_account=True,
+    status, account = tools.status(c), youtube_account.account(c)
+    tab = "library" if problem or ask_new else tab if tab in SETTINGS_TABS else "setup"
+    return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=status,
+                  tabs=SETTINGS_TABS, setup=setup.features(c, status, account), has_keys=bool(keys_of(c)),
+                  tool_job=tool_job_running(), problem=problem, account=account_view(account), check_account=True,
                   ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
                   countries=countries.labels(),
-                  data_dir=get_data_dir(), library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
-                  shortcut_note=shortcut_note, storage_note=storage_note, tab="computer" if tab == "computer" and not (problem or ask_new) else "library",
+                  library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),
+                  shortcut_note=shortcut_note, storage_note=storage_note, tab=tab,
                   new_library=library_dir.new_library_question(Path(ask_new)) if ask_new else None)
+
+
+@app.get("/settings/setup-state", response_class=HTMLResponse)
+def settings_setup_state(request: Request):
+    """What is set up now, after a setting was saved or you signed in: put into the open page (hx-swap-oob)."""
+    c = cfg()
+    return render(request, "_setup_state.html", setup=setup.features(c, tools.status(c), youtube_account.account(c)))
 
 
 @app.get("/settings/storage", response_class=HTMLResponse)
@@ -4661,7 +4682,7 @@ def settings_storage(request: Request):
 def settings_storage_clear(what: Annotated[str, Form()]):
     if what not in ("window", "undo", "previews", "answers", "logs"):
         _404()
-    return RedirectResponse("/settings?" + urlencode({"tab": "computer", "storage_note": storage.clear(what)}), status_code=303)
+    return RedirectResponse("/settings?" + urlencode({"tab": "app", "storage_note": storage.clear(what)}), status_code=303)
 
 
 @app.post("/settings")
@@ -4671,7 +4692,7 @@ async def save_settings(request: Request):
     current = asdict(cfg())
     for f in fields(Config):  # settings that aren't on the page keep their value
         if (f.name in form and isinstance(current[f.name], str | list)
-                and f.name not in ("noise_words", "library_root")):  # the library folder: Open / Move library
+                and f.name not in ("noise_words", "setup_not_needed", "library_root")):  # the library folder: Open / Move library
             val = str(form[f.name]).strip()
             if f.name == "categories":
                 current[f.name] = [x.strip() for x in val.split(",") if x.strip()]
@@ -4734,20 +4755,6 @@ def services_forget_answers():
     """Clear the kept answers (metadata/answers.py): every song's next search asks the databases again."""
     answers.clear()
     return RedirectResponse("/services", status_code=303)
-
-
-@app.post("/settings/noise", response_class=HTMLResponse)
-def settings_noise(request: Request, add: Annotated[str, Form()] = "", remove: Annotated[str, Form()] = ""):
-    """Add or remove one of your words to remove from video titles (saved at once). Returns the list."""
-    c = cfg()
-    words = [w for w in c.noise_words if w != remove] if remove else list(c.noise_words)
-    add = " ".join(add.split())
-    if add and add.lower() not in {w.lower() for w in words}:
-        words.append(add)
-    if words != c.noise_words:
-        c.noise_words = words
-        save_config(c)
-    return render(request, "_noise_words.html", c=c)
 
 
 # ---------------- utils ----------------

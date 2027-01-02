@@ -56,6 +56,61 @@ def test_another_computer_opening_the_library_gets_its_settings_but_keeps_its_ow
     assert (c.audio_format, c.ffmpeg_location) == ("opus", "")
 
 
+def _old_client(lib, **library):
+    """This computer's settings as they were when the Google client was in them."""
+    library_dir.set_library_root(lib)
+    local = json.loads(local_settings_path().read_text("utf-8")) | {"google_client_id": "ID", "google_client_secret": "SECRET"}
+    local_settings_path().write_text(json.dumps(local), "utf-8")
+    config.write_settings(lib / ".libsync" / "settings.json", library)
+
+
+def test_the_google_client_moves_from_this_computer_into_the_library(tmp_path):
+    lib = tmp_path / "Lib"
+    _old_client(lib, audio_format="opus")
+    config.move_keys()
+    c = load_config()
+    assert (c.google_client_id, c.google_client_secret, c.audio_format) == ("ID", "SECRET", "opus")
+    for path in (local_settings_path(), local_settings_path().with_name("settings.json.bak")):
+        assert "SECRET" not in path.read_text("utf-8")
+    _old_client(lib, google_client_id="mine", google_client_secret="too")  # the library's own stays
+    config.move_keys()
+    assert load_config().google_client_id == "mine" and "SECRET" not in local_settings_path().read_text("utf-8")
+
+
+def test_the_google_client_is_not_lost_while_the_library_cannot_take_it(tmp_path):
+    """Google shows the secret only once: it leaves this computer's settings only when the library has it."""
+    lib = tmp_path / "Lib"
+    _old_client(lib)
+    (lib / ".libsync" / "settings.json").write_text("{damaged", "utf-8")
+    (lib / ".libsync" / "settings.json.bak").unlink()
+    config.move_keys()
+    library_dir.set_library_root(tmp_path / "Gone")  # a drive that isn't connected
+    config.move_keys()
+    assert not (tmp_path / "Gone").exists()
+    save_config(load_config())  # a setting saved before it was moved
+    assert json.loads(local_settings_path().read_text("utf-8"))["google_client_secret"] == "SECRET"
+    config.move_keys()
+    assert load_config().google_client_secret == "SECRET"
+
+
+def test_a_new_library_can_take_over_the_keys(env, tmp_path):
+    from music_organizer.app import app
+    lib = env.library_path
+    with TestClient(app) as client:
+        ask = {"ask_new": str(tmp_path / "A")}
+        assert 'name="keys"' not in client.get("/settings", params=ask).text  # none to copy
+        env.acoustid_api_key, env.google_client_id, env.google_client_secret = "K", "ID", "S"
+        save_config(env)
+        assert 'name="keys"' in client.get("/settings", params=ask).text
+        for name, keys in (("A", {"keys": "true"}), ("B", {})):
+            library_dir.set_library_root(lib)
+            client.post("/library/open", data={"folder": str(tmp_path / name), "new": "yes"} | keys)
+            c = load_config()
+            assert (c.acoustid_api_key, c.google_client_id, c.google_client_secret) == (("K", "ID", "S") if keys else ("", "", ""))
+            assert c.normalize
+        library_dir.set_library_root(lib)
+
+
 def test_a_trial_run_on_a_data_copy_never_uses_this_computers_library(tmp_path, monkeypatch):
     monkeypatch.delenv("LIBSYNC_LOCAL")
     monkeypatch.setenv("MUSIC_ORGANIZER_DATA", str(tmp_path / "copy"))
@@ -270,7 +325,7 @@ def test_move_library_from_settings(env, library, tmp_path, exits):
         assert "Choose an empty folder" in client.get(r.headers["location"]).text
         new = tmp_path / "Moved"
         r = client.post("/library/move", data={"folder": str(new)}, follow_redirects=False)
-        assert r.headers["location"] == "/settings"
+        assert r.headers["location"] == "/settings?tab=library"
         jobs.wait_idle(10)
         assert "Copied 3 files" in client.get("/jobs").text
     assert exits == [config.EXIT_RESTART] and load_config().library_root == str(new)
@@ -284,19 +339,23 @@ def test_move_library_from_settings(env, library, tmp_path, exits):
     assert "Interrupted" not in html and "Your library now lives in" in html and "The library moved" not in html
 
 
-def test_settings_page_has_the_library_and_this_computer(env):
+def test_settings_page_has_a_tab_per_topic(env):
     from music_organizer.app import app
     with TestClient(app) as client:
+        def shown(html):
+            return [t for t in ("setup", "library", "names", "app") if f'data-panel="{t}" hidden' not in html]
         page = client.get("/settings").text
-        library_tab = page[page.index('data-panel="library"'):page.index('data-panel="computer"')]
-        computer_tab = page[page.index('data-panel="computer"'):]
-        assert "Playlist subfolder" in library_tab and "ffmpeg folder" in computer_tab
-        assert 'data-panel="computer" hidden' in page and 'data-panel="library" hidden' not in page
-        page = client.get("/settings?tab=computer").text
-        assert 'data-panel="library" hidden' in page and 'data-panel="computer" hidden' not in page
+        at = [page.index(f'data-panel="{t}"') for t in ("setup", "library", "names", "app")]
+        setup_tab, library_tab, names_tab, app_tab = (page[a:b] for a, b in zip(at, [*at[1:], None]))
+        assert at == sorted(at) and shown(page) == ["setup"]
+        assert "Playlist subfolder" in library_tab and 'name="country"' in app_tab and 'name="anime_name_language"' in names_tab
+        for name in ("ffmpeg_location", "fpcalc_location", "acoustid_api_key", "cookies_file", "google_client_id"):
+            assert f'name="{name}"' in setup_tab, name
+        assert shown(client.get("/settings?tab=app").text) == ["app"] and shown(client.get("/settings?tab=computer").text) == ["setup"]
+        assert shown(client.get("/settings?tab=app&problem=x").text) == ["library"]  # where the folder is
         assert has_action(page, "library_open") and has_action(page, "library_move")
         assert "Library data subfolder" in library_tab and "<code>.libsync</code>" in library_tab
-        assert "Library data subfolder" not in computer_tab
+        assert "Library data subfolder" not in app_tab
         r = client.post("/settings", data={"library_root": "C:/elsewhere", "audio_format": "opus"})
         assert r.json()["ok"]
     c = load_config()

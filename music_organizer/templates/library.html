@@ -2,19 +2,19 @@
 {% block main_class %} class="wide"{% endblock %}
 {% block content %}
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
-{# Programs LibSync needs and doesn't find (services/tools.py): ffmpeg always, fpcalc until you hide it #}
+{# Programs LibSync needs and doesn't find (services/tools.py): ffmpeg always, fpcalc until you say it isn't needed #}
 {% if not tools.ffmpeg.found %}
   <div class="banner warn row"><span><strong>ffmpeg wasn't found</strong>, so downloads won't work yet.
-    {% if tool_job != 'ffmpeg' %}<span class="muted small">About 90 MB, from yt-dlp's ffmpeg builds on GitHub. Or set its folder in <a href="/settings?tab=computer">Settings</a>.</span>{% endif %}</span>
+    {% if tool_job != 'ffmpeg' %}<span class="muted small">About 90 MB, from yt-dlp's ffmpeg builds on GitHub. Or set its folder in <a href="/settings?tab=setup#setup-download">Settings</a>.</span>{% endif %}</span>
     {% if tool_job == 'ffmpeg' %}<span hx-get="/app/tool-wait?name=ffmpeg" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
     {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="ffmpeg">{{ L.tool_download }}</button></form>{% endif %}</div>
 {% endif %}
-{% if not tools.fpcalc.found and not cfg.fpcalc_banner_hidden %}
+{% if not tools.fpcalc.found and 'sound' not in cfg.setup_not_needed %}
   <div class="banner warn row"><span><strong>fpcalc wasn't found</strong>, so downloaded songs aren't recognised by their audio.
-    {% if tool_job != 'fpcalc' %}<span class="muted small">About 2 MB, Chromaprint on GitHub. Optional{% if not cfg.acoustid_api_key %}; it also needs a free AcoustID key (<a href="/settings">Settings</a>){% endif %}.</span>{% endif %}</span>
+    {% if tool_job != 'fpcalc' %}<span class="muted small">About 2 MB, Chromaprint on GitHub. Optional{% if not cfg.acoustid_api_key %}; it also needs a free AcoustID key (<a href="/settings?tab=setup#setup-sound">Settings</a>){% endif %}.</span>{% endif %}</span>
     {% if tool_job == 'fpcalc' %}<span hx-get="/app/tool-wait?name=fpcalc" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
     {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="fpcalc">{{ L.tool_download }}</button></form>
-    <form method="post" action="/app/hide-fpcalc-banner" class="inline"><button class="link">Don't show again</button></form>{% endif %}</div>
+    <form method="post" action="/app/setup-needed" class="inline"><input type="hidden" name="needed" value="false"><button name="feature" value="sound">{{ L.setup_not_needed }}</button></form>{% endif %}</div>
 {% endif %}
 
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
@@ -140,13 +140,19 @@
 {% endif %}
 
 {# The introduction: open until you hide it (remembered); hidden, its line still names the steps #}
+{% import "_setup_marks.html" as sm %}{% set to_set_up = setup|selectattr("asks")|list %}
 <details class="intro" id="intro" open>
   <summary><strong>How to use LibSync</strong>
-    <span class="intro-short">Import {{ icon('arrow-right') }} Download {{ icon('arrow-right') }} Search DB {{ icon('arrow-right') }} Fix what's left</span>
+    <span class="intro-short">{% if to_set_up %}Set up {{ icon('arrow-right') }} {% endif %}Import {{ icon('arrow-right') }} Download {{ icon('arrow-right') }} Search DB {{ icon('arrow-right') }} Fix what's left</span>
     <span class="intro-toggle"><span class="when-open">Hide</span><span class="when-shut">Show</span> {{ icon('chevron-down', 'caret') }}</span></summary>
   <div class="intro-body">
     <ol>
-      {% if not tools.ffmpeg.found or not (tools.fpcalc.found or cfg.fpcalc_banner_hidden) %}<li><strong>Install</strong> ffmpeg and, optionally, fpcalc and Deno in <a href="/settings?tab=computer">Settings</a>.</li>{% endif %}
+      {% if to_set_up %}<li><strong>Set up</strong> what LibSync needs in <a href="/settings?tab=setup">Settings</a>:
+        <ul class="introsetup">
+          {% for f in to_set_up %}<li><a href="/settings?tab=setup#setup-{{ f.key }}">{{ f.name }}</a>{{ sm.state(f) }}
+            {% if f.optional %}<form method="post" action="/app/setup-needed" class="inline"><input type="hidden" name="needed" value="false"><button class="link" name="feature" value="{{ f.key }}">{{ N.setup_not_needed }}</button></form>{% endif %}</li>
+          {% endfor %}
+        </ul></li>{% endif %}
       <li><strong>Import</strong> songs on the <a href="/import">Import</a> page, from audio files or YouTube playlists.</li>
       <li><strong>Download</strong> the audio files of songs from YouTube with <span class="step todo">Download</span>. A database search also uses the audio file, so it gets better results.</li>
       <li><strong>Search</strong> the music and anime databases with <span class="step todo">Search DB</span> (full list: <a href="/services">Services</a>).

@@ -1,4 +1,4 @@
-"""What LibSync keeps in this computer's folder, how big it is, and what you may clear (Settings, This computer, Storage:
+"""What LibSync keeps in this computer's folder, how big it is, and what you may clear (Settings, App, Storage:
 docs/data-locations.md#storage). The launcher uses clear_window_cache too: what needs the database is imported where it is needed."""
 from __future__ import annotations
 

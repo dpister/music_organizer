@@ -35,10 +35,10 @@ class DownloadError(RuntimeError):
 
 
 AGE_HELP = ("The video is 18+: YouTube only plays it to a signed-in, age-verified account. Set YouTube cookies in "
-            "Settings → This computer, or use another source.")
+            "Settings → Setup, or use another source.")
 IN_USE = "Its audio file is open in another program (is it being played?). Close it there and try again."
 NEEDS_DENO = ("Signed in with the YouTube cookies, YouTube only gives the audio to a program that can answer its "
-              "JavaScript challenges: download Deno in Settings → This computer.")
+              "JavaScript challenges: download Deno in Settings → Setup.")
 AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age with the cookies in Settings: the "
                          "cookies may have expired, or the account isn't age-verified.")
 

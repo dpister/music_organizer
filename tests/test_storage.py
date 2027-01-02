@@ -38,7 +38,7 @@ def test_every_byte_is_in_one_line(env, session):
     assert got["programs"] == (3_000_000, 0) and got["window"] == (2_400_000, 2_000_000) and got["undo"] == (500_000, 0)
     assert got["rest"][0] >= 150_000 and sum(x.size for x in lines) == total
     with TestClient(app_module.app) as client:
-        assert "/settings/storage" in client.get("/settings?tab=computer").text  # (not counted with the page)
+        assert "/settings/storage" in client.get("/settings?tab=app").text  # (not counted with the page)
         box = client.get("/settings/storage").text
         assert "3.0 MB" in box and "2.4 MB" in box and "Clear 2.0 MB?" in box and "can&#39;t be downloaded again" in box
 

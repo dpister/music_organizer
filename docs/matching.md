@@ -74,7 +74,7 @@ Steps 3–6 accept only an entry that fits the video; otherwise it is a doubt an
   3. the video names one of its artists;
   4. it credits more of the artists the video names (Lagtrain: Inabakumori + Kaai Yuki beats Inabakumori);
   5. confidence; 6. popularity (submissions).
-- "The video" = parsed title (without your noise words), channel, hints and locks.
+- "The video" = parsed title (without the `noise_words`), channel, hints and locks.
 - **Matched** if the video names the title (any script), names no song ("Highschool DxD Opening 1"), or the entry title
   is Japanese, the video writes it in Latin and the artist agrees or none is named ("僕の戦争" / "My War").
   **Doubt** if the video names another title, another artist (voice synths excepted), or the version differs.

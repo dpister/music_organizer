@@ -157,7 +157,7 @@
     {% macro sound(s) %}{% if s.sound_match is not none %}<span title="How alike it sounds to your audio file (from 90 % on: the same recording)">sound {{ (s.sound_match * 100)|round|int }} %{% if s.sound_match >= 0.9 %} (the same){% endif %}</span>{% endif %}{% endmacro %}
     <h3 id="sources" title="The sources of this song: the star is the one in use">Sources</h3>
     {% if r.dead or r.age %}<p class="muted small srcnote">{{ r.video }}: {{ (r.src.unavailable_reason or 'YouTube no longer plays it').rstrip('.') }}.
-      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=computer">Settings</a>, or use another source.{% endif %}</p>{% endif %}
+      {% if r.age and not r.cookies %}Set YouTube cookies in <a href="/settings?tab=setup#setup-cookies">Settings</a>, or use another source.{% endif %}</p>{% endif %}
     <div class="row srcactions">
       <button type="button" hx-post="/tracks/{{ t.id }}/picker" hx-target="#picker-body" title="{{ 'The other sources this song has and the ones found for it, one by one with a preview' if r.suggested else 'Search YouTube for other sources of this song (same length and version) and show the best one with a preview' }}">{% if r.suggested %}{{ L.video_show }} ({{ r.suggested|length }}){% else %}{{ L.video_find }}{% endif %}</button>
       {% if r.suggested %}<form method="post" action="/tracks/{{ t.id }}/find-more"><button title="Search YouTube for sources that aren't listed here yet. The ones you have stay; new ones are added to the Suggestions">{{ L.video_more }}</button></form>{% endif %}

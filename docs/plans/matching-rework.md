@@ -56,7 +56,7 @@ Four places read a video's "X - Y" either way round: the swapped search in `chec
   OP / ED / OST (series, Info, category), "TV size" (a shorter length), the edit kinds ("Radio Edit" is the song, "(No
   Opera Edit)" a fan edit).
 - Steps: (a) one clean-up module with junk and markers apart, used by the parser and the matching (no change in
-  results); (b) the built-in junk as data you see and can switch off, markers with more spellings of the same meaning
+  results); (b) the built-in junk as data you see and can switch off (today nothing of it is on the Settings page; `Config.noise_words`, your own words, still works from the file), markers with more spellings of the same meaning
   ("スピードアップ" = sped up), their meaning stays in code with tests; (c) learned junk as suggestions you confirm,
   never added on its own ("Audio" is in real titles): from your title edits (you removed "[Nightcore Reality]") and
   from matched songs (words of video titles their database titles never have, over many songs).

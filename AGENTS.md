@@ -91,4 +91,4 @@ Launcher, server, window, setup: [docs/app-lifecycle.md](docs/app-lifecycle.md).
 session) · `importers/` (playlists, files) · `sources/` (yt-dlp, download, YouTube account) · `metadata/` (title
 parser, artists, voices, romaji, anime + music databases, VocaDB, archive, fingerprint, tagger, mp3_gain, opus_gain, covers, http) ·
 `services/` (edits, automatic, verified, history, library, library_dir, rows, naming, matching, anime_info, aliases, videos, untracked, duplicates,
-file_info, file_types, normalize, youtube_first, youtube_units, sign_in, search, search_log, outages, collector, follow_up, connection, tools, jobs, beside, cleanup, storage, time_left) · `export/` (playlists) · `templates/` · `static/`.
+file_info, file_types, normalize, youtube_first, youtube_units, sign_in, setup, search, search_log, outages, collector, follow_up, connection, tools, jobs, beside, cleanup, storage, time_left) · `export/` (playlists) · `templates/` · `static/`.

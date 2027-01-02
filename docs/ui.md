@@ -40,7 +40,17 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 
 ## Introduction (Library)
 `#intro` in `library.html`: the steps and the five State parts. Its line hides and shows it (remembered per computer, `introHidden`); hidden, the line
-still names the steps. The first step, installing the programs, shows only while ffmpeg or fpcalc is missing (fpcalc: not once its banner is hidden).
+still names the steps. The first step, *Set up*, lists the [features](#settings) that aren't ready, each with its state and a link to its card;
+it is gone once all are ready or *Not needed*.
+
+## Settings
+Tabs by topic (`app.SETTINGS_TABS`), not by where a setting is saved ([data-locations.md](data-locations.md)); where that matters, the page says it.
+- **Setup:** a card per feature (`services/setup.py`), which is what the steps in it make possible: programs, keys, cookies, sign-in. Ready: folded to
+  one line. Open by itself: needed (ffmpeg), begun, or not working any more. `#setup-<key>` in the address opens a card.
+  *Not needed* (`Config.setup_not_needed`, only optional ones): the Library page stops asking, also with the fpcalc banner.
+  The marks follow each saved setting and the sign-in (`/settings/setup-state`, swapped out of band).
+- **Library:** folder, files. **Names:** languages. **App:** only this computer's.
+- A setting is saved when its field changes; there is no Save button.
 
 ## Actions box
 For the selected songs (`library.html`, `#bulk`):

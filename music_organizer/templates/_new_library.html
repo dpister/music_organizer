@@ -1,5 +1,5 @@
 {# "Create a new, empty library?": the chosen folder has no .libsync\library.db (welcome page, Settings → Open
-   another library). q = library_dir.new_library_question; action = where "yes" is sent; back = "No". #}
+   another library). has_keys: this library has keys to take over. q = library_dir.new_library_question; action = where "yes" is sent; back = "No". #}
 <div class="banner warn stack newlib">
   <strong>There is no LibSync library in <code>{{ q.folder }}</code> yet.</strong>
   {% if q.music or q.has_data_dir %}
@@ -13,6 +13,7 @@
   <span>Create a new, empty library there? Its songs, database and covers start from nothing.</span>
   <form method="post" action="{{ action }}" class="row">
     <input type="hidden" name="folder" value="{{ q.folder }}">
+    {% if has_keys %}<label class="check newkeys"><input type="checkbox" name="keys" value="true" checked> Copy this library's keys (AcoustID, Google client ID and secret)</label>{% endif %}
     <button class="{% if not (q.music or q.has_data_dir) %}primary{% endif %}" name="new" value="yes">{{ L.library_new }}</button>
     <a href="{{ back }}">No, choose another folder</a>
   </form>

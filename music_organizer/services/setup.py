@@ -1,0 +1,79 @@
+"""What there is to set up, by what it makes possible (Settings, Setup; the introduction on the Library page).
+
+A feature is ready when all its steps are done. Keys are the library's, programs, cookies and the sign-in this
+computer's (config.COMPUTER_FIELDS), so a feature can be ready on one computer and not on another.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from music_organizer.config import Config
+from music_organizer.sources import youtube_account
+from music_organizer.sources.ytdlp import has_cookies
+
+
+@dataclass(frozen=True)
+class Step:
+    key: str
+    name: str
+    done: bool
+    problem: bool = False  # it was done, but doesn't work any more
+    here: bool = True      # only on this computer (else: in the library)
+
+
+@dataclass(frozen=True)
+class Feature:
+    key: str
+    name: str
+    steps: tuple[Step, ...]
+    optional: bool = True
+    not_needed: bool = False  # you said so (Config.setup_not_needed)
+
+    @property
+    def ready(self) -> bool:
+        return all(s.done for s in self.steps)
+
+    @property
+    def problem(self) -> bool:
+        return any(s.problem for s in self.steps)
+
+    @property
+    def started(self) -> bool:
+        return any(s.done or s.problem for s in self.steps)
+
+    @property
+    def left(self) -> int:
+        return sum(not s.done for s in self.steps)
+
+    @property
+    def asks(self) -> bool:
+        """Still to do: the introduction names it."""
+        return not self.ready and not self.not_needed
+
+    @property
+    def unfolded(self) -> bool:
+        """Its card in Settings is open: needed, begun, or not working any more."""
+        return self.asks and (not self.optional or self.started)
+
+
+def features(cfg: Config, tools: dict, account: dict | None) -> list[Feature]:
+    """tools: services.tools.status; account: youtube_account.account."""
+    def feature(key: str, name: str, *steps: Step, optional: bool = True) -> Feature:
+        return Feature(key, name, steps, optional, optional and key in cfg.setup_not_needed)
+
+    problem = bool(account and account.get("problem"))
+    return [
+        feature("download", "Download songs", Step("ffmpeg", "ffmpeg", tools["ffmpeg"]["found"]), optional=False),
+        feature("sound", "Recognise songs by their sound",
+                Step("fpcalc", "fpcalc", tools["fpcalc"]["found"]),
+                Step("acoustid", "AcoustID key", bool(cfg.acoustid_api_key.strip()), here=False)),
+        feature("cookies", "18+ videos and private playlists",
+                Step("cookies", "YouTube cookies", has_cookies(cfg)),
+                Step("deno", "Deno", tools["deno"]["found"])),
+        feature("youtube", "Change your YouTube playlists",
+                Step("client", "Client ID and secret", youtube_account.ready(cfg), here=False),
+                Step("sign_in", "Sign-in", account is not None and not problem, problem)),
+    ]
+
+
+OPTIONAL = ("sound", "cookies", "youtube")

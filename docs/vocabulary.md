@@ -13,6 +13,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | The sound of a suggestion, kept to play it in the source window | **preview** | `preview_file` | |
 | What deletes, once a day, what LibSync keeps only for a while | **daily clean-up** | `cleanup` | tidy, prune (UI) |
 | What LibSync keeps in this computer's folder, with its sizes (Settings) | **Storage**; *Clear* deletes | `storage`, `clear` | cache, empty (UI) |
+| Something LibSync can do once its steps are done (Settings, Setup) | its name ("Download songs"); **Ready**, **Not needed** | `setup.Feature`, `setup.Step` | module, integration, API (UI) |
 | A source marked as not this song | **wrong source** | `Source.rejected` | wrong song, wrong upload |
 | A song whose audio file is enough: no video needed, not in YouTube playlists | **Local only** (label), *Mark as local only* | `local_only` | offline |
 | A playlist with no YouTube playlist: without a link, or its link is invalid | **Local playlist** | `Playlist.only_here` | Local only (that is a song) |

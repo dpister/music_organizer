@@ -1368,7 +1368,7 @@ def test_youtube_sign_in(env, session, monkeypatch):
         assert "Fill in the client ID" in client.get("/app/youtube/connect").text
         client.post("/settings", data={"google_client_id": "ID", "google_client_secret": "SECRET"})
         library_settings = (env.library_path / ".libsync" / "settings.json").read_text(encoding="utf-8")
-        assert "SECRET" not in library_settings and load_config().google_client_secret == "SECRET"
+        assert "SECRET" in library_settings and load_config().google_client_secret == "SECRET"
         to = client.get("/app/youtube/connect", follow_redirects=False).headers["location"]
         asked = {k: v[0] for k, v in parse_qs(urlsplit(to).query).items()}
         assert asked["client_id"] == "ID" and asked["redirect_uri"] == youtube_account.REDIRECT and "SECRET" not in to
@@ -1380,7 +1380,7 @@ def test_youtube_sign_in(env, session, monkeypatch):
         status = client.post("/app/youtube/test").text
         assert "My channel" in status and status.index("LibSync can change this playlist") < status.index("Mine") \
             < status.index("LibSync can't change this playlist") < status.index("Theirs")
-        assert "My channel" in client.get("/settings?tab=computer").text
+        assert "My channel" in client.get("/settings?tab=setup").text
         client.post("/app/youtube/disconnect")
         assert sent[-1][0] == youtube_account.REVOKE and "Not signed in" in client.get("/app/youtube/status").text
     assert not (local_dir() / "youtube-account.json").exists()
@@ -1586,7 +1586,7 @@ def test_country_setting(env, monkeypatch):
         assert client.post("/settings", data={"country": "France (FR)"}).json()["country"] == "France (FR)"
         assert load_config().country == "FR" and videos.account_check_due()  # another country: checked again
         assert client.post("/settings", data={"country": "us"}).json()["country"] == "United States (US)"
-        page = client.get("/settings?tab=computer").text
+        page = client.get("/settings?tab=setup").text
         assert 'value="United States (US)"' in page and '<option value="Åland Islands (AX)">' in page
         assert client.post("/settings", data={"country": ""}).json()["country"] == ""  # this computer's again
         assert load_config().country == ""

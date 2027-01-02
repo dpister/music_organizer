@@ -47,7 +47,7 @@ key, address in `launcher.json`): it brings the window back, also while the serv
   survives a moved folder), always reinstalls `requirements.txt`, then `python -m music_organizer.install`: creates or
   repairs LibSync.lnk on the desktop (asked from Windows: OneDrive moves it) and in the Start menu, and every shortcut
   listed in `local_dir()\shortcuts.json`, via `WScript.Shell` from PowerShell. Closes unless something failed.
-- Settings → This computer → Shortcuts: list, remove, *Make a shortcut here* (any folder). A moved shortcut isn't followed.
+- Settings → App → Shortcuts: list, remove, *Make a shortcut here* (any folder). A moved shortcut isn't followed.
 - `uninstall.bat` asks once, quits a running LibSync via `/app/quit` (nothing removed if it doesn't close), removes the
   registry key, the listed shortcuts and `local_dir()`. **Never the library or `.libsync`.**
 - Moving the repo: run `setup.bat` in the new place.

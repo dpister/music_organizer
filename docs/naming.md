@@ -8,7 +8,7 @@ Code: `metadata/title_parser.py` (rule-based; add real titles to `tests/test_tit
 ## Title
 - The song's own name, without junk: "Official Video", "Lyrics", "FULL", "TV size", "[ENG/ROM LYRICS + COLOR CODED]",
   track numbers, producer credits ("(Produced by HYDE)"), version notes ("-TV version-"), uploader tags in braces
-  ("{kjworldlyrics}"), and the noise words from Settings.
+  ("{kjworldlyrics}"), and the library's `noise_words`.
 - "(feat. X)" moves to the artist list.
 - A Japanese-script title is replaced by the **Western store title** of the same recording, exactly as the store writes
   it ("Lagtrain", "SAISAKI", "Kanashimi ga Tomaranai I CAN'T STOP THE LONELINESS"), else other

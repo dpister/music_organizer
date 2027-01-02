@@ -72,7 +72,7 @@ def _prepare_library() -> int | None:
     """Before the database is opened: finish a library move, use the other
     version of the database if you chose it (Syncthing conflict), make the daily
     backup, and check that no other computer has the library open. An exit code if LibSync must not start."""
-    from music_organizer.config import is_set_up  # noqa: PLC0415
+    from music_organizer.config import is_set_up, move_keys  # noqa: PLC0415
     from music_organizer.services import library_dir  # noqa: PLC0415
 
     if not is_set_up():
@@ -96,6 +96,10 @@ def _prepare_library() -> int | None:
         library_dir.in_use_warning = other  # every page asks first (app.py)
     else:
         library_dir.claim()
+        try:
+            move_keys()
+        except OSError:  # they stay where they were
+            log.exception("Moving the Google client into the library's settings failed")
     return None
 
 

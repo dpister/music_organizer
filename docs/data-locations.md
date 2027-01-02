@@ -4,12 +4,16 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 
 | Place | `config.` | What |
 |---|---|---|
-| `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, AcoustID key), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, Google client, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
+| `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, keys: AcoustID, Google client ID and secret), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, "Open LibSync in", country, `setup_not_needed`), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
 - Each has a spare copy (`settings.json.bak`, `config.write_settings`), read when the file is damaged. This computer's
   damaged without one: the welcome page asks for the library again.
+- **Keys** (`config.KEY_FIELDS`) are in the library in plain text: every computer that opens it has them, whoever gets the folder too. The YouTube
+  sign-in stays on this computer. A new library made from Settings can take them over (*Copy this library's keys*, `start_library`).
+- The Google client was this computer's until 2027-01: `config.move_keys` (server start, before the database is opened) puts it into the
+  library, which keeps its own if it has one. It leaves this computer's file only once the library has it.
 - New model fields are added as columns on startup (`db/session.py`). There are no data migrations: one library,
   changed in place when a change needs it. A removed field's column must be dropped too (a NOT NULL one makes
   every insert fail).
@@ -41,7 +45,7 @@ One part that fails doesn't stop the others; the log says what was deleted.
 | `cache.db`, `cookies-in-use.txt` of older versions | after a day |
 
 ## Storage
-Settings → This computer → Storage (`services/storage.py`, `_storage.html`, `GET /settings/storage` once the box is on the screen: the folder is read then, not on
+Settings → App → Storage (`services/storage.py`, `_storage.html`, `GET /settings/storage` once the box is on the screen: the folder is read then, not on
 every page). One line per part with its size, and the total of `local_dir()`. *Clear* asks first and says what it costs; a line has none left to clear: greyed out with the reason.
 
 | Line | *Clear* deletes |

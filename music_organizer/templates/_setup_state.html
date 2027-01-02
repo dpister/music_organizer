@@ -1,0 +1,3 @@
+{# GET /settings/setup-state: every changing piece of the Setup cards, swapped into the open page #}
+{% import "_setup_marks.html" as sm %}
+{% for f in setup %}{{ sm.state(f, True) }}{{ sm.needed(f, True) }}{% for s in f.steps %}{{ sm.mark(s, True) }}{% endfor %}{% endfor %}

@@ -1,4 +1,4 @@
-r"""ffmpeg, fpcalc and Deno, downloaded on request (Settings → This computer, the "ffmpeg wasn't found" banner).
+r"""ffmpeg, fpcalc and Deno, downloaded on request (Settings → Setup, the "ffmpeg wasn't found" banner).
 
 - From their official GitHub releases (through `metadata/http.py`, provider "github"):
   ffmpeg: yt-dlp's own builds (yt-dlp/FFmpeg-Builds, the build yt-dlp recommends), win64 or winarm64, "shared"

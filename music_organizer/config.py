@@ -1,9 +1,9 @@
 r"""Settings and where things live.
 
 - **This computer** (`%LOCALAPPDATA%\LibSync\settings.json`, `local_dir()`): where the library is, programs
-  (ffmpeg, fpcalc), cookies, "Open LibSync in". Plus logs, API usage, temporary downloads, the window's size.
+  (ffmpeg, fpcalc), cookies, "Open LibSync in"... Plus logs, API usage, temporary downloads, the window's size.
 - **The library** (`<library>\.libsync\`, `get_data_dir()`): the database, covers and the library's settings
-  (file names, audio format, name detection...). It goes wherever the library goes: another computer that
+  (file names, audio format, name detection, keys...). It goes wherever the library goes: another computer that
   opens the folder has everything.
 `Config` is one object for the code; each field says where it is saved (`COMPUTER_FIELDS`).
 """
@@ -35,8 +35,11 @@ EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
-                             "ffmpeg_location", "open_in", "fpcalc_banner_hidden",
-                             "google_client_id", "google_client_secret", "country"})
+                             "ffmpeg_location", "open_in", "setup_not_needed", "country"})
+# The keys of services, saved in the library: a new library can take them over (start_library).
+KEY_FIELDS = ("acoustid_api_key", "google_client_id", "google_client_secret")
+# Were this computer's settings until 2027-01: move_keys puts them into the library.
+MOVED_FIELDS = ("google_client_id", "google_client_secret")
 
 
 def local_dir() -> Path:
@@ -154,7 +157,7 @@ class Config:
     playlist_dir: str = ""
     # The categories the app knows (the parser and the databases give these three). Not on the Settings page.
     categories: list[str] = field(default_factory=lambda: ["Anime", "Game", "Music"])
-    # Words removed from YouTube titles, on top of the built-in ones (Settings page).
+    # Words removed from YouTube titles, on top of the built-in ones. Not on the Settings page (docs/plans/matching-rework.md, 4b).
     noise_words: list[str] = field(default_factory=list)
     # The three switches below are not on the Settings page (always on there); tests turn them off.
     music_db_lookup: bool = True  # check songs against Deezer / MusicBrainz (+ use their covers)
@@ -162,7 +165,8 @@ class Config:
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
-    fpcalc_banner_hidden: bool = False  # "Don't show again" on the library page's "fpcalc wasn't found"
+    # What you said you don't need (services/setup.py: "sound", "cookies", "youtube"): the Library page stops asking.
+    setup_not_needed: list[str] = field(default_factory=list)
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)
@@ -217,6 +221,8 @@ def load_config() -> Config:
     known = {f.name for f in fields(Config)}
     raw = {**{k: v for k, v in library.items() if k not in COMPUTER_FIELDS},
            **{k: v for k, v in local.items() if k in COMPUTER_FIELDS}}
+    if local.get("fpcalc_banner_hidden") and "setup_not_needed" not in local:  # (its name until 2027-01)
+        raw["setup_not_needed"] = ["sound"]
     if raw.get("audio_format") == "m4a":  # (there was a third type)
         raw["audio_format"] = "opus"
     return Config(**{k: v for k, v in raw.items() if k in known})
@@ -240,16 +246,41 @@ def write_settings(path: Path, data: dict) -> None:
     write_json(_spare(path), data)
 
 
-def start_library(folder: Path) -> None:
-    """The settings of a new library that differ from those of one without the setting."""
+def start_library(folder: Path, keys: dict[str, str] | None = None) -> None:
+    """The settings of a new library that differ from those of one without the setting. keys: KEY_FIELDS of the
+    library that is open now."""
     path = data_dir_of(folder) / "settings.json"
     if not path.exists():
         prepare_data_dir(path.parent)
-        write_settings(path, {"normalize": True})
+        write_settings(path, {"normalize": True, **(keys or {})})
+
+
+def keys_of(cfg: Config) -> dict[str, str]:
+    """The keys that are filled in."""
+    return {k: getattr(cfg, k) for k in KEY_FIELDS if getattr(cfg, k).strip()}
+
+
+def move_keys() -> None:
+    """Before the database is opened: MOVED_FIELDS still in this computer's settings go into the library (which keeps
+    its own, if it has a Google client already). They leave this computer only once the library has them."""
+    local = _read(local_settings_path())
+    if not any(k in local for k in MOVED_FIELDS):
+        return
+    held = {k: local[k] for k in MOVED_FIELDS if local.get(k)}
+    path = library_settings_path()
+    if held:
+        library = _load(path)
+        if not get_data_dir().is_dir() or (library is None and path.exists()):
+            return  # the library isn't there, or can't be read: at the next start
+        library = library or {}
+        if not any(library.get(k) for k in MOVED_FIELDS):
+            write_settings(path, library | held)
+    write_settings(local_settings_path(), {k: v for k, v in local.items() if k not in MOVED_FIELDS})
 
 
 def save_config(cfg: Config) -> None:
     computer, library = split(cfg)
+    computer |= {k: v for k, v in _read(local_settings_path()).items() if k in MOVED_FIELDS}  # until move_keys has moved them
     write_settings(local_settings_path(), computer)  # first: it says where the library is
     prepare_data_dir(get_data_dir())
     write_settings(library_settings_path(), library)

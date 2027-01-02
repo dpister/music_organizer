@@ -91,7 +91,7 @@ needs, once the answers say that YouTube changes too (`data-confirm-cost` → `/
   what is left. Undo changes YouTube only when you tick *Also undo on YouTube*; a dead video can't go back in.
 
 ## Signing in
-Settings → This computer → YouTube playlists (shows the channel and which imported playlists it owns). You register
+Settings → Setup → *Change your YouTube playlists* (shows the channel and which imported playlists it owns). You register
 your own Google app (steps in Settings); quota (10 000 units/day) and limits are per project, and no secret is in the repo.
 - **Personal mode** ([Google](https://support.google.com/cloud/answer/15544987#personal-mode-onboarding)): only the
   account that made it, no verification, no warning page, sign-in doesn't expire. Other accounts (also a Brand Account
@@ -114,8 +114,8 @@ your own Google app (steps in Settings); quota (10 000 units/day) and limits are
 - **7 days:** LibSync can't tell a "Testing" sign-in from a lasting one, so it asks once when 7 days are over
   (`check_ended`, `app.watch_sign_in` looks every 10 minutes and at app start; a new access token, no quota). Still valid:
   not asked again. If Google names an end (`refresh_token_expires_in`), that counts, and Settings shows it.
-- Client ID and secret: this computer's `settings.json`; refresh token: `local_dir()\youtube-account.json`; never in the
-  library. *Sign out* deletes and revokes it.
+- Client ID and secret: the library's `settings.json` ([data-locations.md](data-locations.md)); refresh token: `local_dir()\youtube-account.json`, never
+  in the library, so each computer signs in by itself. *Sign out* deletes and revokes it.
 - Cost: reading 1 unit per 50 entries or videos, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).
   The channel and the owners: 1 unit + 1 per 50 playlists.
   The daily video check of a library of 1000 songs costs about 20 units.

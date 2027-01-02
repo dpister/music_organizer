@@ -554,11 +554,6 @@ body.page-busy main { opacity: .55; pointer-events: none; transition: opacity .1
 button.working::after { content: " · working…"; color: var(--muted); }
 button.step.ok, button.step.ok:hover { background: transparent; border-color: var(--good); color: var(--good); }
 
-/* settings: words to remove from titles */
-.noisewords { display: flex; flex-direction: column; gap: 10px; font-weight: 400; }
-.noiseadd { flex-wrap: nowrap; }
-.noiseadd input { flex: 1; }
-.noisewords .chip.builtin { padding: 2px 10px; color: var(--g500); border-style: dashed; }
 .stack > h3 { margin: 30px 0 2px; }
 .stack > h3:first-child { margin-top: 4px; }
 .stack > button.primary { margin-top: 18px; }
@@ -661,7 +656,7 @@ table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax
 .plchips .chip { flex: none; white-space: nowrap; }
 .plselect { min-width: 200px; max-width: 100%; }
 
-/* Settings: two tabs (This library / This computer), each a column of boxes like the Library's Actions */
+/* Settings: tabs by topic, each a column of boxes like the Library's Actions */
 #settabs { margin: 14px 0 4px; }
 .setpanel { gap: 16px; }
 .setpanel > p { margin: 4px 0 0; }
@@ -684,6 +679,33 @@ table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax
 .storageline.total { border-top: 1px solid var(--line); padding-top: 12px; }
 .libchange > summary { cursor: pointer; color: var(--muted); }
 .libchange > .stack { margin-top: 12px; }
+/* Settings → Setup: a card per feature; folded, its line says what is done (also in the Library's introduction) */
+.setupcard { display: block; }
+.setpanel .setupcard { padding: 0; }
+.setupcard > summary:has(> svg.i) { list-style: none; cursor: pointer; display: flex; align-items: center; justify-content: flex-start; gap: 14px; padding: 12px 16px; border-radius: 10px; }
+.setupcard > summary::-webkit-details-marker { display: none; }
+.setupcard > summary:hover { background: var(--g800); }
+.setupcard[open] > summary .caret { transform: rotate(180deg); }
+.setuphead { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.setupstate { display: inline-flex; align-items: center; justify-content: flex-end; gap: 6px 12px; flex-wrap: wrap; }
+.setupstate .pill { margin: 0; white-space: nowrap; }
+.setupcard .setupstate { flex: none; max-width: 50%; }
+.setupsteps { display: inline-flex; gap: 2px 12px; flex-wrap: wrap; }
+.setupstep { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); white-space: nowrap; }
+.setupstep.done svg.i { color: var(--good); }
+.setupstep.bad svg.i { color: var(--bad); }
+.setupbody { gap: 20px; padding: 6px 16px 16px; }
+.setuppart { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 10px; }
+.setuppart > .stepmark { padding-top: 2px; }
+.setpanel .setuppart > .stack.field { gap: 8px; }
+.parthead { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.setuppart ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 4px; }
+.setupbody label.own { font-weight: 400; }
+.setuppart .field > input { margin-left: -3px; }
+.setupneeded:empty { display: none; }
+.introsetup { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
+.introsetup > li { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
+.newkeys { flex-basis: 100%; }
 /* Welcome page (first start on a computer), "open on another computer" page */
 .welcome { max-width: 640px; }
 .welcome .choice { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; }

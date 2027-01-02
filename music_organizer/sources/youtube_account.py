@@ -1,6 +1,6 @@
 """Signed in to your YouTube account, to change your playlists (yt-dlp can only read).
 
-Google only lets a registered app do that. You register your own (Settings → This computer → YouTube playlists):
+Google only lets a registered app do that. You register your own (Settings → Setup):
 its client id and secret are in the settings; `auth_url()` sends your browser to Google's sign-in page, Google
 sends it back to /app/youtube/callback with a code, `finish()` turns the code into a refresh token. LibSync never
 sees your password. The token stays on this computer (`local_dir()/youtube-account.json`), never in the library.
@@ -78,7 +78,7 @@ def ready(cfg: Config) -> bool:
 
 def auth_url(cfg: Config) -> str:
     if not ready(cfg):
-        raise AccountError("Fill in the client ID and the client secret first (Settings → This computer).")
+        raise AccountError("Fill in the client ID and the client secret first (Settings → Setup).")
     state, verifier = secrets.token_urlsafe(24), secrets.token_urlsafe(48)
     with _lock:
         now = time.time()

@@ -1,11 +1,11 @@
-r"""Shortcuts and removal (setup.bat, uninstall.bat, Settings → This computer).
+r"""Shortcuts and removal (setup.bat, uninstall.bat, Settings → App).
 
     python -m music_organizer.install              create or repair the shortcuts (setup.bat)
     python -m music_organizer.install --remove     remove the shortcuts LibSync made
     python -m music_organizer.install --uninstall  remove LibSync from this computer (uninstall.bat)
 
 Shortcuts: LibSync.lnk on the desktop and in the Start menu (Win key → "LibSync"), or in any folder you pick
-(Settings → This computer: Make a shortcut here; remove the desktop one to "move" it), pointing at this repo's
+(Settings → App: Make a shortcut here; remove the desktop one to "move" it), pointing at this repo's
 `.venv\Scripts\pythonw.exe -m music_organizer`. They are made by Windows' own WScript.Shell (through PowerShell,
 no extra package). An existing LibSync.lnk in those places is pointed here, never duplicated, so running setup.bat
 again after moving the repo repairs them (every listed one, wherever it is). The shortcuts made are listed in %LOCALAPPDATA%\LibSync\shortcuts.json

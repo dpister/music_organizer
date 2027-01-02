@@ -2,7 +2,7 @@
 
 Rules-based and deliberately conservative: when unsure, it says so (confident=False)
 so the track is flagged for review instead of being silently mislabelled.
-Users can add their own rules (extra noise words, find => replace) in Settings.
+`ParseRules.noise_words`: extra words to remove (the library's settings.json, not on the Settings page).
 """
 from __future__ import annotations
 

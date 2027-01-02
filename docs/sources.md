@@ -36,7 +36,7 @@ they may have expired or the account isn't age-verified. Firefox cookies can be 
 | yt-dlp per video (*Check Video*, a download) | On request | everything, also country blocks | the chosen songs |
 
 The account check costs 1 unit per 50 videos. Country blocks (`contentDetails.regionRestriction`, `youtube_account.blocked_in`)
-are judged for `Config.region()`: the setting *Your country* (Settings → This computer → App; a dropdown of country names
+are judged for `Config.region()`: the setting *Your country* (Settings → App; a dropdown of country names
 you can type into, stored as the ISO code, `countries.py`), else this computer's
 Windows region (`config.windows_country`); with neither known it leaves "blocked" alone. It can't see members-only
 videos and leaves that state alone; a video already dead keeps its state and reason. Changing the country makes the

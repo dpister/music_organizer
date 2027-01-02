@@ -76,7 +76,7 @@
     const videos = rows.filter(r => r.dataset.kind === 'video'), files = rows.filter(r => r.dataset.kind === 'file');
     if (videos.length && !list.hasAttribute('data-signedin')) {
       e.preventDefault(); e.stopImmediatePropagation();
-      appAlert('Only you can remove videos from your YouTube playlists: sign in first (Settings → This computer → YouTube playlists).'
+      appAlert('Only you can remove videos from your YouTube playlists: sign in first (Settings → Setup).'
         + (files.length ? ' The ticked audio files can be deleted without it: untick the videos.' : ''));
       return;
     }
