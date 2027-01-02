@@ -8,7 +8,7 @@ from pathlib import Path
 import yt_dlp
 from sqlmodel import Session
 
-from music_organizer import procs, recycle, safe_files
+from music_organizer import recycle, safe_files
 
 from music_organizer.config import Config, get_data_dir, local_dir
 from music_organizer.db.models import AudioFile, Source, Track
@@ -26,7 +26,8 @@ from music_organizer.sources.ytdlp import (
     info_state,
     set_video_state,
 )
-from music_organizer.services.tools import deno_path, ffmpeg_dir
+from music_organizer.services.file_types import NO_FFMPEG, ConversionError, encode, ffmpeg_path
+from music_organizer.services.tools import deno_path
 
 
 class DownloadError(RuntimeError):
@@ -43,17 +44,14 @@ AGE_HELP_WITH_COOKIES = ("The video is 18+ and YouTube still asks for the age wi
 
 
 # What is fetched: the stream as YouTube serves it. ffmpeg makes the song's file of it (convert).
-_STREAMS = {"mp3": "bestaudio/best", "m4a": "bestaudio[ext=m4a]/bestaudio/best", "opus": "bestaudio[acodec=opus]/bestaudio/best"}
+_STREAMS = {"mp3": "bestaudio/best", "opus": "bestaudio[acodec=opus]/bestaudio/best"}
 FORMATS = tuple(_STREAMS)
 
 
 # The audio of a source kept from the source window (services/videos.fetch_preview) is yt-dlp's "bestaudio/best"
 # as YouTube serves it, the whole file. It is used instead of a second download when it is exactly what the
-# download would fetch: always for mp3 (the same "bestaudio/best", then converted), for m4a only an m4a stream, for
-# opus only an opus stream (those two are copied, never converted again).
-_PREVIEW_FITS = {"mp3": lambda ext: True, "m4a": lambda ext: ext == ".m4a", "opus": lambda ext: ext in (".webm", ".opus")}
-_ENCODE = {"mp3": ["-codec:a", "libmp3lame", "-q:a", "0"], "m4a": ["-codec:a", "aac"], "opus": ["-codec:a", "libopus"]}
-_COPY = ["-codec:a", "copy"]
+# download would fetch: always for mp3 (the same "bestaudio/best", then converted), for opus only an opus stream (copied).
+_PREVIEW_FITS = {"mp3": lambda ext: True, "opus": lambda ext: ext in (".webm", ".opus")}
 
 
 @dataclass
@@ -68,6 +66,7 @@ class Fetched:
     info: dict | None   # None: the kept audio (the source's details came with the search)
     signed_in: bool
     image: bytes | None  # the thumbnail, for a song without a cover
+    converted_from: str = ""  # the video has no opus: what the opus file was made of (convert; the song's History says so)
 
     def copies(self) -> bool:
         """The stream is the library's format already: copied, not encoded a second time."""
@@ -76,7 +75,7 @@ class Fetched:
         codec = ((self.info or {}).get("acodec") or "").lower()
         if codec in ("", "none"):
             return _PREVIEW_FITS[self.format](self.audio.suffix.lower())
-        return codec.startswith("opus") if self.format == "opus" else codec.startswith(("mp4a", "aac"))
+        return codec.startswith("opus")
 
     def drop(self) -> None:
         shutil.rmtree(self.staging, ignore_errors=True)
@@ -93,13 +92,6 @@ def usable_preview(src, cfg: Config) -> Path | None:
         return None
     path = preview_file(src.external_id)
     return path if path and _PREVIEW_FITS[cfg.audio_format](path.suffix.lower()) else None
-
-
-def _ffmpeg(cfg: Config) -> str:
-    folder = ffmpeg_dir(cfg)
-    if folder and Path(folder).is_file():
-        return folder
-    return str(Path(folder) / "ffmpeg") if folder else "ffmpeg"
 
 
 def download_track(session: Session, track: Track, cfg: Config, force: bool = False, to_bin: bool = False) -> AudioFile:
@@ -121,7 +113,7 @@ def fetch_song(session: Session, track: Track, cfg: Config, force: bool = False)
     if existing and file_exists(cfg, existing) and not force:
         return None
     if not ffmpeg_available(cfg):
-        raise DownloadError("ffmpeg not found: download it (or set its folder) in Settings → This computer.")
+        raise DownloadError(NO_FFMPEG)
     src = preferred_source(session, track)
     if src is None:
         raise DownloadError("Track has no source to download from")
@@ -133,7 +125,7 @@ def fetch_song(session: Session, track: Track, cfg: Config, force: bool = False)
 def fetch_again(session: Session, track: Track, cfg: Config, src: Source, format: str) -> Fetched:
     """A file the song had before, for Undo: from that video (src), in the type it had. convert makes the file of it."""
     if not ffmpeg_available(cfg):
-        raise DownloadError("ffmpeg not found: download it (or set its folder) in Settings → This computer.")
+        raise DownloadError(NO_FFMPEG)
     return _fetch_into_staging(session, track, replace(cfg, audio_format=format), src, with_image=False)
 
 
@@ -187,19 +179,19 @@ def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Pa
             raise DownloadError("Download finished but no audio file was produced")
     image = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
         if with_image else None
-    return Fetched(track.id, src.id, audio, staging, cfg.audio_format, _ffmpeg(cfg), info, signed_in, image)
+    return Fetched(track.id, src.id, audio, staging, cfg.audio_format, ffmpeg_path(cfg), info, signed_in, image)
 
 
 def convert(fetched: Fetched) -> Path:
     """2. The file in the library's format, still in staging. Only ffmpeg: may run beside the job (services/beside.py)."""
     target = fetched.staging / f"converted.{fetched.format}"
-    encode = _ENCODE[fetched.format]
-    for codec in [_COPY, encode] if fetched.copies() else [encode]:  # (not that codec after all: encoded)
-        result = procs.run_stoppable([fetched.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", str(fetched.audio), "-vn",
-                                      *codec, str(target)], timeout=600)
-        if result.returncode == 0 and target.is_file():
-            return target
-    raise DownloadError(f"ffmpeg couldn't convert the audio: {(result.stderr or b'').decode(errors='replace')[-300:].strip()}")
+    try:
+        copied = encode(fetched.ffmpeg, fetched.audio, target, fetched.copies())
+    except ConversionError as e:
+        raise DownloadError(str(e)) from e
+    if fetched.format == "opus" and not copied:
+        fetched.converted_from = f"{fetched.audio.suffix.lstrip('.')}, as the video has no opus"
+    return target
 
 
 def file_song(session: Session, track: Track, cfg: Config, fetched: Fetched, audio_path: Path, force: bool = False,
@@ -225,18 +217,26 @@ def file_song(session: Session, track: Track, cfg: Config, fetched: Fetched, aud
             track.cover_source = "youtube"
             session.add(track)
 
+    return put_file(session, track, cfg, audio_path, src.id, (info or {}).get("abr"), to_bin, fetched.converted_from)
+
+
+def put_file(session: Session, track: Track, cfg: Config, audio_path: Path, source_id: int | None, bitrate: float | None = None,
+             to_bin: bool = False, converted_from: str = "") -> AudioFile:
+    """audio_path, whose sound is that of source_id, becomes the song's file, with its name and tags; the one it has goes to the History
+    (or is deleted, outside of an action). Commits: all of it, or nothing."""
     # Place it at its templated path, then let sync_track_file tag (and de-collide) it.
-    lib = cfg.library_path
-    rel = render_relative_path(track, cfg, fetched.format).as_posix()
+    lib, existing, format = cfg.library_path, audio_file_for(session, track.id), audio_path.suffix[1:]
+    rel = render_relative_path(track, cfg, format).as_posix()
     f, old = existing or AudioFile(track_id=track.id, path=rel), lib / existing.path if existing else None
-    tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{fetched.format}".lstrip("/")
+    tmp_rel = f"{Path(rel).parent.as_posix()}/.incoming-{track.id}.{format}".lstrip("/")
+    if converted_from and (rec := history.current(track.id)) is not None:
+        rec.converted_from = converted_from
     try:
         with safe_files.all_or_nothing():
             safe_files.move(audio_path, lib / tmp_rel)
             if old is not None and old.exists() and not history.keep_file(track.id, old):  # in an action: for its Undo
                 recycle.recycle(old) if to_bin else old.unlink()
-            f.path, f.source_id, f.format = tmp_rel, src.id, fetched.format
-            f.bitrate = (info or {}).get("abr")
+            f.path, f.source_id, f.format, f.bitrate = tmp_rel, source_id, format, bitrate
             f.tagged_playlists = ""
             f.fingerprint = None  # a new file: its sound is taken again at the next search
             session.add(f)

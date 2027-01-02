@@ -139,13 +139,41 @@
 </script>
 {% endif %}
 
-<p class="help">
-  Every song is looked up in music and anime databases; without a match, its names come from the YouTube video.<br>
-  An orange state label like <span class="step todo">Unsure Data</span> means the song still needs work: click it for its actions.<br>
-  Click a cell to edit it: {{ icon('lightbulb') }} saves a hint for the search, {{ icon('lock') }} locks it so it never changes.<br>
-  Downloaded songs are also recognised by their audio. <br>
-  Alternative spellings or names of an artist or anime can be configured on the <a href="/names">Names</a> page.
-</p>
+{# The introduction: open until you hide it (remembered); hidden, its line still names the steps #}
+<details class="intro" id="intro" open>
+  <summary><strong>How to use LibSync</strong>
+    <span class="intro-short">Import {{ icon('arrow-right') }} Download {{ icon('arrow-right') }} Search DB {{ icon('arrow-right') }} Fix what's left</span>
+    <span class="intro-toggle"><span class="when-open">Hide</span><span class="when-shut">Show</span> {{ icon('chevron-down', 'caret') }}</span></summary>
+  <div class="intro-body">
+    <ol>
+      {% if not tools.ffmpeg.found or not (tools.fpcalc.found or cfg.fpcalc_banner_hidden) %}<li><strong>Install</strong> ffmpeg and, optionally, fpcalc and Deno in <a href="/settings?tab=computer">Settings</a>.</li>{% endif %}
+      <li><strong>Import</strong> songs on the <a href="/import">Import</a> page, from audio files or YouTube playlists.</li>
+      <li><strong>Download</strong> the audio files of songs from YouTube with <span class="step todo">Download</span>. A database search also uses the audio file, so it gets better results.</li>
+      <li><strong>Search</strong> the music and anime databases with <span class="step todo">Search DB</span> (full list: <a href="/services">Services</a>).
+        Without a match, Data and Cover are filled in as well as possible from the YouTube video and the audio file.</li>
+      <li><strong>Edit</strong> a text field by clicking it: {{ icon('lock') }} locks it so it never changes, {{ icon('lightbulb') }} saves a hint for the database search.
+        To use your preferred spelling everywhere, go to <a href="/names">Names</a>: it lists song titles and the names of artists, albums, anime and games.</li>
+      <li><strong>Fix what's left:</strong> click an orange label to see what you can do about it.</li>
+    </ol>
+    <div class="intro-state">
+      <h4>The five parts of a song's State</h4>
+      <dl>
+        <dt>Video</dt><dd>The song's YouTube video</dd>
+        <dt>Database</dt><dd>The database search and the entry it found</dd>
+        <dt>Data</dt><dd>Title, artist, series / game / album, …</dd>
+        <dt>Cover</dt><dd>The cover image</dd>
+        <dt>Audio File</dt><dd>The mp3 or opus file</dd>
+      </dl>
+    </div>
+  </div>
+</details>
+<script>
+  (() => {
+    const intro = document.getElementById('intro');
+    if (localStorage.getItem('introHidden') === '1') intro.open = false;
+    intro.addEventListener('toggle', () => localStorage.setItem('introHidden', intro.open ? '0' : '1'));
+  })();
+</script>
 
 <div id="selbar-top"></div>{# where the bar is when the page is at the top: scrolled past it, the bar sticks #}
 <form id="bulk" method="post" action="/tracks/bulk" class="selbar">
@@ -215,6 +243,10 @@
           <summary class="btnlike">{{ icon('music') }} Audio File {{ icon('chevron-down', 'caret') }}</summary>
           <div class="menu-list">
             <button data-act="download" name="action" value="download" data-job title="Download the selected songs. A downloaded song can be recognised by its audio too, for a better database search.">{{ L.download }} <span class="n"></span></button>
+            {% set type = cfg.audio_format %}
+            <button data-act="file_restore" name="action" value="file_restore" data-job title="Songs whose audio file isn't {{ type }}, but whose {{ type }} file from before is still kept: it becomes the song's audio file again">{{ L.file_restore.format(type=type) }} <span class="n"></span></button>
+            {% if type == 'mp3' %}<button data-act="convert" name="action" value="convert" data-job {{ ask_file_type('convert') }} title="Make the audio files {{ type }}, without a download (songs whose file isn't {{ type }})">{{ L.convert.format(type=type) }} <span class="n"></span></button>{% endif %}
+            <button data-act="redownload" name="action" value="redownload" data-job {{ ask_file_type('redownload') }} title="Download the songs' videos again, as {{ type }} (songs whose file isn't {{ type }} and whose video works)">{{ L.redownload.format(type=type) }} <span class="n"></span></button>
           </div>
         </details>
       </div>

@@ -135,6 +135,14 @@ My Cover and No Cover (`matching.OWN_COVERS`) are never replaced by anything aut
 ## Audio File
 Audio File (downloaded) · Download (not yet) · No Audio File (playlist page) · Audio File struck through (can't: no video, video dead, or 18+ without cookies).
 
+**Format** instead of Audio File: the file isn't of the library's [file type](files.md#file-types). Worked out on each render (`_light_view`: `other_type`); its menu has
+what can be done ([actions.md](actions.md#audio-file)).
+
+| Format | When |
+|---|---|
+| orange, *Unresolved state* | It can be converted, restored or downloaded again. |
+| green, dashed (`stuck`) | Nothing can be done: an mp3 in an opus library, its video gone or none, no old file kept. The menu says why. The filter finds it too. |
+
 ## App start
 No song is searched and no name, entry or cover of a checked song changes (`app.lifespan`). Only:
 - interrupted jobs are marked failed (`jobs.mark_interrupted_jobs`); an interrupted renaming of every file starts again;
@@ -159,7 +167,7 @@ Only through something you do, or something going offline.
 | Database | You edit title, artist, series or version; a search you start comes out differently; you remove / mark wrong / forget entries or reset the song. |
 | Data | A search judges differently; you hint a field; you remove the Data approval or the entry. |
 | Cover | An automatic cover has no thumbnail to fall back on, or the song gets another video whose thumbnail can't be loaded (Missing Cover). |
-| Audio File | The audio file is no longer where the app put it. |
+| Audio File | The audio file is no longer where the app put it. You choose the other file type in Settings. |
 
 Health checks: Video: the playlist listing (deleted/private/members), signed in a daily check of every video through
 the YouTube account (also 18+), *Check Video*, a failed download ([sources.md](sources.md#how-a-video-is-checked)). Audio File: on every row render. Database entry: never; a deleted entry shows only when an action reads

@@ -11,7 +11,7 @@ from music_organizer import app as app_module
 from music_organizer.config import get_data_dir, local_dir, save_config
 from music_organizer.db.models import Action, AudioFile, Job, Source, Track
 from music_organizer.metadata import covers
-from music_organizer.services import connection, history, jobs, library, videos
+from music_organizer.services import connection, file_types, history, jobs, library, videos
 from music_organizer.sources import download
 
 LONG, SHORT = 400, 200  # frames of 26 ms: 10.4 s, 5.2 s
@@ -36,12 +36,12 @@ def net(env, session, monkeypatch):
     def ffmpeg(args, timeout):
         source, target = download.Path(args[args.index("-i") + 1]), download.Path(args[-1])
         if net.broken:
-            return download.procs.subprocess.CompletedProcess(args, 1, None, b"Invalid data")
+            return file_types.procs.subprocess.CompletedProcess(args, 1, None, b"Invalid data")
         net.formats.append(target.suffix)
         make_mp3(target, LONG if source.read_bytes().startswith(b"long") else SHORT)
-        return download.procs.subprocess.CompletedProcess(args, 0, None, b"")
+        return file_types.procs.subprocess.CompletedProcess(args, 0, None, b"")
     monkeypatch.setattr(download, "download", fetch)
-    monkeypatch.setattr(download.procs, "run_stoppable", ffmpeg)
+    monkeypatch.setattr(file_types.procs, "run_stoppable", ffmpeg)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download, "fetch_image", lambda urls: None)
     return net
@@ -205,7 +205,7 @@ def test_undo_for_all_goes_on_after_one_that_is_gone(net, env, session):
         session.commit()
     act = session.exec(select(Action)).first()
     with TestClient(app_module.app) as client:
-        assert "about 15 seconds per song" in client.get(f"/tracks/{act.track_id}").text
+        assert "The songs need to be downloaded again." in client.get(f"/tracks/{act.track_id}").text
     net.gone.add("long1")
     _r, job = _undo(session, act, every=True)
     assert "Undone for 2 songs." in job.message and "“long1”" in job.message

@@ -12,7 +12,7 @@
   {# data-…: what the confirmation windows say (import.html). data-newfile: a new song from a file #}
   <tr data-kind="{{ kind }}" data-name="{{ r.title or r.key }}"{% if kind == 'file' and item.what not in ('fileless', 'double') and not item.other %} data-newfile{% endif %}
       {%- if kind == 'video' %} data-playlists="{{ quoted(mine|map(attribute='name')) }}"{% if theirs %} data-theirs="{{ quoted(theirs) }}"{% if theirs|length > 1 %} data-several{% endif %}{% endif %}{% if off %} data-off="{{ off }}"{% endif %}{% if r.dead %} data-dead{% endif %}{% endif %}
-      {%- if item.can_import %} data-import{% endif %}{% if item.what in ('removed', 'double', 'fileless', 'replaced', 'merged', 'local') %} data-insong{% endif %}>
+      {%- if item.can_import %} data-import{% if item.converted %} data-convert="{{ item.file.key }}"{% endif %}{% endif %}{% if item.what in ('removed', 'double', 'fileless', 'replaced', 'merged', 'local') %} data-insong{% endif %}>
     <td><input type="checkbox" name="ids" value="{{ r.id }}" aria-label="Select"></td>
     <td>{% if kind == 'video' %}<a href="https://www.youtube.com/watch?v={{ r.key }}" target="_blank" rel="noopener">{{ r.title or (item.song.title if item.what in ('removed', 'replaced', 'merged', 'local')) or 'Unknown video ' ~ r.key }}</a>
       {% else %}{{ r.title }}{% endif %}

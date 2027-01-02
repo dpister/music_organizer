@@ -50,7 +50,7 @@ from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, file_types, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -71,7 +71,7 @@ from music_organizer.services.naming import (
 )
 from music_organizer.services.youtube_first import Refused, Step, YouTubeFirst
 from music_organizer.sources import youtube_account
-from music_organizer.sources.download import IN_USE, DownloadError, Fetched, Overtaken, convert, download_track, fetch_again, fetch_song, file_song, usable_preview
+from music_organizer.sources.download import IN_USE, DownloadError, Fetched, Overtaken, convert, download_track, fetch_again, fetch_song, file_song, put_file, usable_preview
 from music_organizer.sources.ytdlp import (
     DEAD_STATES,
     base_opts,
@@ -191,6 +191,10 @@ ACTIONS = {
     "cover_keep_thumbnail": ("circle-check", "Keep Thumbnail"),
     "cover_none": ("image-off", "No Cover"),
     "download": ("download", "Download"),
+    # {type}: the library's file type (Config.audio_format)
+    "convert": ("refresh-cw", "Convert to {type}"),
+    "redownload": ("download", "Re-download as {type}"),
+    "file_restore": ("undo-2", "Restore {type} file"),
     "video_check": ("refresh-cw", "Check Video"),
     "video_find": ("search", "Find another source"),
     "video_more": ("search", "Find more sources"),  # song page: beside video_show
@@ -982,7 +986,8 @@ def _twice(names: list[str]) -> str:
 def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids: list[int]) -> str:
     """"Import" on untracked songs: videos of your playlists and files in the library folder. A video and the file that
     names it are imported together."""
-    things, files = [], []
+    things, files, paths = [], [], []
+    conversion: Callable = lambda _path: None  # (set below, before the first song)
     with _session() as s:
         for video, file in untracked.songs_of(untracked.listed(s, cfg(), names=False), row_ids):
             entry = dict(video.row.entry) if video else None
@@ -994,12 +999,14 @@ def job_import_untracked(ctx: jobs.JobContext, row_ids: list[int], playlist_ids:
                 if rel and (entry is None or _readable(c.library_path / rel)):
                     if not (c.library_path / rel).exists():
                         raise FileNotFoundError("the file is gone")
-                    return import_file(s, c, c.library_path / rel, report, category, rel=rel)
+                    return import_file(s, c, c.library_path / rel, report, category, rel, conversion(c.library_path / rel))
                 return s.get(Track, known) if known else import_entry(s, c, entry, report, category)  # known: only back into its playlists
             first = (video or file).row
             things.append((first.title or first.key, list(video.row.playlist_ids) if video else [], do))
             files += [file.row.id] if file else []
-    msg = _import_all(ctx, things, playlist_ids, ["youtube"] if files else [])
+            paths += [cfg().library_path / rel] if file else []
+    with file_types.conversions(cfg(), paths) as conversion:
+        msg = _import_all(ctx, things, playlist_ids, ["youtube"] if files else [])
     with _session() as s:  # an imported file leaves the list (it has its new name and place)
         c = cfg()
         waiting = {item.row.id for item in untracked.listed(s, c, names=False)}
@@ -1092,13 +1099,12 @@ def job_import_files(ctx: jobs.JobContext, batch: str, playlist_ids: list[int]) 
     """"Import" on files you picked: their copies (upload_file) are moved into the library."""
     folder = _batch_dir(batch)
     try:
-        things = []
         paths = sorted(p for p in folder.glob("*/*") if p.is_file())
-        for path in paths:
-            def do(s, c, report, category, path=path):
-                return import_file(s, c, path, report, category)
-            things.append((path.name, [], do))
-        return _import_all(ctx, things, playlist_ids, ["youtube"] if any(map(asks_youtube, paths)) else [])
+        with file_types.conversions(cfg(), paths) as conversion:
+            def do(s, c, report, category, path):
+                return import_file(s, c, path, report, category, converted=conversion(path))
+            things = [(path.name, [], functools.partial(do, path=path)) for path in paths]
+            return _import_all(ctx, things, playlist_ids, ["youtube"] if any(map(asks_youtube, paths)) else [])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 
@@ -1226,15 +1232,12 @@ def _job_check_db(ctx: jobs.JobContext, track_ids: list[int], accept: bool, own:
     unread_note = "Couldn't read the database entry: " + " | ".join(unread[:5])
     if unread and not counts:
         return unread_note
-    open_ = [r for tid, r in results.items() if r.incomplete and tid not in later]
-    return (f"Searched {sum(counts.values()) - counts.get('approved', 0)}: {counts.get('matched', 0)} found in a "
-            f"database, {counts.get('doubt', 0)} found but unsure (see note), "
-            f"{counts.get('not_found', 0)} not found"
-            + (f", {counts['approved']} skipped (DB approved)" if counts.get("approved") else "")
-            + _incomplete_note(len(open_), sum(r.song_search for r in open_))
-            + (f". {unread_note}" if unread else ".")
-            + _follow_note(later)
-            + (" " + _twice(twins) if twins else ""))
+    found = [(counts.get("matched", 0), "found"), (counts.get("doubt", 0), "unsure"), (counts.get("not_found", 0), "not found"),
+             (counts.get("approved", 0), "skipped (DB approved)"),
+             (sum(r.incomplete and tid not in later for tid, r in results.items()), "incomplete: search again later")]
+    said = ", ".join(f"{n} {what}" for n, what in found if n)
+    return ((f"{said}." if said else "" if later else "Nothing searched.") + (f" {unread_note}" if unread else "")
+            + _follow_note(later) + (" " + _twice(twins) if twins else "")).strip()
 
 
 def _follow(ctx: jobs.JobContext, open_: dict[int, tuple[int | None, bool]], total: int,
@@ -1252,11 +1255,11 @@ def _follow(ctx: jobs.JobContext, open_: dict[int, tuple[int | None, bool]], tot
 
 
 def _follow_note(later: dict[int, follow_up.Open]) -> str:
-    """' 12 songs follow at 04:24, when AnisongDB's song search is back. 3 songs follow when VocaDB answers.'"""
+    """' 12 songs follow at 04:24. 3 songs follow when VocaDB answers.'"""
     def songs(n: int) -> str:
         return f" {_songs(n)} follow{'s' if n == 1 else ''} "
     off = sum(o.song_search for o in later.values())
-    return (f"{songs(off)}at {follow_up.clock(http.song_search_until())}, when AnisongDB's song search is back." if off else "") \
+    return (f"{songs(off)}at {follow_up.clock(http.song_search_until())}." if off else "") \
         + (f"{songs(len(later) - off)}{follow_up.services() or 'in a moment'}." if len(later) > off else "")
 
 
@@ -1281,16 +1284,6 @@ def start_follow_up(songs: dict[int, follow_up.Open]) -> None:
 
 
 follow_up.start = start_follow_up
-
-
-def _incomplete_note(songs: int, off: int) -> str:
-    """'. Incomplete: 12 (...)' for a search job's message. off: those AnisongDB's song search was off for."""
-    if not songs:
-        return ""
-    why = "a service did not respond, search again later"
-    if off == songs:
-        why = f"AnisongDB's song search was off, search {'it' if off == 1 else 'them'} again later"
-    return f". Incomplete: {songs} ({why})"
 
 
 def _fetch_own_entry(track: Track) -> musicdb.DbCandidate | None:
@@ -1546,6 +1539,7 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False
     c = cfg()
     ok, failed, skipped = 0, {}, {}
     titles: dict[int, str] = {}
+    batch = history.new_batch() if again and len(track_ids) > 1 else ""
 
     def finish(tid: int, fetched: Fetched | None, converted: Callable[[], Path]) -> None:
         """fetched None: it has its file already."""
@@ -1555,7 +1549,7 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False
                 track = s.get(Track, tid)
                 if track is None:  # deleted meanwhile
                     return
-                with history.action(s, track, "download"):
+                with history.action(s, track, "download", batch=batch):
                     if fetched is not None:
                         file_song(s, track, c, fetched, converted(), force=again, to_bin=True)
                     if c.acoustid_api_key.strip():
@@ -1597,6 +1591,60 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False
     return msg
 
 
+def job_convert(ctx: jobs.JobContext, track_ids: list[int]) -> str:
+    """"Convert to …": the songs' files are encoded to the library's type, from a copy beside the job. Offline. The old file goes to
+    the History (kept, or downloaded again: history.keep_file)."""
+    c = cfg()
+    if not ffmpeg_available(c):
+        raise DownloadError(file_types.NO_FFMPEG)
+    ffmpeg, ok, problems = file_types.ffmpeg_path(c), 0, []
+    label, batch = ACTION_NAMES["convert"].format(type=c.audio_format), history.new_batch() if len(track_ids) > 1 else ""
+
+    def work(job: tuple[Path, str, tuple]) -> Path:
+        return file_types.convert(ffmpeg, job[0], job[0].with_name(f"converted.{c.audio_format}"))
+
+    def finish(tid: int, job: tuple[Path, str, tuple], converted: Callable[[], Path]) -> None:
+        nonlocal ok
+        _copy, title, was = job
+        try:
+            with _session() as s:
+                track = s.get(Track, tid)
+                if track is None:  # deleted meanwhile
+                    return
+                f = audio_file_for(s, tid)
+                if f is None or (f.source_id, f.format) != was:
+                    raise Overtaken("its audio file was replaced meanwhile")
+                with history.action(s, track, "convert", batch=batch, label=label):
+                    put_file(s, track, c, converted(), f.source_id, to_bin=True, converted_from=file_types.type_of(f))
+                s.commit()
+                ok += 1
+        except Exception as e:  # noqa: BLE001 - the others go on
+            problems.append(f"{title}: {str(e)[:120]}")
+
+    with beside.Work(ctx, work, finish, lambda job: shutil.rmtree(job[0].parent, ignore_errors=True)) as at_work:
+        for done, tid in enumerate(track_ids):
+            with at_work.opening("convert", tid) as song, _session() as s:
+                track, f = s.get(Track, tid), audio_file_for(s, tid)
+                if track is None or not file_exists(c, f) or not file_types.convertible(file_types.type_of(f), c):
+                    continue  # (changed while the job waited)
+                at_work.at(done, len(track_ids), f"{track.artist} - {track.title}")
+                path, staging = c.library_path / f.path, local_dir() / "staging" / str(tid)
+                try:
+                    if safe_files.in_use(path):
+                        raise DownloadError(IN_USE)
+                    shutil.rmtree(staging, ignore_errors=True)
+                    staging.mkdir(parents=True)
+                    shutil.copyfile(path, staging / f"old{path.suffix}")  # (the song's own file stays free: tags, renames)
+                except (OSError, DownloadError) as e:
+                    problems.append(f"{track.title}: {str(e)[:120]}")
+                    continue
+                song.give((staging / f"old{path.suffix}", track.title, (f.source_id, f.format)))
+    ctx.progress(len(track_ids), len(track_ids), "")
+    request_export()
+    check_duplicates()
+    return f"Converted {ok}/{len(track_ids)} to {c.audio_format}." + (f" Failed: {' | '.join(problems[:8])}" if problems else "")
+
+
 # ---------------- view helpers ----------------
 
 def track_view(session: Session, c: Config, track: Track) -> dict:
@@ -1605,7 +1653,8 @@ def track_view(session: Session, c: Config, track: Track) -> dict:
 
 def _shared(session: Session, c: Config) -> dict:
     """What is the same for every row: duplicates, cookies, Deno (a search of PATH: 5 ms)."""
-    return {"dups": duplicates.find(session), "cookies_set": has_cookies(c), "deno": tools.deno_path() is not None}
+    return {"dups": duplicates.find(session), "cookies_set": has_cookies(c), "deno": tools.deno_path() is not None,
+            "restorable": file_types.restorable(session, c)}
 
 
 def track_views(session: Session, c: Config, tracks: list[Track]) -> list[dict]:
@@ -1636,17 +1685,24 @@ def _light_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     # Downloaded and only in local playlists: the label stays, green and dashed, and is nothing to resolve
     lists = pre.playlists[track.id]
     quiet = video in QUIET and has_file and not left and bool(lists) and all(pl.only_here for pl in lists)
-    labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track),
+    # Its file isn't of the library's type: what can be done about it (nothing: the label is green and dashed)
+    other_type = file_types.type_of(f) if has_file and file_types.type_of(f) != c.audio_format else ""
+    no_download = ("the song has no video" if src is None else "the video is gone" if dead
+                   else "its video is 18+ (Settings → This computer: YouTube cookies and Deno)" if age and not cookies else "")
+    convertible, restore = bool(other_type) and file_types.convertible(other_type, c), shared["restorable"].get(track.id)
+    stuck = bool(other_type and no_download and not convertible and not restore)
+    labels = {video, _db_label(track), "data" if track.data_conflict else "", _cover_label(track), "format" if other_type else "",
               "dup" if shared["dups"].get(track.id) else "", *_mark_labels(track)} - {""}
     return {
         "t": track, "src": src, "file": f, "has_file": has_file, "dead": dead, "age": age, "cookies": cookies,
+        "other_type": other_type, "convertible": convertible, "restore": restore, "no_download": no_download, "stuck": stuck,
         "local_only": local_only, "quiet": quiet, "labels": labels, "missing_lists": missing_lists,
         "missing": [p.name for p in missing],  # YouTube playlists of the song that don't have its video
         "left": [p.name for p in left],  # YouTube playlists that have the video, but not the song in LibSync (local only: all that have it)
         # Downloaded: the real file name. Not yet: the name it *will* get (same template).
         "filename": (Path(f.path).name if has_file else render_relative_path(track, c, c.audio_format).name)
         if filename else "",
-        "unresolved": bool((labels - {video} if quiet else labels) & UNRESOLVED),
+        "unresolved": bool((labels - ({video} if quiet else set()) - ({"format"} if stuck else set())) & UNRESOLVED),
         "playlists": [p.name for p in pre.playlists[track.id]],
         "duplicates": [(other, d) for d in shared["dups"].get(track.id, []) if (other := session.get(Track, d.other))],  # (gone: merged meanwhile)
     }
@@ -1699,7 +1755,7 @@ def _track_view(session: Session, c: Config, track: Track, pre: rows_service.Pre
     return {
         **r,
         "pending": bool(pending), "db_queued": "check" in pending, "entry_queued": "entry" in pending, "cover_queued": "covers" in pending,
-        "queued": "download" in pending, "video_queued": "videos" in pending, "at_work": bool({"youtube", "delete"} & pending),
+        "queued": "download" in pending, "converting": "convert" in pending, "video_queued": "videos" in pending, "at_work": bool({"youtube", "delete"} & pending),
         # the Video part: its label (Video, Video gone, Blocked here, Members only, 18+), other sources found
         "video": videos.video_label(src),
         "cookies_set": shared["cookies_set"], "deno": shared["deno"],
@@ -1758,12 +1814,14 @@ FILTERS = {
     "Data": {"data": "Unsure Data"},
     "Cover": {"missingcover": "Missing Cover", "filecover": "File Cover", "thumbnail": "Thumbnail", "mycover": "My Cover",
               "nocover": "No Cover"},
+    "Audio File": {"format": "Format"},
     "Hints and locks": {"locked": "Locked", "hinted": "Hinted", "newmarks": "Unsearched hints / locks"},
     "Other": {"dup": "Possible duplicate"},
 }
 FILTER_ICONS = {"locked": ("lock",), "hinted": ("lightbulb",), "newmarks": ("lock", "lightbulb")}  # as the fields show them
 FILTER_TIPS = {"newmarks": "Title, artist, series, Info or version hinted or locked since the song's last search. "
                            "Select them and use Search DB; a search takes them out of this filter."}
+FILTER_TIPS["format"] = "The song's audio file doesn't have the file type chosen in Settings."
 FILTER_NAMES = {key: name for part in FILTERS.values() for key, name in part.items()}
 # One tick for several state labels (they are listed under it).
 FILTER_GROUPS = {
@@ -1771,7 +1829,7 @@ FILTER_GROUPS = {
     "nodb": ("No confirmed DB entry", ("search", "unsure", "notindb")),
 }
 UNRESOLVED = {"gone", "blocked", "members", "age", "novideo", "search", "incomplete", "unsure", "notindb", "data", "missingcover", "filecover", "unchecked",
-                 "notinpl", "stillinpl", "dup"}
+                 "notinpl", "stillinpl", "format", "dup"}
 QUIET = {*DEAD_STATES, "novideo", "unchecked"}  # Video labels that don't matter in local playlists (_light_view)
 _OLD_STATUS = {"check": "fix", "review": "fix", "dead": "inaccessible,novideo", "rec": "notinpl,stillinpl,dup"}  # links from before
 
@@ -2378,6 +2436,30 @@ def job_local_only(ctx: jobs.JobContext, track_ids: list[int], on: bool) -> str:
                          lambda n: f"{_songs(n)} {'marked as local only' if on else 'no longer marked as local only'}.")
 
 
+def _restore_files(tracks: list[Track], _text: str) -> str:
+    """"Restore … file": the Undo of what gave the songs a file of the other type (file_types.restorable)."""
+    with _session() as s:
+        entries = {tid: entry for tid, entry in file_types.restorable(s, cfg()).items() if tid in {t.id for t in tracks}}
+    if entries:
+        jobs.submit_tracks("download", f"{ACTION_NAMES['file_restore'].format(type=cfg().audio_format)}: {_of(tracks)}", job_undo,
+                           list(entries), entries, history.new_batch() if len(entries) > 1 else "", False)
+    return ""
+
+
+def ask_file_type(key: str, r: dict | None = None) -> Markup:
+    """What *Convert to …* and *Re-download as …* ask first. r: the song (track_view), None: the selected ones."""
+    to, title = cfg().audio_format, f"{ACTION_NAMES[key].format(type=cfg().audio_format)}?"
+
+    def texts(it: str, its: str, other: bool) -> tuple[str, str]:
+        if key == "convert":
+            return f"{it} may lose quality.", "Convert"
+        return f"{its} downloaded as {to}." + (f" {it} may sound different." if other else ""), "Re-download"  # (not this video's sound)
+
+    one = texts("The song", "The song's video is", r is None or r["src"] is None or r["file"].source_id != r["src"].id)
+    text, ok = one if r is not None else texts("The songs", "The songs' videos are", True)
+    return confirm_attrs(title, text, "", ok, one=None if r is not None else (title, one[0], "", ok)) + Markup(" data-confirm-adds")
+
+
 SONG_ACTIONS: dict[str, SongAction] = {
     "db_search": SongAction(when=lambda t: not t.user_approved, job=_search),  # DB approved: no search
     "db_accept": SongAction(when=lambda t: t.db_status == "doubt" and bool(t.db_id),
@@ -2413,6 +2495,11 @@ SONG_ACTIONS: dict[str, SongAction] = {
                              many=lambda ids: jobs.submit_tracks("reset", f"Reset {_songs(len(ids))}", job_reset, ids)),
     "download": SongAction(view=lambda r: r["src"] is not None and not r["dead"] and not r["has_file"],
                            job=_job("download", "Download {}", job_download)),
+    # Its file has another type than the library's
+    "convert": SongAction(view=lambda r: r["convertible"], job=_job("convert", "Convert {}", job_convert)),
+    "redownload": SongAction(view=lambda r: bool(r["other_type"]) and not r["no_download"],
+                             job=_job("download", "Re-download {}", job_download, True)),
+    "file_restore": SongAction(view=lambda r: bool(r["restore"]), job=_restore_files),
 }
 
 
@@ -2427,6 +2514,7 @@ def bulk_actions(r: dict) -> list[str]:
 
 
 templates.env.globals["bulk_actions"] = bulk_actions
+templates.env.globals["ask_file_type"] = ask_file_type
 
 
 def run_song_action(key: str, tracks: Track | list[Track], text: str = "", bulk: bool = False,
@@ -2769,7 +2857,7 @@ def ask_undo(e: dict, yt: YouTubeAccess) -> Markup:
     tick boxes: a video may be gone)."""
     if not e["youtube"]:
         return Markup("")
-    loads = " The audio file from before is downloaded again first." if "file" in e["loads"] else ""
+    loads = " The song needs to be downloaded again." if "file" in e["loads"] else ""
     of = [step.new_data["playlist_id"] for step in e["youtube"]]
     with _session() as s:
         lists = {p.id: p for p in s.exec(select(Playlist).where(Playlist.id.in_(of)))}
@@ -2787,8 +2875,7 @@ def ask_undo_all(e: dict) -> Markup:
     if "file" not in e["loads"]:
         return Markup("")
     return confirm_attrs(f"{ACTIONS['history_undo_all'][1]} {e['batch']}: {e['label']}?",
-                         "The audio files from before are downloaded again: that needs the internet and about 15 seconds per song.",
-                         "A song whose video is gone by then stays as it is.", ACTIONS["history_undo"][1])
+                         "The songs need to be downloaded again.", "", ACTIONS["history_undo"][1])
 
 
 def _youtube_changes(session: Session, action: str, ids: list[int], pl: Playlist | None) -> list[dict[int, int]]:
@@ -3673,7 +3760,7 @@ def untracked_view(session: Session) -> dict:
 @app.get("/import", response_class=HTMLResponse)
 def import_page(request: Request, session: SessionDep):
     auto_check()
-    return render(request, "import.html", AUDIO_EXTENSIONS=AUDIO_EXTENSIONS, **untracked_view(session))
+    return render(request, "import.html", AUDIO_EXTENSIONS=AUDIO_EXTENSIONS, STAYS=file_types.STAYS, **untracked_view(session))
 
 
 @app.get("/import/untracked", response_class=HTMLResponse)
@@ -3740,7 +3827,7 @@ async def upload_file(request: Request, batch: str, n: int, name: str):
     one by one, so a folder of any size works."""
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name)
     if not name.lower().endswith(AUDIO_EXTENSIONS):
-        raise HTTPException(400, "Not an mp3, m4a or opus file")
+        raise HTTPException(400, "Not an audio file LibSync can import")
     folder = _batch_dir(batch)
     if not folder.exists():  # leftovers of an import that was never finished
         for old in folder.parent.glob("*"):

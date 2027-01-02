@@ -1,5 +1,6 @@
 """Import audio files: ones already in the library folder that LibSync doesn't know, or ones you pick (copied into
-the library, the originals stay).
+the library, the originals stay). The library keeps mp3 and opus: a file of another type is converted
+(services/file_types.py), what its tags say is read from the file as it was given.
 
 A file whose tags name its YouTube video becomes the song of that video (names, cover and state as from a
 playlist); if the library has that song without a file, it becomes its file. Any other file is a song without a
@@ -9,10 +10,12 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 
 from sqlmodel import Session, select
 
+from music_organizer import recycle
 from music_organizer.config import Config, get_data_dir
 from music_organizer.db.models import AudioFile, Source, Track, Untracked
 from music_organizer.importers.youtube_playlist import ImportReport, claim_source, found_only, import_entry
@@ -20,7 +23,7 @@ from music_organizer.metadata import http
 from music_organizer.metadata.covers import normalize_cover, save_cover
 from music_organizer.metadata.tagger import FileTags, read_cover, read_tags
 from music_organizer.metadata.title_parser import VARIANTS
-from music_organizer.services import file_info
+from music_organizer.services import file_info, history
 from music_organizer.services.library import audio_file_for, file_exists, sync_track_file
 from music_organizer.services.naming import detect_tags
 from music_organizer.sources.ytdlp import read_video, set_video_state, watch_url
@@ -73,11 +76,13 @@ def _source(session: Session, video_id: str) -> Source | None:
 
 
 def import_file(session: Session, cfg: Config, path: Path, report: ImportReport, default_category: str = "",
-                rel: str = "") -> Track:
+                rel: str = "", converted: Callable[[], Path] | None = None) -> Track:
     """Make the file the file of a song. rel: its path in the library folder when it is already there; else it is
-    moved into the library. Raises AlreadyThere, VideoNotChecked, or another exception when it is no audio file.
+    moved into the library. converted: gives its copy of a type the library keeps (file_types.conversions): that one becomes the song's
+    file, and the file itself goes to the Recycle Bin if it is in the library folder, once the song is saved. Raises AlreadyThere, VideoNotChecked, or another exception when it is no audio file.
     Commits nothing."""
     tags = read_tags(path)
+    audio_path = converted() if converted else path  # (waits for it: before anything is written)
     info, songs_before = file_info.unpack(tags.info), len(report.new_track_ids)
     link = link_in(tags).removeprefix("youtube:")
     sure = bool(link)
@@ -110,7 +115,9 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
         file_info.restore_sources(session, track, info, new)
         if new:
             _restore(session, track, info, tags, path, report)
-    _attach(session, cfg, track, path, rel, audio)
+    _attach(session, cfg, track, audio_path, "" if converted else rel, audio)
+    if converted and rel:
+        history.after_commit(session, lambda: recycle.recycle(path))  # (open in a player: it stays, and is listed as untracked)
     return track
 
 

@@ -16,7 +16,7 @@ from music_organizer.services import history
 from music_organizer.importers.youtube_playlist import import_entries
 from music_organizer.metadata import archive
 from music_organizer.metadata.fingerprint import similarity
-from music_organizer.services import jobs, matching, videos
+from music_organizer.services import file_types, jobs, matching, videos
 from music_organizer.services.library import create_playlist, names_source, preferred_source
 from music_organizer.services.naming import video_detection
 from music_organizer.sources import ytdlp
@@ -732,7 +732,7 @@ def test_choosing_a_source_makes_the_file_from_the_kept_audio(env, session, monk
         converted.append(args)
         make_mp3(Path(args[-1]))
         return Done()
-    monkeypatch.setattr(download.procs, "run_stoppable", fake_ffmpeg)
+    monkeypatch.setattr(file_types.procs, "run_stoppable", fake_ffmpeg)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download.yt_dlp, "YoutubeDL", None)  # a second download would fail here
     monkeypatch.setattr(matching, "apply_cover", lambda *a: True)
@@ -743,8 +743,10 @@ def test_choosing_a_source_makes_the_file_from_the_kept_audio(env, session, monk
     f = session.exec(select(AudioFile).where(AudioFile.track_id == t.id)).one()
     assert f.path.endswith(".mp3") and (env.library_path / f.path).is_file()
     assert converted and "off1.webm" in converted[0][converted[0].index("-i") + 1]
-    # m4a wanted, an opus stream kept: not the same quality, so a download is needed
-    env.audio_format = "m4a"
+    # opus wanted: the kept stream is opus, and is copied; another one would be encoded, so a download is needed
+    env.audio_format = "opus"
+    assert download.usable_preview(new, env).name == "off1.webm"
+    (videos.preview_dir() / "off1.webm").rename(videos.preview_dir() / "off1.m4a")
     assert download.usable_preview(new, env) is None
 
 

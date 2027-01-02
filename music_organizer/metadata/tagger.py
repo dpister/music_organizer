@@ -6,10 +6,18 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from typing import Any, Callable
 
+from mutagen import MutagenError
+from mutagen.aac import AAC
+from mutagen.aiff import AIFF
+from mutagen.asf import ASF
+from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT1, TIT2, TPE1, TXXX, ID3NoHeaderError
 from mutagen.mp3 import MP3
 from mutagen.mp4 import MP4, MP4Cover, MP4FreeForm
+from mutagen.oggflac import OggFLAC
 from mutagen.oggopus import OggOpus
+from mutagen.oggvorbis import OggVorbis
+from mutagen.wave import WAVE
 
 from music_organizer import safe_files
 from music_organizer.config import Config
@@ -123,7 +131,8 @@ def remove_empty_dirs(folder: Path, stop: Path) -> None:
         folder = folder.parent
 
 
-AUDIO_EXTENSIONS = (".mp3", ".m4a", ".opus")  # the files LibSync keeps in a library
+# The files LibSync can import. The library keeps mp3 and opus, the others are converted (services/file_types.py).
+AUDIO_EXTENSIONS = (".mp3", ".opus", ".flac", ".wav", ".aiff", ".aif", ".m4a", ".aac", ".ogg", ".wma")
 
 
 @dataclass
@@ -144,9 +153,8 @@ class FileTags:
 def read_tags(path: Path) -> FileTags:
     """Raises an exception when the file is no audio file of its type."""
     ext = path.suffix.lower()
-    if ext == ".mp3":
-        audio = MP3(path)
-        tags = audio.tags or {}
+    if ext in (".mp3", ".wav", ".aiff", ".aif", ".aac"):
+        audio, tags = _with_id3(path)
 
         def get(key: str) -> str:
             return str(tags[key].text[0]) if key in tags and tags[key].text else ""
@@ -154,6 +162,8 @@ def read_tags(path: Path) -> FileTags:
                  if key.startswith(("COMM", "WXXX", "WOAS", "WOAF", "TXXX:")) and key not in ("TXXX:SOURCE_ID", "TXXX:LIBSYNC")]
         out = FileTags(get("TIT2"), get("TPE1"), get("TALB"), get("TCON"), get("TDRC"), get("TXXX:VARIANT"),
                        get("TXXX:SOURCE_ID"), texts, info=get("TXXX:LIBSYNC"))
+        if ext == ".wav" and not out.title:
+            out = _wav_info(path) or out
     elif ext == ".m4a":
         audio = MP4(path)
         tags = audio.tags or {}
@@ -165,8 +175,15 @@ def read_tags(path: Path) -> FileTags:
         out = FileTags(get("\xa9nam"), get("\xa9ART"), get("\xa9alb"), get("\xa9gen"), get("\xa9day"),
                        get(f"{own}VARIANT"), get(f"{own}SOURCE_ID"), [get("\xa9cmt"), get("purl")],
                        info=get(f"{own}LIBSYNC"))
-    elif ext == ".opus":
-        audio = OggOpus(path)
+    elif ext == ".wma":
+        audio = ASF(path)
+
+        def get(key: str) -> str:
+            return str((audio.get(key) or [""])[0])
+        out = FileTags(get("Title"), get("Author"), get("WM/AlbumTitle"), get("WM/Genre"), get("WM/Year") or get("date"),
+                       texts=[get("Description"), get("WM/AuthorURL"), get("WM/AudioFileURL")])
+    elif ext in (".opus", ".flac", ".ogg"):
+        audio = _vorbis(path)
 
         def get(key: str) -> str:
             return (audio.get(key) or [""])[0]
@@ -180,21 +197,86 @@ def read_tags(path: Path) -> FileTags:
     return out
 
 
+def _with_id3(path: Path) -> tuple[Any, Any]:
+    """(the audio, its ID3 tags) of a file that has such tags."""
+    ext = path.suffix.lower()
+    if ext == ".aac":  # (raw AAC has no tags of its own; some programs put these before it)
+        try:
+            return AAC(path), ID3(path)
+        except ID3NoHeaderError:
+            return AAC(path), {}
+    audio = {".mp3": MP3, ".wav": WAVE}.get(ext, AIFF)(path)
+    return audio, audio.tags or {}
+
+
+def _wav_info(path: Path) -> FileTags | None:
+    """What a wav's own LIST INFO part says (many programs write only that, no ID3)."""
+    with path.open("rb") as f:
+        f.seek(12)
+        while len(head := f.read(8)) == 8:
+            size = int.from_bytes(head[4:], "little")
+            if head[:4] != b"LIST" or f.read(4) != b"INFO":
+                f.seek(size + size % 2 - (4 if head[:4] == b"LIST" else 0), 1)
+                continue
+            data, at, found = f.read(min(size - 4, 1 << 20)), 0, {}
+            while at + 8 <= len(data):
+                n = int.from_bytes(data[at + 4:at + 8], "little")
+                raw = data[at + 8:at + 8 + n].split(b"\0")[0]
+                try:
+                    found[data[at:at + 4]] = raw.decode("utf-8").strip()
+                except UnicodeDecodeError:
+                    found[data[at:at + 4]] = raw.decode("cp1252", "replace").strip()
+                at += 8 + n + n % 2
+            get = lambda key: found.get(key, "")  # noqa: E731
+            return FileTags(get(b"INAM"), get(b"IART"), get(b"IPRD"), get(b"IGNR"), get(b"ICRD"), texts=[get(b"ICMT")])
+    return None
+
+
+def _vorbis(path: Path) -> Any:
+    """A file with Vorbis comments. An .ogg can have Vorbis, Opus or FLAC in it."""
+    ext = path.suffix.lower()
+    if ext == ".ogg":
+        for kind in (OggVorbis, OggOpus, OggFLAC):
+            try:
+                return kind(path)
+            except MutagenError:
+                continue
+        raise ValueError("No ogg file LibSync can read")
+    return (FLAC if ext == ".flac" else OggOpus)(path)
+
+
 def read_cover(path: Path) -> bytes | None:
     """The picture inside an audio file."""
     import base64  # noqa: PLC0415
 
-    from mutagen.flac import Picture  # noqa: PLC0415
     ext = path.suffix.lower()
-    if ext == ".mp3":
-        tags = MP3(path).tags
+    if ext in (".mp3", ".wav", ".aiff", ".aif", ".aac"):
+        tags = _with_id3(path)[1]
         pictures = tags.getall("APIC") if tags else []
         return pictures[0].data if pictures else None
     if ext == ".m4a":
         covers = (MP4(path).tags or {}).get("covr")
         return bytes(covers[0]) if covers else None
-    blocks = OggOpus(path).get("metadata_block_picture")
+    if ext == ".wma":
+        return _wma_picture((ASF(path).get("WM/Picture") or [None])[0])
+    audio = _vorbis(path)
+    if ext == ".flac":
+        return audio.pictures[0].data if audio.pictures else None
+    blocks = audio.get("metadata_block_picture")
     return Picture(base64.b64decode(blocks[0])).data if blocks else None
+
+
+def _wma_picture(value: Any) -> bytes | None:
+    """WM/Picture: one byte for the kind, four for the size, two texts (UTF-16, ended by a zero), the image."""
+    if value is None:
+        return None
+    data = value.value
+    size, at = int.from_bytes(data[1:5], "little"), 5
+    for _text in range(2):
+        while data[at:at + 2] not in (b"\0\0", b""):
+            at += 2
+        at += 2
+    return data[at:at + size] or None
 
 
 @dataclass
@@ -220,9 +302,9 @@ def write_tags(path: Path, t: TagData) -> None:
     ext = path.suffix.lower()
     if ext == ".mp3":
         save = _id3(path, t)
-    elif ext in (".m4a", ".mp4", ".aac"):
+    elif ext == ".m4a":  # (a library from when LibSync made them)
         save = _mp4(path, t)
-    elif ext in (".opus", ".ogg"):
+    elif ext == ".opus":
         save = _opus(path, t)
     else:
         raise ValueError(f"Unsupported audio type for tagging: {ext}")
@@ -309,8 +391,6 @@ def _mp4(path: Path, t: TagData) -> Save | None:
 
 def _opus(path: Path, t: TagData) -> Save | None:
     import base64
-
-    from mutagen.flac import Picture
 
     audio = OggOpus(path)
     before = audio.tags.as_dict()

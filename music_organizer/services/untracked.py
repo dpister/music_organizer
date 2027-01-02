@@ -35,6 +35,7 @@ from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_
 from music_organizer.metadata.title_parser import parse_title
 from music_organizer.services import file_info, history, jobs, replay
 from music_organizer.services.duplicates import Names
+from music_organizer.services.file_types import STAYS
 from music_organizer.services.library import create_playlist, forget_playlist, preferred_source, sync_track_file
 from music_organizer.sources import youtube_account
 from music_organizer.sources.ytdlp import entry_is_dead
@@ -458,6 +459,17 @@ class Item:
     what: str = ""
     twin: str = ""  # another entry of the list that looks like the same song (the same names)
     other: Untracked | None = None  # imported with it: the file of this video, or the video of this file
+
+    @property
+    def file(self) -> Untracked | None:
+        """The audio file that is imported."""
+        return self.row if self.row.kind == "file" else self.other
+
+    @property
+    def converted(self) -> bool:
+        """The import converts its audio file (mp3 and opus stay as they are)."""
+        f = self.file
+        return f is not None and Path(f.key).suffix.lower() not in STAYS
 
     @property
     def can_import(self) -> bool:

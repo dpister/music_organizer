@@ -20,7 +20,7 @@ Code: `services/untracked.py`, `importers/youtube_playlist.py`, `importers/files
   and videos of local only songs still in a YouTube playlist.
 
 ## What a check does
-- **Library folder** (`check_files`, reads the disk only): every mp3/m4a/opus no song has is listed; hidden folders
+- **Library folder** (`check_files`, reads the disk only): every audio file (`tagger.AUDIO_EXTENSIONS`) no song has is listed; hidden folders
   (`.libsync`, `.stversions`) and unreadable files are skipped; tags are re-read only when size or time changed. A song's
   file whose link or `LIBSYNC` tag differs from the database is rewritten (`refresh_tags`): the database wins.
 - **Playlists** (`check_playlists`, one listing each): the videos found are kept as `Untracked` rows (also of known
@@ -77,6 +77,11 @@ A typed name (or the folder's) that a playlist has already asks too (`import.htm
 - Picked files are uploaded one by one (`/import/upload`, kept in `local_dir()\staging\import`) and moved into the
   library: your originals stay. A folder's name is suggested as the playlist. A file already in the library folder is
   renamed and tagged in place.
+- **Types:** mp3 and opus stay what they are; flac, wav, aiff, m4a, aac, ogg and wma are converted to the library's [file type](files.md#file-types). Their tags
+  (names, cover, link, `LIBSYNC`; a wav's `LIST INFO` too) are read from the file as it was given. A file ffmpeg can't read, or only in part, isn't imported.
+  Converted from the library folder, the old file goes to the Recycle Bin once the song is saved (open in a player: it stays and is listed again).
+- **The warning** (`import.html`: `conversion`; only if something is converted, also inside the other questions): how many songs may lose quality and,
+  for files in the library folder, the Recycle Bin.
 - **The file names its video** (`SOURCE_ID`, a YouTube address in a comment, or yt-dlp's `Title [id]` if YouTube
   confirms the id): the song of that video, names and cover as from a playlist. Video gone or YouTube unreachable: the
   link is kept, names from the tags; not reached: [*Couldn't verify*](states.md#video), the next search reads the video first

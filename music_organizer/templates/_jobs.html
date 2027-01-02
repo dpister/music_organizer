@@ -23,7 +23,7 @@
   {% set o = outage(j.id) if j.status == 'running' and not stopping(j.id) %}
   {% if o %}<div class="small outageline" data-window="/outage/{{ j.id }}" data-question="{{ o.question }}">{{ icon('triangle-alert', 'warn') }}
     <span>{% if o.mode == 'asking' %}{{ o.title }}. The job waits for your decision.
-    {% elif o.mode == 'next' %}{{ o.title }}. LibSync asks you what to do when the other job's question is answered.
+    {% elif o.mode == 'next' %}{{ o.title }}. Answer the other job first.
     {% elif o.mode == 'waiting' %}Waiting for {{ o.names }} until {{ o.until }} at the latest.{% if not o.offline %} Asked again at {{ o.next_try }}.{% endif %}
     {% else %}Goes on without {{ 'an' if o.offline }} {{ o.names|replace('the ', '') if o.offline else o.names }}.{% endif %}</span>
     {% if o.mode != 'next' %}<button type="button" class="ghost jobstop" data-opens>{{ L.outage_open if o.mode == 'asking' else L.outage_change }}</button>{% endif %}</div>{% endif %}
@@ -34,10 +34,9 @@
 </div>
 {% endfor %}
 {% set f = follow_up() %}
-{% if f %}<div class="job"><div class="jobhead"><strong>{{ f.songs }} song{{ '' if f.songs == 1 else 's' }} follow{{ 's' if f.songs == 1 }}{{ ' ' + f.when if f.when }}</strong>
+{% if f %}<div class="job follow"><div class="jobhead"><strong>{{ f.songs }} song{{ '' if f.songs == 1 else 's' }} follow{{ 's' if f.songs == 1 }}{{ ' ' + f.when if f.when }}</strong>
   <button type="button" class="ghost jobstop" title="Don't search them again: they stay Incomplete" hx-post="/jobs/follow-up/drop" hx-target="closest .jobs" hx-swap="innerHTML">{{ L.follow_up_drop }}</button></div>
-  <div class="small jobmsg">{% if f.off %}{% if not f.when %}{{ f.off }} at {{ f.at }}: {% endif %}AnisongDB's song search is off while Anime Music Quiz plays ranked. {% endif %}
-    {%- if f.services %}{% if not f.when %}The others {{ f.services }}. {% else %}It is asked again in the background. {% endif %}{% endif %}Other jobs run meanwhile.</div></div>{% endif %}
+  {% if f.off %}<div class="small jobmsg" title="It is off while Anime Music Quiz plays ranked">{% if not f.when %}{{ f.off }} at {{ f.at }}: {% endif %}AnisongDB's song search is off until then.{% if not f.when %} The others {{ f.services }}.{% endif %}</div>{% endif %}</div>{% endif %}
 <span hidden class="silent-services" data-silent="{{ silent_services()|tojson|forceescape }}"></span>{# "Search anyway?" (base.html, data-asks) #}
 {# the numbers at "Library" and "Import" and the mark at "Services" in the navigation bar, kept up to date with the panel #}
 {% with oob=true %}{% include "_library_badge.html" %}{% include "_untracked_badge.html" %}{% include "_services_badge.html" %}{% include "_offline.html" %}{% endwith %}

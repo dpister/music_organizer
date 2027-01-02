@@ -126,10 +126,20 @@
   </details>
   {% endif %}
   {# 5. Audio File #}
-  {% if r.has_file %}
+  {% if r.converting %}<span class="step wait" title="Watch progress in the panel on the right">Converting…</span>
+  {% elif r.has_file and r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
+  {% elif r.has_file %}
+  {% set type = cfg.audio_format %}
   <details class="menu">
-    <summary class="step ok" title="{{ r.file.path }}">Audio File {{ icon('chevron-down', 'caret') }}</summary>
-    <div class="menu-list">{{ act(t.id, 'reveal', icon('folder-open') ~ ' Show in file explorer', r.file.path, swap='none') }}</div>
+    {% if r.other_type %}<summary class="step {{ 'ok alt' if r.stuck else 'todo' }}" title="The audio file is {{ r.other_type }}, your library's file type is {{ type }}{{ '. Nothing can be done about it: ' ~ r.no_download if r.stuck }}">Format {{ icon('chevron-down', 'caret') }}</summary>
+    {% else %}<summary class="step ok" title="{{ r.file.path }}">Audio File {{ icon('chevron-down', 'caret') }}</summary>{% endif %}
+    <div class="menu-list">
+      {% if r.other_type %}<div class="menu-note">The audio file is {{ r.other_type }}, your library's file type is {{ type }}{% if r.stuck %}. It stays {{ r.other_type }}: {{ r.no_download }}{% endif %}</div>
+      {% if r.restore %}{{ act(t.id, 'file_restore', L.file_restore.format(type=type), 'The ' ~ type ~ ' file from before is still kept: it becomes the song\'s audio file again') }}{% endif %}
+      {% if r.convertible %}{{ act(t.id, 'convert', L.convert.format(type=type), 'Make the audio file ' ~ type ~ ', without a download', ask=ask_file_type('convert', r)) }}{% endif %}
+      {{ act(t.id, 'redownload', L.redownload.format(type=type), 'Download the song\'s video again, as ' ~ type, ask=ask_file_type('redownload', r), off=r.no_download) }}{% endif %}
+      {{ act(t.id, 'reveal', icon('folder-open') ~ ' Show in file explorer', r.file.path, swap='none') }}
+    </div>
   </details>
   {% elif r.queued %}<span class="step wait" title="Watch progress in the panel on the right">Queued…</span>
   {% elif r.dead %}<span class="step off" title="Can't download: the video is gone. Find another source (Video)">Audio File</span>

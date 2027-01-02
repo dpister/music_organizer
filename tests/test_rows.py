@@ -322,9 +322,9 @@ def test_age_restricted_needs_action_only_while_it_cant_be_downloaded(env, sessi
         session.add(Track(id=i, title=f"Song {i}", user_approved=True, data_approved=True, cover_source="none"))
         session.flush()
         session.add(Source(track_id=i, external_id=f"v{i}", url=f"https://youtu.be/v{i}", video_state="age"))
-    session.add(AudioFile(track_id=2, path="Song 2.opus"))
+    session.add(AudioFile(track_id=2, path="Song 2.mp3"))
     lib.mkdir(parents=True, exist_ok=True)
-    (lib / "Song 2.opus").write_bytes(b"x")
+    (lib / "Song 2.mp3").write_bytes(b"x")
     session.commit()
     with TestClient(app) as client:
         assert _state(client, "fix")[0] == _state(client, "age")[0] == [1]

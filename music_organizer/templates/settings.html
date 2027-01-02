@@ -52,9 +52,10 @@
     <label>Playlist subfolder
       <input name="playlist_dir" value="{{ c.playlist_dir }}" placeholder="(empty = library root, most compatible)">
       <span class="muted small">Contains the .m3u playlist files; point your player's playlist import or folder scan at it.</span></label>
-    <label>Audio format
+    <label>Preferred file type
       <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
-      <span class="muted small">opus = best quality: YouTube's best audio, kept as it is. m4a = YouTube's AAC audio, also not re-encoded. mp3 = converted, plays everywhere.</span></label>
+      <span class="muted small">What downloads are saved as, and what imported files of other types are converted to (imported mp3 and opus files stay as they are).
+        mp3 = plays everywhere. opus = YouTube's own sound.</span></label>
     <label>File name <input name="filename_template" value="{{ c.filename_template }}">
       <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
         {category} {year} {variant_suffix} ("(Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.

@@ -39,7 +39,7 @@ small question, still work. No outage:
 - Over before the job ends: its songs come again at the end of it. Else they follow:
 
 ### Follow-up
-`services/follow_up.py`: the search job ends ("12 songs follow at 04:24, when AnisongDB's song search is back", "3 songs follow when VocaDB answers"),
+`services/follow_up.py`: the search job ends ("12 songs follow at 04:24", "3 songs follow when VocaDB answers"),
 nothing waits, other jobs run. When it is time, or their requests are answered ([collector.md](collector.md)), a job of its own (`app.job_follow_up`) searches
 those that are still Incomplete for this reason, not approved, deleted or in another job. Songs that are ready wait up to `GATHER` (1 min) for the others.
 It is short: the other answers are [kept](apis.md#kept-answers).

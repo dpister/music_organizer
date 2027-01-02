@@ -95,7 +95,16 @@ playlists / add its video to those of its playlists that don't have it (at the e
 ## Audio File
 **Download:** Audio File changes. Not in DB → Search DB if an AcoustID key is set (the next search listens). Nothing is
 searched; songs with an entry keep their state.
-**Re-download** (song page, `job_download(again=True)`): replaces the file. What Undo needs of the old one: [history.md](history.md#kept-covers-and-files-this-computer). Formats: [files.md](files.md#audio-files).
+**Re-download** (song page, `job_download(again=True)`): replaces the file. What Undo needs of the old one: [history.md](history.md#kept-covers-and-files-this-computer).
+
+With the label [Format](states.md#audio-file), for one or many songs (`{type}`: the library's [file type](files.md#file-types)). All three change only the Audio File;
+entry, names, cover, sources and playlists stay, the fingerprint is taken again.
+- **Convert to {type}** (`job_convert`, audio lane, offline): from a copy in staging, so the song's file stays free meanwhile. Not for an mp3. A song whose
+  file was replaced meanwhile is left out. Asks first (`app.ask_file_type`). On the song page beside Re-download, greyed out for a file of the right type.
+- **Re-download as {type}** (`job_download(again=True)`): greyed out without a working video. Asks first, and says so when the file's sound isn't from the song's video
+  (`AudioFile.source_id`): it may sound different.
+- **Restore {type} file**: the Undo of what gave the song the other type (`file_types.restorable`), while the old file is
+  [kept](history.md#kept-covers-and-files-this-computer); only if that entry changed nothing but the file.
 
 ## Song
 ### Reset Song (`app.reset_song`)

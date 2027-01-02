@@ -70,7 +70,7 @@ def test_the_job_ends_and_its_songs_follow_when_ranked_is_over(ranked, session):
     ids = ranked["ids"]
     at = follow_up.clock(http.song_search_until())
     message = _message(session, _search(ids))
-    assert f"2 songs follow at {at}, when AnisongDB's song search is back." in message and "Incomplete" not in message
+    assert f"2 songs follow at {at}." in message and "incomplete" not in message
     assert follow_up.waiting() == {"songs": 2, "when": f"at {at}", "off": 2, "at": at, "services": ""}
     assert jobs.running() is None  # nothing waits
     _ranked_ends(ranked)
@@ -120,7 +120,7 @@ def test_still_refused_it_follows_again_but_not_for_ever(ranked, session):
 def test_a_search_of_one_song_has_no_follow_up(ranked, session):
     message = _message(session, _search(ranked["ids"][:1]))
     assert follow_up.waiting() is None
-    assert "Incomplete: 1 (AnisongDB's song search was off, search it again later)" in message
+    assert "1 incomplete: search again later." in message
 
 
 def test_the_jobs_panel_shows_it_and_drops_it(ranked, session):

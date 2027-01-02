@@ -38,6 +38,10 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
 - **Links to other sites** get `target="_blank"` (open in the browser, not the app window).
 - **Forms that reload** keep the scroll position; redirect back to the page with its query (`app._back_to_names`), never a bare URL.
 
+## Introduction (Library)
+`#intro` in `library.html`: the steps and the five State parts. Its line hides and shows it (remembered per computer, `introHidden`); hidden, the line
+still names the steps. The first step, installing the programs, shows only while ffmpeg or fpcalc is missing (fpcalc: not once its banner is hidden).
+
 ## Actions box
 For the selected songs (`library.html`, `#bulk`):
 - **First line:** a menu per state part (with its icon), actions in the row menu's order. **Second line:**
@@ -71,7 +75,7 @@ change itself is saved at once where it needs nothing online. Song jobs show "Ch
 ## Library filters
 One at a time (`status=`), narrowed by the playlist and the search. The labels of a song: `_light_view` (`labels`).
 - **Quick filters** (`app.QUICK_FILTERS`): All songs · **Unresolved state** (`UNRESOLVED`: video inaccessible, No Video, Incomplete,
-  no confirmed DB entry, Unsure Data, Missing Cover, File Cover, Couldn't verify, Not in playlist, Still in playlist, possible duplicate) ·
+  no confirmed DB entry, Unsure Data, Missing Cover, File Cover, Couldn't verify, Not in playlist, Still in playlist, Format, possible duplicate) ·
   Not downloaded (video not gone).
 - **The number at "Library"** in the navigation bar: songs of the whole library under Unresolved state or Not
   downloaded, each once (`app.library_count`).

@@ -245,11 +245,13 @@ def test_the_library_page_names_each_missing_program(env, monkeypatch):
     monkeypatch.setattr(tools.shutil, "which", lambda name: None)
     with TestClient(app) as client:
         page = client.get("/").text
+        assert "<strong>Install</strong> ffmpeg" in page  # the introduction's first step
         assert "ffmpeg wasn't found" in page and "fpcalc wasn't found" in page
         assert 'value="ffmpeg"' in page and 'value="fpcalc"' in page and "AcoustID key" in page
         r = client.post("/app/hide-fpcalc-banner", headers={"referer": "http://x/?status=fix"}, follow_redirects=False)
         assert r.headers["location"] == "/?status=fix"
         page = client.get("/").text
+        assert "<strong>Install</strong> ffmpeg" in page
         assert "fpcalc wasn't found" not in page and "ffmpeg wasn't found" in page  # ffmpeg can't be hidden
         assert client.get("/settings?tab=computer").text.count('form="tools" name="name"') == 3  # still offered (ffmpeg, fpcalc, Deno)
     from music_organizer.config import load_config, local_settings_path

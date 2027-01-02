@@ -26,8 +26,7 @@ What can grow: Undo's audio files (today the whole library downloaded again: abo
 ## The parts
 
 ### A. Undo without the kept file
-Built: [history.md](../history.md#kept-covers-and-files-this-computer). Left for the conversion of a library ([audio-work.md](audio-work.md)): its confirmation says that Undo needs the
-internet, about 15 s per song, and that a video can be gone by then.
+Built: [history.md](../history.md#kept-covers-and-files-this-computer).
 
 ### B, C. Previews, suggestions, cleaning up on time
 Built: [data-locations.md](../data-locations.md#the-daily-clean-up).

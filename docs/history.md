@@ -90,9 +90,10 @@ computer that did the action.
 - **Audio from a video that still works isn't kept** (`history._from_a_working_video`: a YouTube source of the song, as far as LibSync knows not
   gone or 18+, and the file's length is the video's within 1 s, `LENGTH_OFF`: nobody cut it). The row says `again` instead of `kept`; the old file is
   deleted once the action is saved and the song has its new one (`history._drop`). Any other file is kept: without a video, video gone, cut.
-- **Undo loads first what isn't kept** (`history.to_load`, then `app.job_undo` in the audio lane, about 15 s per song): the file from its
+- **Undo loads first what isn't kept** (`history.to_load`, then `app.job_undo` in the audio lane): the file from its
   video in the type it had (`download.fetch_again`), an automatic cover from its address (`covers.load_origin`). The button says so, *Undo for all*
   asks. No audio file: nothing is undone, the job says why. Order with YouTube: load, YouTube, LibSync.
+- The Audio File row says what a file was converted from ("mp3, converted from opus"; `Recording.converted_from`).
 - A cover that is no longer kept and can't be loaded: the rest of the entry is undone, the cover stays as it is, and the page or the job says so
   (`history.cover_left`).
 - `covers\<sha1>.jpg`: both images of every changed cover (by their hash: a redo needs the new one too). Replayed

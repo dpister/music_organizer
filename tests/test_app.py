@@ -688,7 +688,7 @@ def test_settings_page_keeps_what_it_does_not_show_and_edits_noise_words(env, se
             assert gone not in page, gone
         assert "Same language as the video title" in page and "official (music) video / audio" in page  # built-in words listed
         assert "filename_template__Anime" in page and "filename_template__Game" in page
-        assert page.index("Playlist subfolder") < page.index("Audio format")  # right below the library folder
+        assert page.index("Playlist subfolder") < page.index("Preferred file type")  # right below the library folder
         assert "MyTag" in client.post("/settings/noise", data={"add": "  MyTag "}).text
         client.post("/settings/noise", data={"add": "mytag"})  # already there
         client.post("/settings/noise", data={"add": "Other Tag"})

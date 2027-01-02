@@ -28,6 +28,7 @@ from music_organizer.config import (
     COMPUTER_FIELDS, LIBRARY_DATA, _read, data_dir_of, get_data_dir, library_root, local_dir, local_settings_path,
     prepare_data_dir, write_json, write_settings,
 )
+from music_organizer.metadata.tagger import AUDIO_EXTENSIONS
 
 log = logging.getLogger("libsync")
 
@@ -407,7 +408,7 @@ def _remove_empty_dirs(root: Path, keep_root: bool) -> None:
             pass
 
 
-AUDIO = {".mp3", ".m4a", ".opus", ".ogg", ".flac", ".wav", ".aac", ".webm"}
+AUDIO = {*AUDIO_EXTENSIONS, ".webm"}
 
 
 def music_files(folder: Path, limit: int = 5000) -> int:

@@ -11,7 +11,7 @@
   </form>
   <form id="fileimport" method="post" action="/import/files" class="box">
     <h3>Audio files</h3>
-    <p class="muted small">mp3, m4a or opus. LibSync creates a copy in the library folder.</p>
+    <p class="muted small">mp3 and opus files stay as they are; flac, wav, aiff, m4a, aac, ogg and wma are converted to {{ cfg.audio_format }}. LibSync creates a copy in the library folder.</p>
     <div class="row">
       <label class="btnlike">{{ L.files_choose }}<input type="file" id="pickfiles" multiple accept="{{ AUDIO_EXTENSIONS|join(',') }}" hidden></label>
       <label class="btnlike">{{ L.folder_choose }}<input type="file" id="pickdir" webkitdirectory hidden></label>
@@ -116,6 +116,9 @@
                                       {name: 'same_name', value: 'add', label: `Into the existing playlist “${nameOf(there)}”`}])});
     return true;
   }
+  // n imported files are converted (their type isn't one the library keeps)
+  const conversion = (n, inLibrary) => !n ? '' : `${n} imported song${n === 1 ? '' : 's'} may lose quality.`
+    + (inLibrary ? `\nThe original file${n === 1 ? ' goes' : 's go'} to the Recycle Bin (from a network folder or USB stick: deleted for good).` : '');
   // Files imported into no playlist: ask first. (A video goes into its YouTube playlist, a missing file to its song.)
   // On window: before the confirmation window's own listener, which reads data-confirm.
   addEventListener('submit', e => {
@@ -125,13 +128,21 @@
     delete form.dataset.confirmOptions; delete form.dataset.confirmAdds; delete form.dataset.confirmCost;  // (of a question before this one)
     if (e.submitter && (e.submitter.getAttribute('formaction') || '').endsWith('/delete')) { askDelete(e, form, untracked, rows); return; }
     const n = untracked ? rows.filter(r => r.hasAttribute('data-newfile')).length : form.dataset.files;
+    const converted = untracked ? new Set(rows.filter(r => r.dataset.convert).map(r => r.dataset.convert)).size : +(form.dataset.converted || 0);
+    const costs = conversion(converted, !!untracked);  // set apart, below what else is asked
     const typed = form.elements.new_playlist.value.trim();
-    if (typed && askSameName(form, typed)) return;
+    if (typed && askSameName(form, typed)) { form.dataset.confirmLeft = costs; return; }
     const chosen = typed || form.querySelector('[name=playlist_ids]:checked');
-    if (chosen || !+n) { delete form.dataset.confirm; return; }
+    if (chosen || !+n) {
+      if (!costs) { delete form.dataset.confirm; return; }
+      Object.assign(form.dataset, {confirm: converted === 1 ? 'Convert the audio file to {{ cfg.audio_format }}?' : `Convert ${converted} audio files to {{ cfg.audio_format }}?`, confirmOk: 'Import',
+        confirmText: '', confirmNote: '', confirmLeft: costs});
+      if (!untracked) form.dataset.confirmAdds = '';  // (nothing is deleted)
+      return;
+    }
     Object.assign(form.dataset, {confirm: 'Import without a playlist?', confirmOk: 'Import',
       confirmText: `${n === 1 || n === '1' ? 'The song is' : n + ' songs are'} added to the library, but to no playlist.`,
-      confirmNote: 'You can add songs to playlists later in the Library.', confirmLeft: ''});
+      confirmNote: 'You can add songs to playlists later in the Library.', confirmLeft: costs});
   }, true);
   // The list is replaced when a check is done: what you ticked or typed in it meanwhile stays.
   (() => {
@@ -157,14 +168,15 @@
   (() => {
     const form = document.getElementById('fileimport'), note = document.getElementById('picked');
     const button = form.querySelector('button.primary'), name = form.elements.new_playlist;
-    const types = {{ AUDIO_EXTENSIONS|list|tojson }};
+    const types = {{ AUDIO_EXTENSIONS|list|tojson }}, stays = {{ STAYS|list|tojson }};
+    const has = (file, ends) => ends.some(t => file.name.toLowerCase().endsWith(t));
     let files = [], suggested = '';
     const songs = n => `${n} song${n === 1 ? '' : 's'}`;
     const pick = (input, folder) => input.addEventListener('change', () => {
       const all = [...input.files];
       input.value = '';
       if (!all.length) return;
-      files = all.filter(f => types.some(t => f.name.toLowerCase().endsWith(t)))
+      files = all.filter(f => has(f, types))
         .sort((a, b) => (a.webkitRelativePath || a.name).localeCompare(b.webkitRelativePath || b.name, undefined, {numeric: true}));
       const top = folder ? all[0].webkitRelativePath.split('/')[0] : '';
       const others = all.length - files.length;
@@ -172,6 +184,7 @@
         + (others ? ` (${others} other files left out)` : '');
       if (name.value === suggested) name.value = suggested = top;  // a folder becomes a playlist, unless you typed a name
       form.dataset.files = files.length;
+      form.dataset.converted = files.filter(f => !has(f, stays)).length;
       button.disabled = !files.length;
     });
     pick(document.getElementById('pickfiles'), false);

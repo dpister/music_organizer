@@ -14,7 +14,9 @@
 - drop(prepared): the song is over, whatever happened (or the job was stopped): its files are deleted.
 
 A song is the job's own (`jobs.track_scope`) from prepare to finish. Before the job waits for long (a song of another lane,
-the outage window, the hourly limit) the open songs are finished, so nobody waits for them."""
+the outage window, the hourly limit) the open songs are finished, so nobody waits for them.
+
+Ahead: only the work is done beside the job, a few songs before the job gets to them (imports: services/file_types.py)."""
 from __future__ import annotations
 
 import os
@@ -28,6 +30,39 @@ from music_organizer.services import jobs
 
 AT_ONCE = 2  # programs at the same time
 AHEAD = 3    # songs prepared and not finished
+
+
+def _pool(at_once: int, dropped: threading.Event) -> ThreadPoolExecutor:
+    """Its programs end with the job (✕ Stop), and once dropped is set."""
+    return ThreadPoolExecutor(min(at_once, max(1, (os.cpu_count() or 2) // 2)), thread_name_prefix="beside",
+                              initializer=jobs.help_with, initargs=(jobs.current_id(), dropped))
+
+
+class Ahead:
+    """work(key) in the pool for the next few keys before the job asks for them.
+
+        with beside.Ahead(work, keys) as ahead:
+            ahead.result(key)       # what work returned, or raises what it raised; as often as you like"""
+
+    def __init__(self, work: Callable[[Any], Any], keys: list[Hashable], at_once: int = AT_ONCE, ahead: int = AHEAD):
+        self.work, self.keys, self.ahead = work, keys, ahead
+        self._at = {key: n for n, key in enumerate(keys)}
+        self._futures: dict[Hashable, Future] = {}
+        self._dropped = threading.Event()
+        self._pool = _pool(at_once, self._dropped)
+
+    def __enter__(self) -> Ahead:
+        return self
+
+    def __exit__(self, *_exc: Any) -> None:
+        self._dropped.set()
+        self._pool.shutdown(wait=True, cancel_futures=True)
+
+    def result(self, key: Hashable) -> Any:
+        for k in self.keys[self._at[key]:self._at[key] + self.ahead]:
+            if k not in self._futures:
+                self._futures[k] = self._pool.submit(self.work, k)
+        return self._futures[key].result()
 
 
 class Opening:
@@ -52,8 +87,7 @@ class Work:
         self._reached = self._total = 0
         self._text = ""
         self._dropped = threading.Event()  # the programs still running end
-        self._pool = ThreadPoolExecutor(min(at_once, max(1, (os.cpu_count() or 2) // 2)), thread_name_prefix="beside",
-                                        initializer=jobs.help_with, initargs=(jobs.current_id(), self._dropped))
+        self._pool = _pool(at_once, self._dropped)
 
     def __enter__(self) -> Work:
         jobs.before_long_wait(self.finish_all)

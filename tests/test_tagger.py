@@ -59,11 +59,43 @@ def test_tags_written_again_leave_nothing_old(tmp_path, ext):
     assert not any(tags.texts) and read_cover(path) is None
 
 
+@pytest.mark.parametrize("name", ["silence.flac", "silence.wav", "silence.aiff", "silence-alac.m4a", "silence.m4a", "silence.ogg", "silence.wma", "silence.aac"])
+def test_read_only_types(name):
+    """Files LibSync imports and converts: what their tags say (made by ffmpeg)."""
+    tags = read_tags(DATA / name)
+    assert tags.duration == pytest.approx(0.5, abs=0.2)
+    if name not in ("silence.aac", "silence.m4a"):  # (without tags)
+        assert (tags.title, tags.artist, tags.album, tags.genre, tags.year) == ("紅蓮華", "LiSA", "Demon Slayer", "Anime", "2019")
+    assert read_cover(DATA / name) is None
+
+
+def test_covers_of_read_only_types(tmp_path):
+    import base64
+
+    from mutagen.asf import ASF, ASFByteArrayAttribute
+    from mutagen.flac import FLAC, Picture
+    from mutagen.oggvorbis import OggVorbis
+    picture = Picture()
+    picture.data, picture.type, picture.mime = _jpeg(), 3, "image/jpeg"
+    flac, ogg, wma = (Path(shutil.copy(DATA / f"silence{ext}", tmp_path)) for ext in (".flac", ".ogg", ".wma"))
+    audio = FLAC(flac)
+    audio.add_picture(picture)
+    audio.save()
+    audio = OggVorbis(ogg)
+    audio["metadata_block_picture"] = [base64.b64encode(picture.write()).decode()]
+    audio.save()
+    audio = ASF(wma)
+    data = b"\x03" + len(_jpeg()).to_bytes(4, "little") + "image/jpeg\0Cover Ā\0".encode("utf-16-le") + _jpeg()
+    audio["WM/Picture"] = [ASFByteArrayAttribute(data)]
+    audio.save()
+    assert read_cover(flac) == read_cover(ogg) == read_cover(wma) == _jpeg()
+
+
 def test_unknown_audio_type(tmp_path):
-    path = tmp_path / "song.flac"
-    path.write_bytes(b"")
+    path = _audio(tmp_path, ".flac")
     with pytest.raises(ValueError):
-        write_tags(path, FULL)
+        write_tags(path, FULL)  # (imported, never written)
+    path = path.rename(tmp_path / "song.mid")
     with pytest.raises(ValueError):
         read_tags(path)
 

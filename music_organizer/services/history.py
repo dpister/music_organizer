@@ -188,6 +188,7 @@ class Recording:
         self.row: Action | None = None
         self.origins: dict[str, str] = {}  # name field -> what set_field said wrote it
         self.kept_file: str = ""  # the song's file this action replaced, kept (local_dir()/history/files)
+        self.converted_from = ""  # what the new file was made of, if it isn't the video's sound as it is
         self.again = False  # kept only until the new one is there: Undo downloads it again
         self.before = snapshot(session, track)
         cover = _cover_file(track)
@@ -222,6 +223,8 @@ class Recording:
             old, new = self.before.get(key, _default(key)), after.get(key, _default(key))
             if key == "file" and self.kept_file:
                 old = {**old, **({"again": True} if self.again else {"kept": self.kept_file})}
+            if key == "file" and self.converted_from:
+                new = {**new, "from": self.converted_from}
             self._row(existing, key, old, new)
         state_old = {c: v for c, v in self.before["state"].items() if after["state"].get(c) != v}
         if state_old:
@@ -467,6 +470,8 @@ def words(key: str, data: Any) -> str:
                                                                          "YouTube thumbnail" if data.get("path") else "none")
     if kind == "video":
         return data.get("label") or "none"
+    if kind == "file" and data.get("from"):
+        return f"{data['format']}, converted from {data['from']}"
     if kind == "file":
         return (f"downloaded ({data['format']})" if data.get("format") else "downloaded") if data.get("exists") else "none"
     if kind == "source":
@@ -528,6 +533,11 @@ def _undoable(rows: list[ChangeLog]) -> list[ChangeLog]:
             and not (r.kind == "source" and r.old_data is None) and not _same_again(r)]
 
 
+def only_file(session: Session, act: Action) -> bool:
+    """The Undo of this entry puts back the audio file and nothing else."""
+    return [r.kind for r in _undoable(rows_of(session, act))] == ["file"]
+
+
 def _same_again(row: ChangeLog) -> bool:
     return row.kind == "file" and bool((row.old_data or {}).get("again")) and same("file", row.old_data, row.new_data)
 
@@ -565,8 +575,11 @@ def file_source(session: Session, act: Action, old: dict, rows: list[ChangeLog] 
 def _no_download(session: Session, act: Action, old: dict, rows: list[ChangeLog]) -> str:
     """Why the audio file from before can't be downloaded again ("" if it can, as far as LibSync knows)."""
     from music_organizer.services import videos  # noqa: PLC0415
+    from music_organizer.sources.download import FORMATS  # noqa: PLC0415
     src = file_source(session, act, old, rows)
-    if src is None:
+    if old.get("format") not in FORMATS:
+        why = f"LibSync no longer makes {old.get('format')} files"
+    elif src is None:
         why = "its video is no longer known"
     elif src.track_id != act.track_id and not any(r.field == f"source:{src.id}" for r in _undoable(rows)):
         why = "its video belongs to another song now"

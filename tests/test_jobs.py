@@ -289,7 +289,7 @@ def test_the_bulk_lanes_are_idle_when_neither_has_a_job_left(env, monkeypatch):
     assert started.wait(5)
     download = jobs.submit_tracks("download", "Download", lambda ctx, ids: None, [3, 4])
     one = jobs.submit_tracks("check", "One song", lambda ctx, ids: None, [5])
-    _wait_for(lambda: len(told) == 2)
+    _wait_for(lambda: len(told) == 2 and sum(jobs._lanes[name].todo for name in jobs.BULK) == 1)  # (told just before they are counted out)
     go_on.set()
     jobs.wait_idle(5)
     assert told == {download: False, one: False, search: True}

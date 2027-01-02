@@ -13,7 +13,7 @@ from music_organizer import procs
 from music_organizer.config import local_dir
 from music_organizer.db import session as db_session
 from music_organizer.db.models import AudioFile, Job, Source, Track
-from music_organizer.services import beside, history, jobs, outages
+from music_organizer.services import beside, file_types, history, jobs, outages
 from music_organizer.sources import download, ytdlp
 
 
@@ -57,6 +57,25 @@ def test_songs_are_finished_by_the_job_and_never_more_than_ahead_are_open():
         assert len(at_work.open) < 3
     assert seen == {k: k * 10 for k in range(1, 13)} and sorted(dropped) == list(range(1, 13))
     assert ctx.shown == sorted(ctx.shown) and ctx.shown[-1] == 12 and not jobs._songs_at_work
+
+
+def test_ahead_works_on_the_next_ones_once_and_stop_ends_it():
+    started, go = [], threading.Event()
+
+    def work(key):
+        started.append(key)
+        if key == "b":
+            raise ValueError("broken")
+        if key == "d":
+            while not go.wait(0.01):
+                jobs.check_stop()
+        return key.upper()
+    with beside.Ahead(work, ["a", "b", "c", "d", "e"], at_once=1, ahead=3) as ahead:
+        assert ahead.result("a") == "A" and "d" not in started and "e" not in started
+        for _again in range(2):
+            with pytest.raises(ValueError):
+                ahead.result("b")
+    assert sorted(started) == sorted(set(started)) and "e" not in started  # (d was stopped, or never started)
 
 
 def test_a_song_that_fails_does_not_stop_the_others():
@@ -150,7 +169,7 @@ def songs(env, session, monkeypatch):
         make_mp3(download.Path(args[-1]))
         return procs.subprocess.CompletedProcess(args, 0, None, b"")
     monkeypatch.setattr(download, "download", fetch)
-    monkeypatch.setattr(download.procs, "run_stoppable", ffmpeg)
+    monkeypatch.setattr(file_types.procs, "run_stoppable", ffmpeg)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download, "fetch_image", lambda urls: None)
 
@@ -280,8 +299,7 @@ def test_open_songs_are_finished_before_the_job_waits(songs, session, monkeypatc
 
 
 @pytest.mark.parametrize("wanted, codec, suffix, tried", [
-    ("mp3", "opus", ".webm", ["libmp3lame"]), ("m4a", "mp4a.40.2", ".m4a", ["copy", "aac"]), ("m4a", "opus", ".webm", ["aac"]),
-    ("opus", "opus", ".webm", ["copy", "libopus"]), ("opus", "mp4a.40.2", ".m4a", ["libopus"]), ("opus", "", ".webm", ["copy", "libopus"])])
+    ("mp3", "opus", ".webm", ["libmp3lame"]), ("opus", "opus", ".webm", ["copy", "libopus"]), ("opus", "mp4a.40.2", ".m4a", ["libopus"]), ("opus", "", ".webm", ["copy", "libopus"])])
 def test_a_stream_in_the_librarys_format_is_copied(tmp_path, monkeypatch, wanted, codec, suffix, tried):
     """Else encoded, also when copying doesn't work."""
     asked = []
@@ -289,7 +307,7 @@ def test_a_stream_in_the_librarys_format_is_copied(tmp_path, monkeypatch, wanted
     def ffmpeg(args, timeout):
         asked.append(args[args.index("-codec:a") + 1])
         return procs.subprocess.CompletedProcess(args, 1, None, b"no")
-    monkeypatch.setattr(download.procs, "run_stoppable", ffmpeg)
+    monkeypatch.setattr(file_types.procs, "run_stoppable", ffmpeg)
     fetched = download.Fetched(1, 1, tmp_path / f"a{suffix}", tmp_path, wanted, "ffmpeg", {"acodec": codec} if codec else None, False, None)
     with pytest.raises(download.DownloadError):
         download.convert(fetched)

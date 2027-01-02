@@ -400,7 +400,7 @@ def test_nothing_is_saved_while_a_song_waits(two, songs, session, monkeypatch): 
     jobs.wait_idle(10)
     assert at_second == {"status": before.db_status, "incomplete": {}, "done": 0, "waits": {"deezer": 1}, "entries": 0,
                          "pending": set()}
-    assert "Searched 2: 1 found" in _message(session, job) and "follow" not in _message(session, job)
+    assert "1 found, 1 not found." in _message(session, job) and "follow" not in _message(session, job)
     t = session.get(Track, first)
     assert t.db_status == "matched" and not t.incomplete
     assert len(session.exec(select(Action).where(Action.track_id == first)).all()) == 1
@@ -467,7 +467,7 @@ def test_stop_leaves_waiting_songs_as_they_were(two, songs, session, monkeypatch
 
 def test_one_song_asks_as_before(two, songs, session):  # noqa: F811
     two["deezer"] = DOWN
-    assert "Incomplete: 1 (a service did not respond, search again later)" in _message(session, _wait_for_job(songs[:1]))
+    assert "1 incomplete: search again later." in _message(session, _wait_for_job(songs[:1]))
     assert follow_up.waiting() is None and not collector._lists
 
 

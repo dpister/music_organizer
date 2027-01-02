@@ -22,6 +22,9 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | A choice of songs in the Library | **filter** | `status`, `FILTERS` | tab |
 | The window that shows sources one by one (`_picker.html`) | **source window** | picker | upload window |
 | The file of a song on disk | **audio file**; the State part **Audio File** | `AudioFile`, `file` | file (UI, alone) |
+| mp3 or opus: what a song's file is, and what the library makes | **file type**; the setting *Preferred file type* | `Config.audio_format`, `AudioFile.format`, `file_types` | codec, audio format (UI) |
+| A song whose file doesn't have the library's file type | **Format** (label, filter) | `other_type`, label `format` | wrong format |
+| Making a file of another type from the song's own file, without a download | **convert**, *Convert to mp3* | `job_convert`, `file_types.convert` | transcode, encode (UI, for the action) |
 | Who uploaded a source | **channel** | `Source.uploader` (yt-dlp's name) | uploader (UI) |
 | A database search of a song (`app.run_check`) | **search**, *Search DB* | check (`check_track`, `job_check_db`, `db_checked_at`) | check (UI, for a search) |
 | A video YouTube never answered about: it may be gone | **Couldn't verify** (label) | `videos.unchecked` | unchecked, unverified (UI; those are names) |

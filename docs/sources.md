@@ -119,7 +119,7 @@ is gone: the same window, without a preview).
 - Then as an import (`app.refresh_after_pick`): the song is searched (names from its own video) and the automatic
   cover follows (entry's, else the new thumbnail; none to be had: the old video's goes, Missing Cover). Own covers stay. This lookup is part of the same History entry:
   **Undo** brings back the previous source, names, entry, cover, file and the discarded sources ([history.md](history.md)).
-- **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; m4a/opus only
+- **The file:** a song without one gets it from the kept preview, converted (`download.usable_preview`; opus only
   when the preview is that stream, else *Download*). With a file: kept, unless *Overwrite*: the new file is made first,
   Undo brings the old one back ([kept or downloaded again](history.md#kept-covers-and-files-this-computer)); on failure the old file
   stays and the jobs panel says why.

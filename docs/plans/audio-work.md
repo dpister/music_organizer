@@ -1,11 +1,11 @@
-# Audio work: faster downloads, file types, normalizing (steps 1 to 4 built)
+# Audio work: faster downloads, file types, normalizing (steps 1 to 6 built)
 
 Written 2027-01-01. Takes over *Multithreaded jobs*, *Conversion in the app* and *Volume normalisation* from
 [open.md](open.md). One set of parts for everything that runs ffmpeg or fpcalc over many songs, built in
 [steps](#steps) that each work on their own.
 
 ## Decided
-- The library holds **mp3 and opus**, nothing else. The setting *File type* is one of them; no m4a any more.
+- The library holds **mp3 and opus**, nothing else. The setting *Preferred file type* is one of them; no m4a any more.
 - Everything else you import is converted to the chosen type, after a warning. mp3 and opus stay what they are, whatever is chosen.
 - LibSync never converts an mp3 to opus: the way back is downloading again, or the old file where it is kept (songs without a working video).
 - **Normalizing** (never "even volume") brings songs to the same loudness by itself, for both types, without encoding the sound again, and can be taken
@@ -43,7 +43,7 @@ without a sign-in; today's 5 s per song is already 720 / hour.
 Built: [apis.md](../apis.md#youtubes-hourly-limit).
 
 ### B. Audio lane (`services/jobs.py`)
-Built: [jobs.md](../jobs.md), [outages.md](../outages.md#the-outage-window). `convert` and `volume` join `jobs.AUDIO_KINDS` when they are built.
+Built: [jobs.md](../jobs.md), [outages.md](../outages.md#the-outage-window). `volume` joins `jobs.AUDIO_KINDS` when it is built.
 
 ### C. Work beside the job (`services/beside.py`)
 Built: [jobs.md](../jobs.md#work-beside-the-job).
@@ -52,50 +52,7 @@ Built: [jobs.md](../jobs.md#work-beside-the-job).
 Built: [files.md](../files.md#audio-files).
 
 ### E. File types and conversion
-**Imports**
-
-| File | Setting mp3 | Setting opus |
-|---|---|---|
-| mp3, opus | stays | stays |
-| Lossless: flac, wav, aiff, m4a with ALAC | → mp3 | → opus |
-| Other lossy: m4a, aac, ogg, wma | → mp3 | → opus |
-
-- mp3: V0, as downloads (`libmp3lame -q:a 0`). opus: 160 kbps (ffmpeg's default of 96 is too little).
-- **Warning** before the import, only if something is converted: how many files, to what, and what is lost: lossless "a little, hardly to be heard", lossy "a second
-  time". With the two kinds counted apart.
-- Names, cover, link and `LIBSYNC` are read from the file you gave before the conversion (`tagger.read_tags`: new for flac, ogg, wav, aiff, wma; reading only).
-- Picked files: yours stays where it is. A file in the library folder goes to the Recycle Bin after the conversion; the warning says so (a lossless one may
-  be your only perfect copy). The list of untracked files shows these types too.
-- A file ffmpeg can't read (copy protection) isn't imported, with the reason. Conversions run beside the job (`services/beside.py`).
-
-**Downloads:** mp3 as today. opus: YouTube's stream, copied. No opus there: the best other stream is converted to opus, and the song's History says so.
-
-**Label Format** (Audio File part, `_light_view`): the file's type isn't the chosen one. Worked out on each render.
-
-| Label | When | Menu |
-|---|---|---|
-| orange, *Unresolved state* | It can be converted, restored or downloaded again; also a file you imported | what applies of the actions below |
-| dashed, green | Nothing can be done: an mp3 in an opus library whose video is gone or that has none | why |
-
-Filter: a new part *Audio File*. **Changing the setting converts nothing**; Settings says how many songs have the other type and links to the filter.
-A library set to m4a becomes opus. Re-downloaded files follow the setting, so the label goes.
-
-**Actions**
-
-| File | Setting | Offered |
-|---|---|---|
-| opus | mp3 | *Convert to mp3*, *Re-download as mp3* |
-| mp3 | opus | *Restore opus file* while the old one is kept, else *Re-download as opus* |
-
-- *Convert to mp3* (`ACTIONS["convert"]`, `job_convert`): offline, one or many songs. Asks first: encoded a second time, and how to get
-  back. As good as a download as mp3: both are made from the same stream.
-- *Restore opus file*: the Undo of the conversion, where you look for it. Only for songs whose old file is kept: your imports and those whose video is gone, 30 days
-  ([storage.md](storage.md#a-undo-without-the-kept-file-historypy)). With a working video the old file isn't kept: *Re-download as opus*.
-- *Re-download as …* is `job_download(again=True)`, greyed out with the reason without a working video. When the file's
-  sound isn't from the song's video (`AudioFile.source_id` empty or another source), the confirmation says that the sound may change.
-- Prepare copies the file into staging: ffmpeg never holds the library's file open, so tags and renames meanwhile aren't blocked.
-  Finish checks that the song still has the same `AudioFile` (source, format).
-- Entry, names, cover, sources and playlists stay. `fingerprint` is emptied, as after a download.
+Built: [files.md](../files.md#file-types), [states.md](../states.md#audio-file), [actions.md](../actions.md#audio-file), [sync.md](../sync.md#importing-files).
 
 ### F. Normalizing
 Songs are brought to about -14 LUFS, the level streaming services use.
@@ -156,17 +113,15 @@ Each one leaves the app working, with its tests and docs, and is its own commit.
 | 2 | B: audio lane. **Built 2027-01-01**: [jobs.md](../jobs.md) | medium | |
 | 3 | C + D: work beside the job, downloads. **Built 2027-01-01**: [jobs.md](../jobs.md#work-beside-the-job), [files.md](../files.md#audio-files) | large; the core | 1 |
 | 4 | G: fingerprints. **Built 2027-01-01**: [duplicates.md](../duplicates.md) | small | 3 |
-| 5 | [storage.md](storage.md): cleaning up, Undo without the kept file, sizes in Settings | medium | |
-| 6 | E: mp3 and opus only, imports of other types, the label, *Convert to mp3*, *Restore* | large | 3, 5 |
+| 5 | [storage.md](storage.md): cleaning up, Undo without the kept file, sizes in Settings. **Built 2027-01-01** | medium | |
+| 6 | E: mp3 and opus only, imports of other types, the label, *Convert to mp3*, *Restore*. **Built 2027-01-01** | large | 3, 5 |
 | 7 | F: normalizing mp3 | medium | 3 |
 | 8 | F: normalizing opus | small | 7; the try in MusicBee and Poweramp |
 
-For F, `download.convert` has to return loudness and peak too (today: the file's path).
+For F, `file_types.encode` has to give loudness and peak too: downloads, imports and *Convert* all go through it.
 
 ## Tests
 Without network and without real conversions: `procs` replaced by a fake program that can be held, fail or write a file.
-- **E:** every cell of the tables, with the names and cover that were in the file; the warning only when something is converted; a library set to m4a; an mp3 is never
-  converted to opus; *Restore* only while the old file is there.
 - **F:** small real mp3s in `tests/` (mono, stereo, MPEG 2, with checksum): the right frames change, taking back gives the same bytes, a
   damaged file stays as it is; quiet songs stop at the peak; a second run changes nothing; an import with and without the mark; Undo
   of a *Re-download*. opus: ffmpeg measures the new loudness, taken back the bytes are the same; volume

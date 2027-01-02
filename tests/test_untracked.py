@@ -21,7 +21,7 @@ from music_organizer.services import history
 from music_organizer.importers import files, youtube_playlist
 from music_organizer.importers.youtube_playlist import ImportReport, import_entries
 from music_organizer.metadata.tagger import read_tags
-from music_organizer.services import file_info, jobs, untracked, videos
+from music_organizer.services import file_info, file_types, jobs, untracked, videos
 from music_organizer.services.library import audio_file_for, create_playlist, delete_song, names_source, playlist_names_for
 from music_organizer.sources import youtube_account
 
@@ -1284,8 +1284,8 @@ def test_overwrite_the_file(env, session, gone, monkeypatch, fails):
         return {"id": B, "title": "LiSA - Gurenge (Audio)"}
     def ffmpeg(args, timeout):  # (converts nothing: a copy)
         shutil.copyfile(args[args.index("-i") + 1], args[-1])
-        return download.procs.subprocess.CompletedProcess(args, 0, None, b"")
-    monkeypatch.setattr(download.procs, "run_stoppable", ffmpeg)
+        return file_types.procs.subprocess.CompletedProcess(args, 0, None, b"")
+    monkeypatch.setattr(file_types.procs, "run_stoppable", ffmpeg)
     monkeypatch.setattr(download, "download", fetch)
     monkeypatch.setattr(download, "ffmpeg_available", lambda cfg: True)
     monkeypatch.setattr(download, "usable_preview", lambda src, cfg: None)

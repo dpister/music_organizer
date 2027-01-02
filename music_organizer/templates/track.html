@@ -54,7 +54,12 @@
     </div>
 
     <div class="row actions">
-      <form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead or not r.src %}disabled title="Not possible now: {{ 'the video is gone' if r.dead else 'the song has no video' }}"{% elif r.has_file %}title="Download the song's video again. The file it has now is replaced; one that isn't from this video comes back with Undo in the History"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>
+      {% set type = cfg.audio_format %}
+      {% if r.other_type %}{{ do('redownload', L.redownload.format(type=type), "Download the song's video again, as " ~ type, off=r.no_download, ask=ask_file_type('redownload', r)) }}
+      {% else %}<form method="post" action="/tracks/{{ t.id }}/download"><button {% if r.dead or not r.src %}disabled title="Not possible now: {{ 'the video is gone' if r.dead else 'the song has no video' }}"{% elif r.has_file %}title="Download the song's video again. The file it has now is replaced; one that isn't from this video comes back with Undo in the History"{% endif %}>{{ icon('download') }} {{ 'Re-download' if r.has_file else 'Download' }}</button></form>{% endif %}
+      {% if type == 'mp3' or r.convertible %}{{ do('convert', L.convert.format(type=type), 'Make the audio file ' ~ type ~ ', without a download',
+            off='' if r.convertible else 'the audio file is ' ~ type ~ ' already' if r.has_file else 'the song has no audio file', ask=ask_file_type('convert', r) if r.convertible else '') }}{% endif %}
+      {% if r.restore %}{{ do('file_restore', L.file_restore.format(type=type), 'The ' ~ type ~ " file from before is still kept: it becomes the song's audio file again") }}{% endif %}
       <button type="button" {% if r.has_file %}hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}"{% else %}disabled title="Not possible now: the song has no audio file"{% endif %}>{{ icon('folder-open') }} Show in file explorer</button>
       <form method="post" action="/tracks/{{ t.id }}/do/reset_song" data-confirm="Reset this song?" data-confirm-text="Back to the imported video. Its database entry, found sources, wrong marks, hints, locks, approvals and own cover are forgotten."
             data-confirm-note="Names and cover go back to what the video says. The audio file stays." data-confirm-ok="Reset Song">
@@ -310,7 +315,7 @@
         <td class="undo">{% if not e.a.undone_by %}
           <form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">
             {% set redo = e.a.undo_of and e.a.key != 'redo' %}
-            <button {% if not e.can_undo %}disabled{% endif %} title="{{ e.why_not or ('Do it again' if redo else 'Back to how the song was before') }}{% if e.loads.file %}. Its audio file is downloaded again, which needs the internet{% endif %}"
+            <button {% if not e.can_undo %}disabled{% endif %} title="{{ e.why_not or ('Do it again' if redo else 'Back to how the song was before') }}{% if e.loads.file %}. The song needs to be downloaded again{% endif %}"
               {{ ask_undo(e, yt) }}>{{ L.history_redo if redo else L.history_undo }}</button>
           </form>
           {% if e.batch and e.can_undo %}<form method="post" action="/tracks/{{ t.id }}/history/{{ e.a.id }}/undo">

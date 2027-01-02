@@ -86,7 +86,7 @@ def test_the_entrys_service_is_down_and_the_others_find_nothing(two, session):
     two["deezer"] = DOWN
     before, after, message = _search(session, t.id)
     assert _open(before, after) == ["entry"]
-    assert "0 not found" in message and "Incomplete: 1 " in message
+    assert "not found" not in message and "1 incomplete" in message
     assert not session.exec(select(Action).where(Action.track_id == t.id)).all()  # nothing changed: no History entry
 
 
@@ -171,7 +171,7 @@ def test_everything_down_counts_the_services(two, session):
     t = _song(session)
     two["deezer"] = two["itunes"] = DOWN
     _before, after, message = _search(session, t.id)
-    assert after["db_status"] == "unavailable" and "Incomplete: 1 " in message
+    assert after["db_status"] == "unavailable" and "1 incomplete" in message
     assert search_log.message(after["incomplete"]) == "Incomplete search: 2 services did not respond"
 
 
@@ -428,7 +428,7 @@ def test_youtube_is_still_silent(two, session, unread):
     t, _says, asked = unread
     two["deezer"] = _found("Track 07", "Somebody")
     _before, after, message = _search(session, t.id)
-    assert after["title"] == "Track 07" and "video" in after["incomplete"]["open"] and "Incomplete: 1 " in message
+    assert after["title"] == "Track 07" and "video" in after["incomplete"]["open"] and "1 incomplete" in message
     assert search_log.message(after["incomplete"]) == "Incomplete search: YouTube did not respond"
     assert "Searched with the names in the file, not the video's: YouTube did not respond" in _why(session, t.id)["Title"]
     assert "youtube" in search_needs([session.get(Track, t.id)], load_config())

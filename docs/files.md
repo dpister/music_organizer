@@ -5,16 +5,32 @@ a tag. Code: `metadata/tagger.py`, `services/library.py` (`sync_track_file`), `s
 `sources/download.py`, `export/playlists.py`.
 
 ## Audio files
-- Formats (`Config.audio_format`, library setting): **mp3** = V0 transcode (most compatible, default); **m4a** / **opus**
-  keep YouTube's stream (`-codec:a copy`). The library keeps `.mp3`, `.m4a`, `.opus` (`tagger.AUDIO_EXTENSIONS`).
+- The library keeps [mp3 and opus](#file-types).
 - A download has three stages (`sources/download.py`): `fetch_song` (yt-dlp gets YouTube's stream, and the thumbnail) → `convert` (ffmpeg, in
   `local_dir()\staging`) → `file_song` (into the library). `job_download` downloads the next song while one is converted
   ([jobs.md](jobs.md#work-beside-the-job)): 3.6 s per song instead of 6.2 (10 songs without Deno, 2027-01-01), the same files. With Deno
   about 8 s: yt-dlp then uses addresses YouTube only opens 4-6 s later, and waits for that.
-- A stream in another format than the library's is encoded (m4a / opus: when YouTube has no such stream, or it can't be copied).
 - A song that got another video or a file during the conversion is skipped (`Overtaken`), the job's message says so; one deleted meanwhile is left out.
 - A running download or conversion stops at once on ✕ Stop.
 - ffmpeg is required for downloads ([data-locations.md](data-locations.md#programs)).
+
+## File types
+`services/file_types.py`. The library keeps **mp3** and **opus** (`config.AUDIO_FORMATS`); the setting *Preferred file type* (`Config.audio_format`) is the one
+LibSync makes. A library set to m4a (a former third type) is read as opus.
+
+| From | mp3 | opus |
+|---|---|---|
+| A download | encoded, V0 (`libmp3lame -q:a 0`) | YouTube's opus stream, copied. None there: the best other one, encoded; the song's History says so |
+| An imported mp3 or opus file | stays | stays |
+| Any other import (`tagger.AUDIO_EXTENSIONS`) | encoded, V0 | encoded, 160 kbps |
+| An opus (or old m4a) file of a song | *Convert to mp3* | m4a: *Convert to opus* |
+| An mp3 file of a song | | never converted: *Re-download as opus*, or *Restore opus file* |
+
+- Encoding keeps at most two channels (`_TWO`) and no tags; the tags are written anew.
+- **Changing the setting converts nothing.** Songs with the other type get the label [Format](states.md#audio-file), which is also a filter.
+- **A file that is replaced by its conversion** (`file_types.convert`) must be as long as it was (`SHORTER`): of a damaged file ffmpeg gives the readable
+  start and says that all is well. Refused, the old file stays. Not for `.aac`, whose length is a guess.
+- **Conversions in an import:** `file_types.conversions`, made ahead beside the job ([jobs.md](jobs.md#work-beside-the-job)), in `staging\import`.
 
 ## Power cuts
 Songs, covers and `settings.json` are changed through `safe_files.py`: a copy beside the file (`.libsync-tmp-…`) is written,

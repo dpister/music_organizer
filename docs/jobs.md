@@ -3,7 +3,7 @@
 `services/jobs.py`: three daemon worker threads (lanes), each with its own queue, progress stored in SQLite (`Job`).
 Long work always runs here.
 - **Long lane:** the jobs one after another, as they come.
-- **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `sound`, `duplicates`). They don't wait for a
+- **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `convert`, `sound`, `duplicates`). They don't wait for a
   search, and only one of them uses the processor at a time. Together with the long lane: the bulk lanes (`BULK`).
 - **Quick lane:** a job of one song (`submit_tracks` with one id: a search, a download, a video check) and
   `QUICK_KINDS` (the playlist export, notices, the daily clean-up). They don't wait hours behind a bulk check.
@@ -29,7 +29,7 @@ Long work always runs here.
   run in the next test.
 
 ## Work beside the job
-`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`) and
+`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`), conversions (`app.job_convert`) and
 for the sound of files (`duplicates.check_sound`).
 
 | Stage | Where | May |
@@ -43,6 +43,8 @@ for the sound of files (`duplicates.check_sound`).
   window, hourly limit; `track_scope(before_wait=)`: a song another lane has, so two jobs never wait for each other).
 - ✕ Stop ends the programs (`jobs.help_with`: `check_stop` works in the pool too); the open songs stay as they were, their staging is deleted.
 - A song's failure is that song's: the others go on.
+- **`beside.Ahead`:** only the work is done beside the job, for the next 3 files before the job gets to them, which then waits for the one it is at. For imports
+  (`file_types.conversions`): a file has no song yet, and its import goes online itself.
 
 ## Time left
 In the panel, after the count: "about 14 min left"; a queued job: "takes about 15 min" (`services/time_left.py`).

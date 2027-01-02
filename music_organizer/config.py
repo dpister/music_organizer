@@ -22,7 +22,7 @@ log = logging.getLogger("libsync")
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
-AUDIO_FORMATS = ("mp3", "m4a", "opus")
+AUDIO_FORMATS = ("mp3", "opus")
 OPEN_IN = ("window", "tab")
 LIBRARY_DATA = ".libsync"  # the library's own folder inside the library folder
 DEFAULT_LIBRARY = Path.home() / "Music" / "LibSync Library"
@@ -138,7 +138,7 @@ def prepare_data_dir(path: Path) -> None:
 class Config:
     # Where the one-copy-per-song library lives. Sync this folder to the phone.
     library_root: str = field(default_factory=lambda: str(DEFAULT_LIBRARY))
-    # mp3 = V0 transcode (max compatibility); m4a/opus = keep YouTube's original audio.
+    # The type of the files LibSync makes: mp3 = V0 (plays everywhere), opus = YouTube's sound as it is.
     audio_format: str = "mp3"
     # Folder levels separated by "/" ({category} {group} {artist} {series} {variant} {year}). Empty = every file
     # directly in the library folder. Not on the Settings page: edit <library>/.libsync/settings.json.
@@ -215,6 +215,8 @@ def load_config() -> Config:
     known = {f.name for f in fields(Config)}
     raw = {**{k: v for k, v in library.items() if k not in COMPUTER_FIELDS},
            **{k: v for k, v in local.items() if k in COMPUTER_FIELDS}}
+    if raw.get("audio_format") == "m4a":  # (there was a third type)
+        raw["audio_format"] = "opus"
     return Config(**{k: v for k, v in raw.items() if k in known})
 
 

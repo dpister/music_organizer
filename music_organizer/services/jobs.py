@@ -40,7 +40,7 @@ class JobRefused(Exception):
 
 
 QUICK_KINDS = {"export", "notice", "storage"}  # jobs that are short whatever they are given
-AUDIO_KINDS = {"download", "sound", "duplicates"}  # they work on audio files
+AUDIO_KINDS = {"download", "convert", "sound", "duplicates"}  # they work on audio files
 EXCLUSIVE = {"move", "rename"}  # nothing else runs meanwhile
 
 

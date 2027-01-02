@@ -43,7 +43,9 @@
   {% elif t.cover_source == 'none' %}<span class="step ok alt" title="No cover, chosen by you">No Cover</span>
   {% else %}<span class="step todo" title="No cover could be loaded yet">Missing Cover</span>{% endif %}
 
-  {% if r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">Audio File</button>
+  {% if r.converting %}<span class="step wait">Converting…</span>
+  {% elif r.has_file and r.other_type %}<button type="button" class="step {{ 'ok alt' if r.stuck else 'todo' }}" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="The audio file is {{ r.other_type }}, your library's file type is {{ cfg.audio_format }}: {{ r.file.path }}. Click to show it in the file explorer">Format</button>
+  {% elif r.has_file %}<button type="button" class="step ok" hx-post="/tracks/{{ t.id }}/reveal" hx-swap="none" title="{{ r.file.path }}. Click to show it in the file explorer">Audio File</button>
   {% elif r.queued %}<span class="step wait">Queued…</span>
   {% elif r.dead %}<span class="step off" title="Can't download: the video is gone">Audio File</span>
   {% elif not r.src %}<span class="step off" title="Can't download: the song has no video">Audio File</span>
