@@ -4262,9 +4262,9 @@ def app_tool_wait(name: str = ""):
 
 @app.post("/app/setup-needed")
 def app_setup_needed(request: Request, feature: Annotated[str, Form()], needed: Annotated[bool, Form()]):
-    """"Not needed" / "Needed after all" of an optional feature (services/setup.py): the Library page stops asking
-    for it, Settings still offers it."""
-    if feature not in setup.OPTIONAL:
+    """"Not needed" / "Needed after all" of a feature (services/setup.py): the Library page stops asking for it (but for
+    what is necessary: ffmpeg), Settings still offers it."""
+    if feature not in setup.KEYS:
         raise HTTPException(404, "No such feature")
     c = cfg()
     c.setup_not_needed = [k for k in c.setup_not_needed if k != feature] + ([] if needed else [feature])
@@ -4644,7 +4644,7 @@ def youtube_disconnect():
     return RedirectResponse("/settings?tab=setup", status_code=303)
 
 
-SETTINGS_TABS = {"setup": "Setup", "library": "Library", "names": "Names", "app": "App"}
+SETTINGS_TABS = {"setup": "Setup", "library": "Library", "app": "App", "names": "Names"}
 
 
 @app.get("/settings", response_class=HTMLResponse)

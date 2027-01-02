@@ -83,7 +83,7 @@ The key is stored with the library (`.libsync\settings.json`), so every computer
 ### Private playlists and 18+ videos (optional)
 Export your YouTube cookies to a `cookies.txt` file (from a private browser window, then close it) and enter its path in
 **Settings → Setup → 18+ videos and private playlists**. They are only used where YouTube needs a sign-in. 18+ videos also need
-Deno (**Download it** in Settings) and an age-verified account.
+Deno and an age-verified account. Deno is recommended in any case: **Settings → Setup → Download songs**.
 
 ### Changing your YouTube playlists (optional)
 Deleting, replacing or adding videos in your YouTube playlists needs a sign-in with a Google app you register yourself

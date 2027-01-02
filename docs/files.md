@@ -33,7 +33,7 @@ LibSync makes. A library set to m4a (a former third type) is read as opus.
 - **Conversions in an import:** `file_types.conversions`, made ahead beside the job ([jobs.md](jobs.md#work-beside-the-job)), in `staging\import`.
 
 ## Normalizing
-`services/normalize.py`, `metadata/mp3_gain.py`, `metadata/opus_gain.py`. With the setting *Normalize* (`Config.normalize`) songs are brought to `TARGET` = -14 LUFS (how loud a whole song
+`services/normalize.py`, `metadata/mp3_gain.py`, `metadata/opus_gain.py`. With the setting *Normalize songs automatically* (`Config.normalize`) songs are brought to `TARGET` = -14 LUFS (how loud a whole song
 sounds). On in a library LibSync starts (`config.start_library`), off in an older one.
 - **mp3:** every frame has gain values the decoder multiplies by. The same number of steps (1.5 dB each) is added to all of them: nothing is encoded
   again, and subtracted the sound is the same byte for byte. Fewer steps if a value would leave 0-255. Checksums are written anew.

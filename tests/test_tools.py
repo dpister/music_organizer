@@ -266,8 +266,16 @@ def test_what_is_set_up(env, monkeypatch):
     assert not state()["youtube"].unfolded and state()["youtube"].asks
     found["ffmpeg"]["found"] = False
     with TestClient(app) as client:
-        for feature in ("download", "nothing"):  # ffmpeg can't be left out
-            assert client.post("/app/setup-needed", data={"feature": feature, "needed": "false"}).status_code == 404
+        assert client.post("/app/setup-needed", data={"feature": "nothing", "needed": "false"}).status_code == 404
+        found["deno"]["found"] = False
+        client.post("/app/setup-needed", data={"feature": "download", "needed": "false"})
+        assert state()["download"].asks and not state()["download"].can_skip  # ffmpeg can't be left out
+        found["ffmpeg"]["found"] = True  # only Deno is left, which is recommended
+        assert state()["download"].ready and state()["download"].can_skip and not state()["download"].asks
+        client.post("/app/setup-needed", data={"feature": "download", "needed": "true"})
+        assert state()["download"].asks and state()["download"].unfolded and not state()["cookies"].ready
+        found["deno"]["found"] = True
+        assert state()["download"].complete and not state()["download"].asks
         client.post("/app/setup-needed", data={"feature": "youtube", "needed": "false"})
         assert state()["youtube"].not_needed and "youtube" not in _asked(client.get("/").text)
         assert has_action(client.get("/settings").text, "setup_needed")
@@ -280,7 +288,7 @@ def test_what_is_set_up(env, monkeypatch):
         youtube_account._save({"client_id": "ID", "refresh_token": "RT", "problem": "ended", "ended": True})
         assert state()["youtube"].problem and state()["youtube"].unfolded
         html = client.get("/settings/setup-state").text
-        assert "Not working" in html and html.count("hx-swap-oob") == 4 + 4 + 7  # states, buttons, steps
+        assert "Not working" in html and html.count("hx-swap-oob") == 4 + 4 + 8  # states, buttons, steps
     c = load_config()
     c.setup_not_needed = []
     save_config(c)

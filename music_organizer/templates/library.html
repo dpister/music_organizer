@@ -150,7 +150,7 @@
       {% if to_set_up %}<li><strong>Set up</strong> what LibSync needs in <a href="/settings?tab=setup">Settings</a>:
         <ul class="introsetup">
           {% for f in to_set_up %}<li><a href="/settings?tab=setup#setup-{{ f.key }}">{{ f.name }}</a>{{ sm.state(f) }}
-            {% if f.optional %}<form method="post" action="/app/setup-needed" class="inline"><input type="hidden" name="needed" value="false"><button class="link" name="feature" value="{{ f.key }}">{{ N.setup_not_needed }}</button></form>{% endif %}</li>
+            {% if f.can_skip %}<form method="post" action="/app/setup-needed" class="inline"><input type="hidden" name="needed" value="false"><button class="link" name="feature" value="{{ f.key }}">{{ N.setup_not_needed }}</button></form>{% endif %}</li>
           {% endfor %}
         </ul></li>{% endif %}
       <li><strong>Import</strong> songs on the <a href="/import">Import</a> page, from audio files or YouTube playlists.</li>

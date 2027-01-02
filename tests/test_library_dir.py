@@ -343,10 +343,10 @@ def test_settings_page_has_a_tab_per_topic(env):
     from music_organizer.app import app
     with TestClient(app) as client:
         def shown(html):
-            return [t for t in ("setup", "library", "names", "app") if f'data-panel="{t}" hidden' not in html]
+            return [t for t in ("setup", "library", "app", "names") if f'data-panel="{t}" hidden' not in html]
         page = client.get("/settings").text
-        at = [page.index(f'data-panel="{t}"') for t in ("setup", "library", "names", "app")]
-        setup_tab, library_tab, names_tab, app_tab = (page[a:b] for a, b in zip(at, [*at[1:], None]))
+        at = [page.index(f'data-panel="{t}"') for t in ("setup", "library", "app", "names")]
+        setup_tab, library_tab, app_tab, names_tab = (page[a:b] for a, b in zip(at, [*at[1:], None]))
         assert at == sorted(at) and shown(page) == ["setup"]
         assert "Playlist subfolder" in library_tab and 'name="country"' in app_tab and 'name="anime_name_language"' in names_tab
         for name in ("ffmpeg_location", "fpcalc_location", "acoustid_api_key", "cookies_file", "google_client_id"):

@@ -114,7 +114,8 @@ your own Google app (steps in Settings); quota (10 000 units/day) and limits are
 - **7 days:** LibSync can't tell a "Testing" sign-in from a lasting one, so it asks once when 7 days are over
   (`check_ended`, `app.watch_sign_in` looks every 10 minutes and at app start; a new access token, no quota). Still valid:
   not asked again. If Google names an end (`refresh_token_expires_in`), that counts, and Settings shows it.
-- Client ID and secret: the library's `settings.json` ([data-locations.md](data-locations.md)); refresh token: `local_dir()\youtube-account.json`, never
+- Client ID and secret: the library's `settings.json` ([data-locations.md](data-locations.md)); refresh token: `local_dir()\youtube-account.json`, encrypted by
+  Windows for your Windows account on this computer (`protect.py`, DPAPI; one from before 2027-01 at the next start, `protect_sign_in`), never
   in the library, so each computer signs in by itself. *Sign out* deletes and revokes it.
 - Cost: reading 1 unit per 50 entries or videos, insert/delete 50 each: about 100 replaced songs a day ([apis.md](apis.md#limits)).
   The channel and the owners: 1 unit + 1 per 50 playlists.

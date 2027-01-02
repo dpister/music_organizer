@@ -14,7 +14,7 @@ Signing in is optional. You do it with a Google app that you registered yourself
   or delete the song, mark it as local only or remove that mark, and choose in the confirmation window that YouTube changes too, or when you undo such a change and
   tick "Also undo on YouTube". When you merge two songs and tick "Also on YouTube", it puts the kept song's video in
   the place of the other song's in your playlists, and removes the other song's video. Nothing else is changed.
-- **What is stored:** the sign-in (a refresh token), when you signed in, when it ends (if Google says so) and whether it lasts longer than 7 days, the name and id of
+- **What is stored:** the sign-in (a refresh token, encrypted by Windows so that only your Windows account on this computer can read it), when you signed in, when it ends (if Google says so) and whether it lasts longer than 7 days, the name and id of
   your channel, and the ids of your imported playlists with whether they belong to it, in
   LibSync's folder on your computer (`%LOCALAPPDATA%\LibSync`). In a song's History, in your library: which video LibSync
   added to or removed from which of your playlists, and at which position, so that you can undo it. LibSync never sees

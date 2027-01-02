@@ -230,7 +230,7 @@ def test_downloads_do_not_wait_for_a_search(env):
     jobs.submit_tracks("download", "Download", lambda ctx, ids: seen.append("download"), [3, 4])
     jobs.submit("duplicates", "Compare", lambda ctx: seen.append("duplicates"))
     _wait_for(lambda: seen == ["download", "duplicates"])  # one after the other
-    assert jobs.running_label() == "Search"
+    _wait_for(lambda: jobs.running_label() == "Search")  # (the comparison ends a moment after its line)
     go_on.set()
     jobs.wait_idle(5)
 

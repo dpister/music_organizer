@@ -47,9 +47,10 @@ it is gone once all are ready or *Not needed*.
 Tabs by topic (`app.SETTINGS_TABS`), not by where a setting is saved ([data-locations.md](data-locations.md)); where that matters, the page says it.
 - **Setup:** a card per feature (`services/setup.py`), which is what the steps in it make possible: programs, keys, cookies, sign-in. Ready: folded to
   one line. Open by itself: needed (ffmpeg), begun, or not working any more. `#setup-<key>` in the address opens a card.
-  *Not needed* (`Config.setup_not_needed`, only optional ones): the Library page stops asking, also with the fpcalc banner.
+  *Not needed* (`Config.setup_not_needed`, when nothing necessary is left): the Library page stops asking, also with the fpcalc banner.
+  A recommended step (Deno for downloads): the feature is ready without it, but it is asked for until *Not needed*.
   The marks follow each saved setting and the sign-in (`/settings/setup-state`, swapped out of band).
-- **Library:** folder, files. **Names:** languages. **App:** only this computer's.
+- **Library:** folder, files, loudness, file names. **App:** only this computer's. **Names:** languages.
 - A setting is saved when its field changes; there is no Save button.
 
 ## Actions box

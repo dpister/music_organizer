@@ -297,3 +297,31 @@ def test_the_end_google_names_counts_and_an_old_sign_in_is_asked_at_once(google)
     yt.check_ended(CFG)
     who = yt.account(CFG)
     assert len(asked) == 1 and who["signed_in"] and not who.get("outlived")
+
+
+def test_the_sign_in_is_encrypted_by_windows(monkeypatch):
+    """The refresh token is never in the file as plain text; one from before is encrypted at the next start."""
+    def text():
+        return yt._file().read_text("utf-8")
+    yt._save({"client_id": CFG.google_client_id, "refresh_token": "refresh-1", "channel": "Mine"})
+    assert "refresh-1" not in text() and "Mine" in text()
+    who = yt.account(CFG)
+    assert who["refresh_token"] == "refresh-1" and yt.PROTECTED not in who
+    assert yt._update(CFG, "refresh-1", channel="Other") and yt.account(CFG)["channel"] == "Other" and "refresh-1" not in text()
+
+    yt.write_json(yt._file(), {"client_id": CFG.google_client_id, "refresh_token": "refresh-2", "channel": "Old"})
+    assert yt.account(CFG)["refresh_token"] == "refresh-2"
+    yt.protect_sign_in()
+    assert "refresh-2" not in text() and yt.account(CFG)["refresh_token"] == "refresh-2" and yt.account(CFG)["channel"] == "Old"
+    yt.protect_sign_in()  # nothing to do
+    assert yt.account(CFG)["refresh_token"] == "refresh-2"
+
+    for kept in ("not base64!", "AAAA"):  # damaged, or another computer's: not signed in
+        yt.write_json(yt._file(), {"client_id": CFG.google_client_id, yt.PROTECTED: kept})
+        assert yt.account(CFG) is None
+
+    def cannot(_text):
+        raise OSError("no")
+    monkeypatch.setattr(yt, "protect", cannot)
+    yt._save({"client_id": CFG.google_client_id, "refresh_token": "refresh-3"})
+    assert yt.account(CFG)["refresh_token"] == "refresh-3"  # still signed in

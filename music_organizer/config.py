@@ -165,7 +165,7 @@ class Config:
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
-    # What you said you don't need (services/setup.py: "sound", "cookies", "youtube"): the Library page stops asking.
+    # What you said you don't need (services/setup.py: "sound", "cookies", "youtube"; "download": its Deno): the Library page stops asking.
     setup_not_needed: list[str] = field(default_factory=list)
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     # "common" ("Same language as the video title": the name the song videos use, English when tied),

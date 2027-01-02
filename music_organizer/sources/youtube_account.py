@@ -3,7 +3,8 @@
 Google only lets a registered app do that. You register your own (Settings → Setup):
 its client id and secret are in the settings; `auth_url()` sends your browser to Google's sign-in page, Google
 sends it back to /app/youtube/callback with a code, `finish()` turns the code into a refresh token. LibSync never
-sees your password. The token stays on this computer (`local_dir()/youtube-account.json`), never in the library.
+sees your password. The token stays on this computer (`local_dir()/youtube-account.json`), encrypted by Windows
+(`protect.py`), never in the library.
 
 `call()` is the one door to the YouTube Data API.
 """
@@ -12,6 +13,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import secrets
 import threading
 import time
@@ -21,6 +23,9 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 
 from music_organizer.config import HOST, PORT, Config, local_dir, write_json
 from music_organizer.metadata import http
+from music_organizer.protect import protect, unprotect
+
+log = logging.getLogger("libsync")
 
 REDIRECT = f"http://{HOST}:{PORT}/app/youtube/callback"
 AUTH = "https://accounts.google.com/o/oauth2/v2/auth"
@@ -64,7 +69,9 @@ def account(cfg: Config) -> dict | None:
     "lasts": one before it with this Google app did, "soon_closed": you closed the banner that it is about to end}"""
     try:
         data = json.loads(_file().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if kept := data.pop(PROTECTED, ""):
+            data["refresh_token"] = unprotect(kept)
+    except (OSError, ValueError):  # (also: encrypted for another Windows account or computer)
         return None
     return data if data.get("refresh_token") and data.get("client_id") == cfg.google_client_id.strip() else None
 
@@ -132,8 +139,26 @@ def disconnect(cfg: Config) -> None:
             pass
 
 
+PROTECTED = "refresh_token_protected"  # the refresh token as the file has it
+
+
 def _save(data: dict) -> None:
+    try:
+        data = {k: v for k, v in data.items() if k != "refresh_token"} | {PROTECTED: protect(data["refresh_token"])}
+    except OSError as e:  # better a sign-in that works than none
+        log.warning("The YouTube sign-in is kept unencrypted: %s", e)
     write_json(_file(), data)
+
+
+def protect_sign_in() -> None:
+    """Before the app starts: a sign-in from before 2027-01, whose token is in the file as plain text."""
+    with _file_lock:
+        try:
+            data = json.loads(_file().read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if data.get("refresh_token"):
+            _save(data)
 
 
 def _update(cfg: Config, refresh_token: str, **changes) -> dict | None:

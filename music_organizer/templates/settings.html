@@ -41,6 +41,14 @@
             <input name="ffmpeg_location" value="{{ c.ffmpeg_location }}" placeholder="(folder; empty = use PATH or the downloaded copy)"></label>
         </div>
       </div>
+      <div class="setuppart">
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'deno')|first) }}
+        <div class="stack field">
+          <div class="parthead"><strong>Deno</strong><span class="muted small">Only on this computer</span></div>
+          <span class="muted small">Recommended: yt-dlp, which downloads the songs, answers YouTube's JavaScript challenges with it. Most videos still download without it, but yt-dlp calls that outdated, and it can stop working. 18+ videos need it.</span>
+          {{ tool_line('deno', tools.deno) }}
+        </div>
+      </div>
       {{ sm.needed(f) }}
     </div>
   </details>
@@ -93,11 +101,11 @@
         </div>
       </div>
       <div class="setuppart">
-        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'deno')|first) }}
+        {{ sm.mark(f.steps|selectattr('key', 'equalto', 'signed_in_deno')|first) }}
         <div class="stack field">
           <div class="parthead"><strong>Deno</strong><span class="muted small">Only on this computer</span></div>
-          <span class="muted small">Without it, YouTube gives no audio to a signed-in download. Private playlists can be imported without it.</span>
-          {{ tool_line('deno', tools.deno) }}
+          <span class="muted small">Without it, YouTube gives no audio to a signed-in download. Private playlists can be imported without it.
+            {% if not tools.deno.found %}Download it under <a href="#setup-download">Download songs</a>.{% endif %}</span>
         </div>
       </div>
       {{ sm.needed(f) }}
@@ -223,7 +231,15 @@
       <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
       <span class="muted small">What downloads are saved as, and what imported files of other types are converted to (imported mp3 and opus files stay as they are).
         mp3 = plays everywhere. opus = YouTube's own sound.</span></label>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>Loudness</legend>
     <div hx-get="/settings/normalize" hx-trigger="load" hx-swap="outerHTML"></div>
+  </fieldset>
+
+  <fieldset class="box">
+    <legend>File names</legend>
     <label>File name <input name="filename_template" value="{{ c.filename_template }}">
       <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
         {category} {year} {variant_suffix} ("(Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.
@@ -235,19 +251,6 @@
         placeholder="{{ c.filename_template }}"></label>
       {% endfor %}
     </div>
-  </fieldset>
-</div>
-
-<div class="stack setpanel" data-panel="names" {% if tab != 'names' %}hidden{% endif %}>
-  <fieldset class="box">
-    <legend>Languages</legend>
-    <label>Anime names
-      <select name="anime_name_language">
-        {% for value, name in (('common', 'Same language as the video title'), ('english', 'English (Attack on Titan)'),
-                               ('romaji', 'Original, in Latin letters (Shingeki no Kyojin)'), ('native', 'Original script (進撃の巨人)')) %}
-        <option value="{{ value }}" {% if c.anime_name_language == value %}selected{% endif %}>{{ name }}</option>{% endfor %}
-      </select>
-      <span class="muted small">Songs get it at their next database search. A name you chose on the <a href="/names">Names</a> page comes first.</span></label>
   </fieldset>
 </div>
 
@@ -306,6 +309,19 @@
     <p class="muted small">What is in that folder. LibSync cleans it up once a day by itself; your songs aren't in it.</p>
     {% if storage_note %}<span data-once="storage_note" class="small found">{{ storage_note }}</span>{% endif %}
     <div hx-get="/settings/storage" hx-trigger="intersect once" hx-swap="outerHTML" class="muted small">Counting…</div>
+  </fieldset>
+</div>
+
+<div class="stack setpanel" data-panel="names" {% if tab != 'names' %}hidden{% endif %}>
+  <fieldset class="box">
+    <legend>Languages</legend>
+    <label>Anime names
+      <select name="anime_name_language">
+        {% for value, name in (('common', 'Same language as the video title'), ('english', 'English (Attack on Titan)'),
+                               ('romaji', 'Original, in Latin letters (Shingeki no Kyojin)'), ('native', 'Original script (進撃の巨人)')) %}
+        <option value="{{ value }}" {% if c.anime_name_language == value %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select>
+      <span class="muted small">Songs get it at their next database search. A name you chose on the <a href="/names">Names</a> page comes first.</span></label>
   </fieldset>
 </div>
 </form>

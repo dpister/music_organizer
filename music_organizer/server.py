@@ -78,6 +78,11 @@ def _prepare_library() -> int | None:
     if not is_set_up():
         return None  # the welcome page asks where the library is
     try:
+        from music_organizer.sources import youtube_account  # noqa: PLC0415
+        youtube_account.protect_sign_in()
+    except Exception:  # noqa: BLE001 - it works as it is
+        log.exception("Encrypting the YouTube sign-in failed")
+    try:
         library_dir.finish_move()
     except Exception:  # noqa: BLE001 - the old copy stays; nothing is lost
         log.exception("Removing the old copy of a moved library failed")

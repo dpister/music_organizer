@@ -70,7 +70,7 @@ No size limits: what is kept goes [on time](#the-daily-clean-up). On 2027-01-01 
 - Phone sync: exclude `.libsync` (players don't need it; `.nomedia` hides it from Android's media scan).
 
 ## Programs
-ffmpeg (downloads), fpcalc (fingerprints) and Deno (signed-in yt-dlp): the folder set in Settings (not Deno), else
+ffmpeg (downloads), fpcalc (fingerprints) and Deno (recommended for every yt-dlp call, needed for signed-in ones): the folder set in Settings (not Deno), else
 PATH, else a copy downloaded on request (Settings, ffmpeg banner) into `local_dir()\tools\<program>`
 (`services/tools.py`: GitHub release for this computer, SHA-256 required and checked, only the program files extracted,
 an older copy replaced only once the new one starts). `tools.ffmpeg_dir`, `fpcalc_path`, `deno_path`.
