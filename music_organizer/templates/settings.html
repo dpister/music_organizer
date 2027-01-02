@@ -9,7 +9,7 @@
   {% for key, name in tabs.items() %}<a class="tab {% if tab == key %}on{% endif %}" href="?tab={{ key }}" data-tab="{{ key }}">{{ name }}</a>
   {% endfor %}
 </div>
-{% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
+{% if new_library %}<div class="narrow">{% with q=new_library, action="/library/open", back="/settings?tab=library" %}{% include "_new_library.html" %}{% endwith %}</div>{% endif %}
 {# buttons with their own form: a form can't be inside the settings form #}
 <form id="libchange" method="post"></form>
 <form id="shortcuts" method="post" action="/app/shortcuts"><input type="hidden" name="link"></form>
@@ -22,10 +22,11 @@
 <div class="stack setpanel" data-panel="setup" {% if tab != 'setup' %}hidden{% endif %}>
     {% macro tool_line(name, t) -%}
       {% if t.downloaded %}<span class="muted small">{{ icon('check', 'ok') }} Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %} ({{ t.info.date }}){% endif %}</span>
+        {% if t.newer %}<span class="small newer">{{ icon('triangle-alert') }} Update available: {{ t.newer }}</span>{% endif %}
       {% elif t.found %}<span class="muted small">{{ icon('check', 'ok') }} Found{% if t.path %} {{ t.path }}{% endif %}</span>{% endif %}
       {% if tool_job == name %}<span class="small" hx-get="/app/tool-wait?name={{ name }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
       {% elif not t.found or t.downloaded %}<div class="row">
-        <button form="tools" name="name" value="{{ name }}">{{ L.tool_update if t.downloaded else L.tool_download }}</button>
+        <button form="tools" name="name" value="{{ name }}"{% if t.downloaded and t.newer %} class="primary"{% endif %}>{{ L.tool_update if t.downloaded else L.tool_download }}</button>
         <span class="muted small">From {{ t.about }}.</span></div>{% endif %}
     {%- endmacro %}
   {% with f = setup|selectattr('key', 'equalto', 'download')|first %}

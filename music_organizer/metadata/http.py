@@ -128,7 +128,7 @@ SERVICES: dict[str, Service] = {
                            "https://www.googleapis.com/youtube/v3/videos?part=id&id=x"),
     "images": Service("Cover images", "YouTube thumbnails, database covers", "https://i.ytimg.com/generate_204"),
     # rate_limit is not counted against GitHub's limit
-    "github": Service("GitHub", "Downloads of ffmpeg and fpcalc (Settings)", "https://api.github.com/rate_limit"),
+    "github": Service("GitHub", "Downloads of ffmpeg, fpcalc and Deno (Settings), and whether there is a newer version", "https://api.github.com/rate_limit"),
     "archive": Service("Wayback Machine", "What a video was that LibSync never saw before it was gone",
                        "https://archive.org/wayback/available?url=youtube.com"),
     "vocadb": Service("VocaDB", "Producers of songs credited only to a voice synth (Vocaloid)",

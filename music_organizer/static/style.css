@@ -679,6 +679,7 @@ table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax
 .storageline.total { border-top: 1px solid var(--line); padding-top: 12px; }
 .libchange > summary { cursor: pointer; color: var(--muted); }
 .libchange > .stack { margin-top: 12px; }
+#settabs + .narrow { margin-top: 12px; }  /* "Create a new, empty library?" */
 /* Settings → Setup: a card per feature; folded, its line says what is done (also in the Library's introduction) */
 .setupcard { display: block; }
 .setpanel .setupcard { padding: 0; }
@@ -703,6 +704,7 @@ table.library .pipeline .steps { grid-template-columns: repeat(auto-fill, minmax
 .setupbody label.own { font-weight: 400; }
 .setuppart .field > input { margin-left: -3px; }
 .setupneeded:empty { display: none; }
+.newer { color: var(--warn); }
 .introsetup { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 5px; }
 .introsetup > li { display: flex; align-items: center; gap: 4px 14px; flex-wrap: wrap; }
 .newkeys { flex-basis: 100%; }

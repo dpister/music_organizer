@@ -42,9 +42,14 @@ key, address in `launcher.json`): it brings the window back, also while the serv
 ## Logs
 `local_dir()\logs` (`logs.py`): `libsync.log` (server, rotating) and `launcher.log`. Under pythonw stdout/stderr go to the log.
 
+## Packages
+`requirements.txt` pins every package to the version the tests ran with (`tests/test_requirements.py` compares it with what is installed), so an
+install next year gets the same ones. Not pinned: yt-dlp and what it needs, updated daily by the launcher; a pin would hold it back.
+To update: `pip list --outdated`, `pip install -U <package>`, put the new version into `requirements.txt`, run the tests.
+
 ## Install, update, remove
 - `setup.bat` (safe to rerun): finds Python (`py -3.14`, then `python`), makes `.venv` only if its Python is gone (a venv
-  survives a moved folder), always reinstalls `requirements.txt`, then `python -m music_organizer.install`: creates or
+  survives a moved folder), installs exactly the versions in `requirements.txt` ([Packages](#packages)), then `python -m music_organizer.install`: creates or
   repairs LibSync.lnk on the desktop (asked from Windows: OneDrive moves it) and in the Start menu, and every shortcut
   listed in `local_dir()\shortcuts.json`, via `WScript.Shell` from PowerShell. Closes unless something failed.
 - Settings → App → Shortcuts: list, remove, *Make a shortcut here* (any folder). A moved shortcut isn't followed.

@@ -3,11 +3,11 @@
 {% macro state(f, oob=False) %}<span class="setupstate" id="setup-state-{{ f.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>
   <span class="setupsteps small">{% for s in f.steps %}{{ step(s) }}{% endfor %}</span>
   {% if f.problem %}<span class="pill bad">Not working</span>
+  {% elif f.ready and f.update %}<span class="pill warnp">Update available</span>
   {% elif f.ready and not f.asks %}<span class="pill good">Ready</span>
   {% elif f.ready %}<span class="pill warnp">{{ f.steps|rejectattr('done')|map(attribute='name')|join(', ') }} recommended</span>
   {% elif f.not_needed %}<span class="pill">Not needed</span>
   {% elif not f.optional %}<span class="pill warnp">Needed</span>
-  {% elif f.started %}<span class="pill warnp">{{ f.left }} step{{ '' if f.left == 1 else 's' }} left</span>
   {% else %}<span class="pill">Optional</span>{% endif %}</span>{% endmacro %}
 {% macro mark(s, oob=False) %}<span class="stepmark" id="setup-mark-{{ s.key }}"{% if oob %} hx-swap-oob="true"{% endif %}><span class="setupstep {{ 'bad' if s.problem else 'done' if s.done }}" title="{{ "Doesn't work any more" if s.problem else 'Done' if s.done else 'To do' }}">{{ icon('triangle-alert' if s.problem else 'circle-check' if s.done else 'circle') }}</span></span>{% endmacro %}
 {% macro needed(f, oob=False) %}<div class="row setupneeded" id="setup-needed-{{ f.key }}"{% if oob %} hx-swap-oob="true"{% endif %}>

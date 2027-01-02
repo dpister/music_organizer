@@ -10,24 +10,30 @@ r"""ffmpeg, fpcalc and Deno, downloaded on request (Settings → Setup, the "ffm
   taken out of it, into `%LOCALAPPDATA%\LibSync\tools\<tool>` (this computer's: `config.local_dir()`).
 - Where a program is found (`ffmpeg_dir`, `fpcalc_path`): the folder set in Settings, else PATH, else the downloaded
   copy. A download needs no restart: the pages look again each time.
+- Once a week LibSync asks GitHub whether there is a newer version of a downloaded copy (`look_for_updates`); it only
+  says so, you download it.
 """
 from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
 import sys
 import zipfile
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path, PurePosixPath
 
 from music_organizer import procs
-from music_organizer.config import Config, local_dir
+from music_organizer.config import Config, local_dir, write_json
 from music_organizer.metadata import http
 from music_organizer.services import jobs
+
+
+log = logging.getLogger("libsync")
 
 
 class ToolError(RuntimeError):
@@ -130,16 +136,83 @@ def deno_path() -> str | None:
 def status(cfg: Config) -> dict:
     """For the pages: per tool, found or not, and whether the one in use is the downloaded copy."""
     fpcalc = fpcalc_path(cfg.fpcalc_location)
+    known = _known()
     return {
         "ffmpeg": {"found": ffmpeg_dir(cfg) is not None, "downloaded": ffmpeg_from_download(cfg),
-                   "info": downloaded_info("ffmpeg"), "about": TOOLS["ffmpeg"].about},
+                   "info": downloaded_info("ffmpeg"), "newer": update_of("ffmpeg", known), "about": TOOLS["ffmpeg"].about},
         "fpcalc": {"found": fpcalc is not None, "path": fpcalc,
                    "downloaded": fpcalc is not None and fpcalc == str(downloaded("fpcalc") or ""),
-                   "info": downloaded_info("fpcalc"), "about": TOOLS["fpcalc"].about},
+                   "info": downloaded_info("fpcalc"), "newer": update_of("fpcalc", known), "about": TOOLS["fpcalc"].about},
         "deno": {"found": deno_path() is not None, "path": deno_path(),
                  "downloaded": deno_path() is not None and deno_path() == str(downloaded("deno") or ""),
-                 "info": downloaded_info("deno"), "about": TOOLS["deno"].about},
+                 "info": downloaded_info("deno"), "newer": update_of("deno", known), "about": TOOLS["deno"].about},
     }
+
+
+# ---- is there a newer version? ----
+
+LOOK_EVERY = timedelta(days=7)
+FFMPEG_AGE = timedelta(days=90)  # its builds are made every day: a newer one is worth a download after that time
+
+
+def _known_path() -> Path:
+    return tools_dir() / "latest.json"
+
+
+def _known() -> dict:
+    """{"looked": the day of the last complete look, "latest": {tool: {"release", "date"}}}"""
+    try:
+        data = json.loads(_known_path().read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _day(text: str) -> date | None:
+    try:
+        return date.fromisoformat((text or "")[:10])
+    except ValueError:
+        return None
+
+
+def update_of(name: str, known: dict | None = None) -> str:
+    """The newer version of a downloaded copy, as far as the last look knows ("": none)."""
+    known = _known() if known is None else known
+    latest = (known.get("latest") or {}).get(name) or {}
+    mine = downloaded_info(name) if downloaded(name) else {}
+    if not latest.get("release") or not mine.get("release"):
+        return ""
+    if name == "ffmpeg":
+        new, have = _day(latest.get("date")), _day(mine.get("date"))
+        return latest["release"] if new and have and new - have >= FFMPEG_AGE else ""
+    have = _day(mine.get("date"))
+    if latest["release"] == mine["release"] or (have and have > (_day(known.get("looked")) or date.max)):
+        return ""  # (downloaded after the look: it was the latest then)
+    return latest["release"]
+
+
+def updates_due() -> bool:
+    """A week after the last look, if LibSync downloaded anything."""
+    looked = _day(_known().get("looked"))
+    return any(downloaded(n) for n in TOOLS) and (looked is None or not timedelta(0) <= date.today() - looked < LOOK_EVERY)
+
+
+def look_for_updates() -> None:
+    """Ask GitHub for the latest version of each downloaded copy. One that doesn't answer is asked again at the next look
+    (app.watch_updates, an hour later)."""
+    known = _known()
+    latest, all_answered = dict(known.get("latest") or {}), True
+    for name in TOOLS:
+        if not downloaded(name):
+            latest.pop(name, None)
+            continue
+        try:
+            release, asset = latest_asset(TOOLS[name])
+            latest[name] = {"release": release, "date": (asset.get("updated_at") or "")[:10]}
+        except (ToolError, http.ProviderDown, OSError, ValueError) as e:  # offline, no file for this computer
+            log.info("No answer about a newer %s: %s", name, e)
+            all_answered = False
+    write_json(_known_path(), {"looked": date.today().isoformat() if all_answered else known.get("looked", ""), "latest": latest})
 
 
 # ---- the download ----

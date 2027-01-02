@@ -20,6 +20,7 @@ class Step:
     problem: bool = False  # it was done, but doesn't work any more
     here: bool = True      # only on this computer (else: in the library)
     recommended: bool = False  # the feature works without it
+    update: bool = False       # there is a newer version (tools.look_for_updates)
 
 
 @dataclass(frozen=True)
@@ -53,8 +54,8 @@ class Feature:
         return any(s.done or s.problem for s in self.steps)
 
     @property
-    def left(self) -> int:
-        return sum(not s.done for s in self.steps)
+    def update(self) -> bool:
+        return any(s.update for s in self.steps)
 
     @property
     def asks(self) -> bool:
@@ -72,13 +73,16 @@ def features(cfg: Config, tools: dict, account: dict | None) -> list[Feature]:
     def feature(key: str, name: str, *steps: Step, optional: bool = True) -> Feature:
         return Feature(key, name, steps, optional, key in cfg.setup_not_needed)
 
+    def newer(name: str) -> bool:  # (a newer version of a copy that isn't the one in use doesn't matter)
+        return bool(tools[name].get("downloaded") and tools[name].get("newer"))
+
     problem = bool(account and account.get("problem"))
     return [
         # (yt-dlp calls running without Deno outdated, but most videos still download)
-        feature("download", "Download songs", Step("ffmpeg", "ffmpeg", tools["ffmpeg"]["found"]),
-                Step("deno", "Deno", tools["deno"]["found"], recommended=True), optional=False),
+        feature("download", "Download songs", Step("ffmpeg", "ffmpeg", tools["ffmpeg"]["found"], update=newer("ffmpeg")),
+                Step("deno", "Deno", tools["deno"]["found"], recommended=True, update=newer("deno")), optional=False),
         feature("sound", "Recognise songs by their sound",
-                Step("fpcalc", "fpcalc", tools["fpcalc"]["found"]),
+                Step("fpcalc", "fpcalc", tools["fpcalc"]["found"], update=newer("fpcalc")),
                 Step("acoustid", "AcoustID key", bool(cfg.acoustid_api_key.strip()), here=False)),
         feature("cookies", "18+ videos and private playlists",
                 Step("cookies", "YouTube cookies", has_cookies(cfg)),

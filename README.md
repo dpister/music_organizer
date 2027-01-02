@@ -7,7 +7,7 @@ Each song is stored once, kept with consistent names and covers, and saved even 
 - **Install:** install [Python 3.14](https://www.python.org/downloads/) (tick "Add python.exe to PATH"), download
   LibSync, double-click **`setup.bat`**. It makes the Python environment (`.venv`), installs the packages and
   creates the **LibSync** shortcuts on the desktop and in the Start menu (Win key, "LibSync").
-- **Update:** get the new files (`git pull`), run `setup.bat` again (new packages; safe to run any time).
+- **Update:** get the new files (`git pull`), run `setup.bat` again (installs the package versions LibSync was tested with; safe to run any time).
 - **Move the LibSync folder:** move it, run `setup.bat` in the new place: it repairs the shortcuts. Your library
   and its data aren't in this folder, so they aren't affected.
 - **Remove:** double-click **`uninstall.bat`**. It closes LibSync, removes the shortcuts, its notification entry

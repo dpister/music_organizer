@@ -75,6 +75,10 @@ PATH, else a copy downloaded on request (Settings, ffmpeg banner) into `local_di
 (`services/tools.py`: GitHub release for this computer, SHA-256 required and checked, only the program files extracted,
 an older copy replaced only once the new one starts). `tools.ffmpeg_dir`, `fpcalc_path`, `deno_path`.
 
+**Newer versions** (`app.watch_updates`, `tools.look_for_updates`): once a week, 10 min after the app start at the earliest, GitHub is asked about the
+downloaded copies; `tools\latest.json` keeps the answer, Settings → Setup says "Update available". Nothing is downloaded by itself. ffmpeg's builds are
+made daily: an update only once the copy is 90 days older. Programs on PATH or in your own folder aren't checked.
+
 ## Deleting user files
 Never delete files LibSync didn't create (m3u: `playlists.M3U_MARKER`). Exceptions you ask for go to the Recycle Bin
 (`recycle.py`): *Delete* on an untracked file, Delete Song without *Keep the file*, an overwritten or unused merged file.

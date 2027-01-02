@@ -262,7 +262,7 @@ def test_what_is_set_up(env, monkeypatch):
         return {f.key: f for f in setup.features(c, found, youtube_account.account(c))}
     found = {name: {"found": True} for name in tools.TOOLS}
     assert [k for k, f in state().items() if f.ready] == ["download"]
-    assert state()["sound"].unfolded and state()["sound"].left == 1  # fpcalc is there, the key isn't
+    assert state()["sound"].unfolded and state()["sound"].optional  # fpcalc is there, the key isn't
     assert not state()["youtube"].unfolded and state()["youtube"].asks
     found["ffmpeg"]["found"] = False
     with TestClient(app) as client:
@@ -282,7 +282,7 @@ def test_what_is_set_up(env, monkeypatch):
         client.post("/app/setup-needed", data={"feature": "youtube", "needed": "true"})
         assert state()["youtube"].asks and "youtube" in _asked(client.get("/").text)
         client.post("/settings", data={"acoustid_api_key": "K", "google_client_id": "ID", "google_client_secret": "S"})
-        assert state()["sound"].ready and state()["youtube"].left == 1
+        assert state()["sound"].ready and not state()["youtube"].ready
         youtube_account._save({"client_id": "ID", "refresh_token": "RT"})
         assert state()["youtube"].ready
         youtube_account._save({"client_id": "ID", "refresh_token": "RT", "problem": "ended", "ended": True})
@@ -296,6 +296,54 @@ def test_what_is_set_up(env, monkeypatch):
     del old["setup_not_needed"]
     local_settings_path().write_text(json.dumps(old | {"fpcalc_banner_hidden": True}), "utf-8")
     assert load_config().setup_not_needed == ["sound"]  # its "Don't show again" of before
+
+
+def _have(name, release, day):
+    folder = tools.tools_dir() / name
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / tools.TOOLS[name].exe).write_bytes(b"x")
+    (folder / tools.VERSION_FILE).write_text(json.dumps({"release": release, "date": day}), "utf-8")
+
+
+def test_a_newer_version_of_a_downloaded_program_is_offered(env, monkeypatch):
+    """Asked once a week, only for copies LibSync downloaded; what didn't answer is asked again. Nothing is downloaded."""
+    from datetime import date, timedelta
+
+    from music_organizer.app import app
+    monkeypatch.setattr(tools.shutil, "which", lambda name: None)
+    today = date.today()
+    day = lambda n: (today - timedelta(days=n)).isoformat()  # noqa: E731
+    asked, down = [], ["fpcalc"]
+    latest = {"ffmpeg": "Auto-Build new", "fpcalc": "v2", "deno": "v3.1"}
+
+    def asset(tool):
+        asked.append(tool.name)
+        if tool.name in down:
+            raise OSError("offline")
+        return latest[tool.name], {"updated_at": day(0) + "T10:00:00Z"}
+    monkeypatch.setattr(tools, "latest_asset", asset)
+    assert not tools.updates_due()  # nothing downloaded: nobody is asked
+    _have("deno", "v3.0", day(20)), _have("fpcalc", "v2", day(20)), _have("ffmpeg", "Auto-Build old", day(20))
+    assert tools.updates_due()
+    tools.look_for_updates()
+    assert sorted(asked) == ["deno", "ffmpeg", "fpcalc"] and tools.updates_due()  # fpcalc didn't answer
+    down.clear()
+    tools.look_for_updates()
+    assert not tools.updates_due()
+    assert [tools.update_of(n) for n in ("deno", "fpcalc", "ffmpeg")] == ["v3.1", "", ""]  # (a build 20 days newer: no)
+    with TestClient(app) as client:
+        page = client.get("/settings").text
+        assert "Update available: v3.1" in page and page.count("Update available:") == 1
+        assert ">Update available<" in client.get("/settings/setup-state").text
+    _have("ffmpeg", "Auto-Build old", day(100))
+    assert tools.update_of("ffmpeg") == "Auto-Build new"
+    _have("deno", "v3.1", day(0))  # downloaded
+    assert tools.update_of("deno") == ""
+    known = json.loads(tools._known_path().read_text("utf-8"))
+    tools.write_json(tools._known_path(), known | {"looked": day(7)})
+    assert tools.updates_due()
+    _have("deno", "v3.2", day(1))  # downloaded after the last look, when a newer one was out
+    assert tools.update_of("deno") == ""
 
 
 def test_the_library_page_names_each_missing_program(env, monkeypatch):

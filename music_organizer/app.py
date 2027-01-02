@@ -114,6 +114,7 @@ async def lifespan(_app: FastAPI):
     closing = threading.Event()
     threading.Thread(target=watch_sign_in, args=(closing,), name="sign-in", daemon=True).start()
     threading.Thread(target=watch_cleanup, args=(closing,), name="clean-up", daemon=True).start()
+    threading.Thread(target=watch_updates, args=(closing,), name="updates", daemon=True).start()
     yield
     closing.set()
     http.save_usage()  # API call counts survive restarts
@@ -146,6 +147,20 @@ def watch_cleanup(closing: threading.Event) -> None:
                 jobs.submit("storage", "Daily clean-up", cleanup.run, quiet=True)
         except Exception:  # noqa: BLE001 - looked at again
             logging.getLogger("libsync").warning("The clean-up couldn't be started", exc_info=True)
+
+
+def watch_updates(closing: threading.Event) -> None:
+    """Once a week: is there a newer version of a downloaded program? (services/tools.py; Settings, Setup says so.)"""
+    wait = CLEANUP_AFTER
+    while not closing.wait(wait):
+        wait = CLEANUP_LOOK
+        try:
+            if tools.updates_due():
+                tools.look_for_updates()
+        except jobs.JobCancelled:  # closing
+            return
+        except Exception:  # noqa: BLE001 - looked at again
+            logging.getLogger("libsync").warning("Newer versions of the programs couldn't be looked up", exc_info=True)
 
 
 app = FastAPI(title="LibSync", lifespan=lifespan)

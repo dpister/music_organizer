@@ -48,6 +48,7 @@ Tabs by topic (`app.SETTINGS_TABS`), not by where a setting is saved ([data-loca
 - **Setup:** a card per feature (`services/setup.py`), which is what the steps in it make possible: programs, keys, cookies, sign-in. Ready: folded to
   one line. Open by itself: needed (ffmpeg), begun, or not working any more. `#setup-<key>` in the address opens a card.
   *Not needed* (`Config.setup_not_needed`, when nothing necessary is left): the Library page stops asking, also with the fpcalc banner.
+  Shown in the folded line too: *Update available* ([data-locations.md](data-locations.md#programs)).
   A recommended step (Deno for downloads): the feature is ready without it, but it is asked for until *Not needed*.
   The marks follow each saved setting and the sign-in (`/settings/setup-state`, swapped out of band).
 - **Library:** folder, files, loudness, file names. **App:** only this computer's. **Names:** languages.
