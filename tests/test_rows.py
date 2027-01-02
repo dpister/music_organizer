@@ -1,6 +1,7 @@
 """The library page and the other big pages: rows built in bulk, the light poll, rows while scrolling, buttons that
 only start a job (docs/pages.md)."""
 import time
+from dataclasses import replace
 
 from conftest import has_action, make_mp3, step
 from fastapi.testclient import TestClient
@@ -9,7 +10,7 @@ from sqlmodel import select
 
 import music_organizer.app as app_module
 from music_organizer.app import app
-from music_organizer.config import load_config
+from music_organizer.config import load_config, save_config
 from music_organizer.db.models import Action, AudioFile, DuplicatePair, Playlist, PlaylistEntry, Source, Track, Untracked, utcnow
 from music_organizer.services import edits, history, jobs, rows, untracked, videos
 from music_organizer.services.library import audio_file_for, playlists_of, preferred_source
@@ -385,3 +386,19 @@ def test_number_at_library_is_unresolved_or_not_downloaded(env, session, monkeyp
         app_module._library_kept = (*app_module._library_kept[:2], 0.0, app_module._library_kept[3])  # (worked out at once)
         page = client.get("/jobs").text  # the jobs panel keeps it up to date
         assert 'title="1 song with an unresolved state or not downloaded">1<' in page and 'id="library-badge" class="navcount" hx-swap-oob="true"' in page
+
+
+def test_numbers_follow_the_file_type_setting_at_once(env, session, monkeypatch):
+    """The Format label comes from a setting: changing it writes nothing to the database."""
+    monkeypatch.setattr(app_module, "_library_kept", None)
+    make_mp3(load_config().library_path / "1.mp3")
+    session.add(Track(id=1, title="Song", user_approved=True, data_approved=True, cover_source="none"))
+    session.flush()
+    session.add_all([Source(track_id=1, external_id="v1", url="https://youtu.be/v1", last_checked=utcnow()),
+                     AudioFile(track_id=1, path="1.mp3")])
+    session.commit()
+    with TestClient(app) as client:
+        for file_type, n in (("mp3", 0), ("opus", 1), ("mp3", 0)):
+            save_config(replace(load_config(), audio_format=file_type))
+            assert app_module.library_count() == n
+            assert client.get("/library-state").json()["counts"]["fix"] == n

@@ -700,30 +700,31 @@ def silent_services() -> dict[str, str]:
 
 
 
-_library_kept: tuple[int, float, float, int] | None = None  # (version of its tables, when, how long it took, the number)
+# ((version of its tables, the settings), when, how long it took, the number)
+_library_kept: tuple[tuple[int, Config], float, float, int] | None = None
 LIBRARY_TABLES = (*UNTRACKED_TABLES, "duplicatepair")
 
 
 def library_count() -> int:
     """The number at "Library" in the navigation bar: songs under Unresolved state or Not downloaded (one that
     is both counts once). On every page and with the jobs panel
-    every 2 s: worked out again after a write to a table it reads, or after STATE_KEPT_FOR (a file deleted outside
-    the app); while a job writes all the time, at most a tenth of the time goes into it."""
+    every 2 s: worked out again after a write to a table it reads, a changed setting (the file type: Format), or after
+    STATE_KEPT_FOR (a file deleted outside the app); while a job writes all the time, at most a tenth of the time goes into it."""
     global _library_kept
     if not is_set_up() or library_dir.in_use_warning or db_session._engine is None:
         return 0
-    writes, start = rows_service.changes.version(*LIBRARY_TABLES), time.monotonic()
+    c, writes, start = cfg(), rows_service.changes.version(*LIBRARY_TABLES), time.monotonic()
     if _library_kept is not None:
-        kept, at, took, n = _library_kept
-        if start - at < (STATE_KEPT_FOR if kept == writes else 10 * took):
+        (kept, settings), at, took, n = _library_kept
+        if settings == c and start - at < (STATE_KEPT_FOR if kept == writes else 10 * took):
             return n
     with Session(get_engine()) as s:
-        c, tracks = cfg(), list(s.exec(select(Track)))
+        tracks = list(s.exec(select(Track)))
         pre, shared = rows_service.prefetch(s, tracks), _shared(s, c)
         views = (_light_view(s, c, t, pre, shared, filename=False) for t in tracks)
         n = sum(any(QUICK_FILTERS[key][1](r) for key in ("fix", "missing")) for r in views)
     now = time.monotonic()
-    _library_kept = (writes, now, now - start, n)
+    _library_kept = ((writes, c), now, now - start, n)
     return n
 
 
@@ -2104,7 +2105,7 @@ def library_more_rows(request: Request, session: SessionDep, q: str = "", playli
                   nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None)
 
 
-_state_kept: dict[tuple, tuple[int, float, dict]] = {}  # the poll's last answers: (seq, when, counts and ids)
+_state_kept: dict[tuple, tuple[tuple[int, Config], float, dict]] = {}  # the poll's last answers: ((seq, settings), when, counts and ids)
 STATE_KEPT_FOR = 30.0  # s; then worked out again even without a change (a file deleted outside the app)
 
 
@@ -2115,16 +2116,16 @@ def library_state(session: SessionDep, q: str = "", playlist: int | None = None,
     of tabs while checks and downloads run), and the songs changed since `since` (their rows are drawn again; "all":
     a change that can't say which). Builds no row."""
     status = clean_status(status)
-    now = rows_service.changes.seq()
+    c, now = cfg(), rows_service.changes.seq()
     changed = rows_service.changes.since(since) if since >= 0 else []
     key = (q, playlist, status, sort, dir)
     kept = _state_kept.get(key)
-    if kept is None or kept[0] != now or time.monotonic() - kept[1] > STATE_KEPT_FOR:  # (nothing changed: as before)
-        lst = library_list(session, cfg(), q, playlist, status, sort, dir)
+    if kept is None or kept[0] != (now, c) or time.monotonic() - kept[1] > STATE_KEPT_FOR:  # (nothing changed: as before)
+        lst = library_list(session, c, q, playlist, status, sort, dir)
         if len(_state_kept) > 20:
             _state_kept.clear()
-        kept = _state_kept[key] = (now, time.monotonic(), {"counts": {**lst.counts, "filter": len(lst.songs)},
-                                                           "ids": [r["t"].id for r in lst.songs]})
+        kept = _state_kept[key] = ((now, c), time.monotonic(), {"counts": {**lst.counts, "filter": len(lst.songs)},
+                                                                "ids": [r["t"].id for r in lst.songs]})
     return JSONResponse({**kept[2], "seq": now, "changed": changed})
 
 
