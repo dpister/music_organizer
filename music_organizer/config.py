@@ -35,7 +35,7 @@ EXIT_RESTART = 75  # the server's exit code for "start me again" (not 3: Windows
 
 # Saved on this computer (all other fields are saved in the library).
 COMPUTER_FIELDS = frozenset({"library_root", "fpcalc_location", "cookies_file", "cookies_from_browser",
-                             "ffmpeg_location", "open_in", "country"})
+                             "ffmpeg_location", "open_in", "deno_banner_closed", "country"})
 # The keys of services, saved in the library: a new library can take them over (start_library).
 KEY_FIELDS = ("acoustid_api_key", "google_client_id", "google_client_secret")
 # Were this computer's settings until 2027-01: move_keys puts them into the library.
@@ -165,6 +165,7 @@ class Config:
     # Audio fingerprinting: free key from https://acoustid.org/new-application + fpcalc (Chromaprint)
     acoustid_api_key: str = ""
     fpcalc_location: str = ""  # folder or file; empty = on PATH
+    deno_banner_closed: bool = False  # the Library page's "Deno wasn't found" (downloads work without it for now)
     anime_lookup: bool = True  # look up anime OP/ED song + artist in online anime databases
     # "common" ("Same language as the video title": the name the song videos use, English when tied),
     # "romaji" (Shingeki no Kyojin), "english" (Attack on Titan) or "native" (進撃の巨人)

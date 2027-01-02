@@ -28,7 +28,7 @@
         <div class="proghead">
           <div class="setuphead"><strong>{{ 'Deno' if p.key == 'deno' else p.key }}</strong><span class="muted small">{{ p.about }}</span></div>
           {{ sm.program(p) }}
-          {% if tool_job == p.key %}<span class="small" hx-get="/app/tool-wait?name={{ p.key }}" hx-trigger="every 2s" hx-swap="none">Downloading…</span>
+          {% if p.key in coming %}<span class="small" hx-get="/app/tool-wait?name={{ p.key }}" hx-trigger="every 2s" hx-swap="none">Downloading…</span>
           {% elif not t.found or t.downloaded %}<button form="tools" name="name" value="{{ p.key }}" title="From {{ t.about }}"{% if p.newer or p.asked %} class="primary"{% endif %}>{{ L.tool_update if t.downloaded else L.tool_download }}</button>{% endif %}
         </div>
         <span class="muted small">{% if t.downloaded %}Downloaded by LibSync{% if t.info.release %}: {{ t.info.release }}{% endif %}{% if t.info.date %}, on {{ t.info.date }}{% endif %}{% if p.newer %}. New: {{ p.newer }}{% endif %}

@@ -45,6 +45,8 @@ key, address in `launcher.json`): it brings the window back, also while the serv
 ## Packages
 `requirements.txt` pins every package to the version the tests ran with (`tests/test_requirements.py` compares it with what is installed), so an
 install next year gets the same ones. Not pinned: yt-dlp and what it needs, updated daily by the launcher; a pin would hold it back.
+Its update failed on 3 days (`ytdlp_update.py`, `yt-dlp-failed.json`; one that works ends it): a banner on the Library page, not while there is no connection.
+`setup.bat` updates it too (`pip install -U -r`; the pinned ones stay).
 To update: `pip list --outdated`, `pip install -U <package>`, put the new version into `requirements.txt`, run the tests.
 
 ## Install, update, remove

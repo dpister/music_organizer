@@ -57,7 +57,7 @@ The LibSync shortcut, or (for development, with the log in a console) `run.bat` 
 ## Setup (Windows)
 
 ### ffmpeg (needed for downloads)
-Click **Download it** in the "ffmpeg wasn't found" banner, or in **Settings → Setup**. LibSync downloads
+Click **Download it** in the banner on the Library page, or in **Settings → Setup**. LibSync downloads
 yt-dlp's ffmpeg build from GitHub (about 90 MB), checks it and keeps it in `%LOCALAPPDATA%\LibSync\tools`. No
 restart needed. **Update** there gets the latest one.
 

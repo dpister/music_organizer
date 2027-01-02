@@ -435,6 +435,26 @@ def test_a_failed_ytdlp_update_is_tried_again_next_start(local, monkeypatch):
     assert not (local / "yt-dlp-updated.txt").exists()
 
 
+def test_a_ytdlp_update_that_fails_for_days_is_told(local, monkeypatch):
+    """Days count, not starts; one that works ends it."""
+    from music_organizer import ytdlp_update
+    code = [1]
+    monkeypatch.setattr(launcher.procs, "run", lambda args, **kw: subprocess.CompletedProcess(args, code[0], "", "no"))
+    for day in (1, 1, 1, 2, 9):
+        assert not ytdlp_update.banner()
+
+        class Day(date):
+            @classmethod
+            def today(cls, day=day):
+                return cls(2027, 1, day)
+        monkeypatch.setattr(ytdlp_update, "date", Day)
+        launcher.update_ytdlp()
+    assert ytdlp_update.banner()
+    code[0] = 0
+    launcher.update_ytdlp()
+    assert not ytdlp_update.banner()
+
+
 def test_the_window_fits_the_screens_there_are():
     from types import SimpleNamespace as Screen
 

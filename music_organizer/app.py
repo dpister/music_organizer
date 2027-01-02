@@ -32,10 +32,10 @@ from markupsafe import Markup
 from sqlalchemy.orm import object_session
 from sqlmodel import Session, func, select
 
-from music_organizer import install, procs, recycle, safe_files, server
+from music_organizer import install, procs, recycle, safe_files, server, ytdlp_update
 from music_organizer import countries
 from music_organizer.config import (
-    AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, keys_of, local_dir, save_config,
+    AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, PROJECT_ROOT, Config, get_data_dir, is_set_up, load_config, keys_of, local_dir, save_config,
     start_library, windows_country,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
@@ -252,6 +252,9 @@ ACTIONS = {
     "shortcut_here": ("link", "Make a shortcut here"),
     "shortcut_remove": ("x", "Remove this shortcut"),
     "tool_download": ("download", "Download it"),
+    "tools_download": ("download", "Download both"),
+    "app_folder": ("folder-open", "Open LibSync's folder"),
+    "deno_banner_close": ("x", "Close"),
     "db_use_other": ("rotate-ccw", "Use the other one"),
     "db_keep_this": ("check", "Keep this one"),
     "library_new": ("plus", "Create a new, empty library"),
@@ -2081,8 +2084,9 @@ def library(request: Request, session: SessionDep, q: str = "", playlist: int | 
                   more=len(lst.songs) > len(rows),
                   next_offset=len(rows), query=_library_query(request), since=since, offset=0,
                   nothing_yet=not rows and session.exec(select(Track.id).limit(1)).first() is None,
-                  tools=status_of_tools, tool_job=tool_job_running(),
-                  programs=setup.programs(status_of_tools), setup=setup.features(c, status_of_tools, youtube_account.account(c)))
+                  tools=status_of_tools, coming=tools_coming(),
+                  programs=setup.programs(status_of_tools), setup=setup.features(c, status_of_tools, youtube_account.account(c)),
+                  ytdlp_failing=ytdlp_update.banner() and not connection.banner())
 
 
 @app.get("/library-rows", response_class=HTMLResponse)
@@ -4269,7 +4273,7 @@ def app_shortcuts(action: Annotated[str, Form()], folder: Annotated[str, Form()]
 def app_open_folder(which: Annotated[str, Form()]):
     """The "Open" buttons on the Settings page: a folder in Explorer."""
     folders = {"library": cfg().library_path, "data": get_data_dir(), "computer": local_dir(),
-               "logs": local_dir() / "logs"}
+               "logs": local_dir() / "logs", "app": PROJECT_ROOT}
     folder = folders.get(which)
     if folder is None or not folder.exists():
         raise HTTPException(404, "No such folder")
@@ -4277,30 +4281,40 @@ def app_open_folder(which: Annotated[str, Form()]):
     return Response(status_code=204)
 
 
-def tool_job_running() -> str | None:
-    """The tool being downloaded now or waiting for its turn (its button then says so instead of starting a
-    second download)."""
+def tools_coming() -> set[str]:
+    """The programs being downloaded now or waiting for their turn (the page then says so instead of offering it again)."""
     with Session(get_engine()) as s:
         labels = set(s.exec(select(Job.label).where(Job.kind == "tool", Job.status.in_(("queued", "running")))))
-    return next((name for name in tools.TOOLS if f"Download {name}" in labels), None)
+    return {name for name in tools.TOOLS if f"Download {name}" in labels}
 
 
 @app.get("/app/tool-wait")
 def app_tool_wait(name: str = ""):
     """Asked every few seconds by "Downloading…": nothing while the download runs, then the page reloads (so it
     shows the program as found, or the button again after a failure; the jobs panel says why)."""
-    if tool_job_running() == name:
+    if name in tools_coming():
         return Response(status_code=204)
     return Response(status_code=200, headers={"HX-Refresh": "true"})
 
 
+@app.post("/app/close-deno-banner")
+def app_close_deno_banner(request: Request):
+    """Close on the Library page's "Deno wasn't found" (Settings and the introduction still recommend it)."""
+    c = cfg()
+    c.deno_banner_closed = True
+    save_config(c)
+    return RedirectResponse(_back_path(request), status_code=303)
+
+
 @app.post("/app/download-tool")
-def app_download_tool(request: Request, name: Annotated[str, Form()]):
-    """Download ffmpeg / fpcalc into this computer's tools folder (services/tools.py); progress in the jobs panel."""
-    if name not in tools.TOOLS:
+def app_download_tool(request: Request, name: Annotated[list[str], Form()]):
+    """Download ffmpeg / fpcalc / Deno into this computer's tools folder (services/tools.py); progress in the jobs panel."""
+    if any(n not in tools.TOOLS for n in name):
         raise HTTPException(404, "No such program")
-    if tool_job_running() != name:
-        jobs.submit("tool", f"Download {name}", tools.job_download_tool, name)
+    coming = tools_coming()
+    for n in dict.fromkeys(name):
+        if n not in coming:
+            jobs.submit("tool", f"Download {n}", tools.job_download_tool, n)
     return RedirectResponse(_back_path(request), status_code=303)
 
 
@@ -4679,7 +4693,7 @@ def settings_page(request: Request, problem: str = "", tab: str = "setup", short
     tab = "library" if problem or ask_new else tab if tab in SETTINGS_TABS else "setup"
     return render(request, "settings.html", c=c, AUDIO_FORMATS=AUDIO_FORMATS, tools=status,
                   tabs=SETTINGS_TABS, programs=setup.programs(status), setup=setup.features(c, status, account), has_keys=bool(keys_of(c)),
-                  tool_job=tool_job_running(), problem=problem, account=account_view(account), check_account=True,
+                  coming=tools_coming(), problem=problem, account=account_view(account), check_account=True,
                   ENABLE_API=youtube_account.ENABLE_API, computer_country=countries.label(windows_country()),
                   countries=countries.labels(),
                   library_data=LIBRARY_DATA, computer_dir=local_dir(), shortcuts=install.made(),

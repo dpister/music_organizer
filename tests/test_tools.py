@@ -183,7 +183,7 @@ def test_settings_and_banner_offer_the_download_and_start_it(env, tmp_path, gith
     github["release_fn"](ffmpeg_zip(tmp_path), FFMPEG_ZIP)
     with TestClient(app) as client:
         page = client.get("/").text
-        assert 'action="/app/download-tool"' in page and "Download it" in page
+        assert 'action="/app/download-tool"' in page and has_action(page, "tools_download")
         settings = client.get("/settings?tab=setup").text
         assert settings.count('form="tools" name="name"') == 3  # ffmpeg, fpcalc and Deno
         r = client.post("/app/download-tool", data={"name": "ffmpeg"}, headers={"referer": "http://x/?status=fix"},
@@ -315,9 +315,9 @@ def test_a_newer_version_of_a_downloaded_program_is_offered(env, monkeypatch):
         page = client.get("/settings").text
         assert "New: v3.1" in page and page.count(">Update available<") == 1
         assert ">Update available<" in client.get("/settings/setup-state").text
-        assert "Updates available" in client.get("/").text
+        assert "Updates are available" in client.get("/").text
         _have("deno", "v3.1", day(0))  # updated
-        assert "Updates available" not in client.get("/").text
+        assert "Updates are available" not in client.get("/").text
     _have("ffmpeg", "Auto-Build old", day(100))
     assert tools.update_of("ffmpeg") == "Auto-Build new"
     _have("deno", "v3.1", day(0))  # downloaded
@@ -335,11 +335,47 @@ def test_the_library_page_names_what_is_missing(env, monkeypatch):
     monkeypatch.setattr(tools.shutil, "which", lambda name: None)
     with TestClient(app) as client:
         page = client.get("/").text
-        assert "ffmpeg (needed) and Deno (recommended)" in _intro(page) and "ffmpeg wasn't found" in page
+        assert "ffmpeg (needed) and Deno (recommended)" in _intro(page) and "ffmpeg and Deno weren't found" in page
         assert re.findall(r"#setup-(\w+)", _intro(page)) == ["programs", "sound", "cookies", "youtube"]
         assert "fpcalc wasn't found" not in page and client.get("/settings").text.count('form="tools" name="name"') == 3
         monkeypatch.setattr(tools.shutil, "which", lambda name: f"C:/bin/{name}.exe")
         assert "<strong>Set up</strong>" not in _intro(client.get("/").text)
+
+
+def test_the_banner_for_ffmpeg_and_deno(env, monkeypatch):
+    from music_organizer.app import app
+    from music_organizer.config import load_config
+    have, sent = set(), []
+    monkeypatch.setattr(tools.shutil, "which", lambda name: f"C:/bin/{name}.exe" if name in have else None)
+    monkeypatch.setattr(jobs, "submit", lambda kind, label, *a, **k: sent.append(label))
+    with TestClient(app) as client:
+        page = client.get("/").text
+        assert "ffmpeg and Deno weren't found" in page and has_action(page, "tools_download") and "close-deno-banner" not in page
+        assert "GitHub" not in page and " MB" not in page
+        client.post("/app/download-tool", data={"name": ["ffmpeg", "deno"]})
+        assert sent == ["Download ffmpeg", "Download deno"]
+        have.add("deno")
+        page = client.get("/").text
+        assert "ffmpeg wasn't found" in page and "close-deno-banner" not in page and not has_action(page, "tools_download")
+        have.clear(), have.add("ffmpeg")
+        page = client.get("/").text
+        assert "Deno wasn't found" in page and "downloads won't work" not in page and "close-deno-banner" in page
+        r = client.post("/app/close-deno-banner", headers={"referer": "http://x/?status=fix"}, follow_redirects=False)
+        assert r.headers["location"] == "/?status=fix" and load_config().deno_banner_closed
+        assert "Deno wasn't found" not in client.get("/").text
+        have.clear()  # ffmpeg missing: always told
+        assert "ffmpeg and Deno weren't found" in client.get("/").text
+
+
+def test_the_banner_for_a_failing_ytdlp_update(env, monkeypatch):
+    from music_organizer import app as app_module, ytdlp_update
+    with TestClient(app_module.app) as client:
+        assert "yt-dlp couldn't be updated" not in client.get("/").text
+        monkeypatch.setattr(ytdlp_update, "banner", lambda: True)
+        page = client.get("/").text
+        assert "yt-dlp couldn't be updated" in page and "setup.bat" in page
+        monkeypatch.setattr(app_module.connection, "banner", lambda: True)
+        assert "yt-dlp couldn't be updated" not in client.get("/").text  # no wonder: no connection
 
 
 def test_no_banner_when_both_are_found(env, monkeypatch):

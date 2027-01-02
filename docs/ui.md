@@ -35,6 +35,9 @@ Server-rendered Jinja2 + HTMX (vendored in `static/`), no JS build. Shared scrip
   ([youtube-account.md](youtube-account.md#units)); a new action that changes YouTube gets its case in `app._youtube_changes`.
 - **Banners with buttons** (`.banner.row`), one banner per message: the whole text is the first element, the buttons
   are at the right edge; a long text wraps beside them.
+- **Library page banners** (`library.html`): ffmpeg and / or Deno not found (Deno alone: *Close*, `Config.deno_banner_closed`), *Updates are available*
+  ([data-locations.md](data-locations.md#programs)), yt-dlp not updated for days ([app-lifecycle.md](app-lifecycle.md#packages)). On every page: no internet
+  connection, the YouTube sign-in, two versions of the database.
 - **Links to other sites** get `target="_blank"` (open in the browser, not the app window).
 - **Forms that reload** keep the scroll position; redirect back to the page with its query (`app._back_to_names`), never a bare URL.
 

@@ -2,16 +2,26 @@
 {% block main_class %} class="wide"{% endblock %}
 {% block content %}
 {% if error %}<div class="banner bad">{{ error }}</div>{% endif %}
-{# The program LibSync can't do without (services/tools.py); the others: the introduction #}
-{% if not tools.ffmpeg.found %}
-  <div class="banner warn row"><span><strong>ffmpeg wasn't found</strong>, so downloads won't work yet.
-    {% if tool_job != 'ffmpeg' %}<span class="muted small">About 90 MB, from yt-dlp's ffmpeg builds on GitHub. Or set its folder in <a href="/settings?tab=setup#setup-programs">Settings</a>.</span>{% endif %}</span>
-    {% if tool_job == 'ffmpeg' %}<span hx-get="/app/tool-wait?name=ffmpeg" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
-    {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="ffmpeg">{{ L.tool_download }}</button></form>{% endif %}</div>
+{# Programs (services/setup.py): what downloads need and don't find; newer versions; yt-dlp's daily update. fpcalc: only Settings #}
+{% set ffmpeg, deno = tools.ffmpeg.found, tools.deno.found %}
+{% if not ffmpeg or not (deno or cfg.deno_banner_closed) %}{% set missing = (['ffmpeg'] if not ffmpeg else []) + (['deno'] if not deno else []) %}
+  <div class="banner warn row"><span>
+    {% if ffmpeg %}<strong>Deno wasn't found.</strong> Downloads work without it for now, but that is outdated and may stop working in the future.
+    {% else %}<strong>{% if deno %}ffmpeg wasn't found{% else %}ffmpeg and Deno weren't found{% endif %}</strong>, so downloads won't work yet.{% endif %}</span>
+    {% set loading = missing|select('in', coming)|list %}
+    {% if loading %}<span hx-get="/app/tool-wait?name={{ loading[0] }}" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
+    {% else %}<form method="post" action="/app/download-tool" class="inline">{% for m in missing %}<input type="hidden" name="name" value="{{ m }}">{% endfor %}<button>{{ L.tools_download if missing|length > 1 else L.tool_download }}</button></form>
+    {% if ffmpeg %}<form method="post" action="/app/close-deno-banner" class="inline"><button>{{ L.deno_banner_close }}</button></form>{% endif %}{% endif %}</div>
 {% endif %}
 {% if programs|selectattr('newer')|list %}{# of the programs LibSync downloaded (tools.look_for_updates) #}
-  <div class="banner warn"><strong>Updates available.</strong> <span class="muted small">See <a href="/settings?tab=setup#setup-programs">Settings → Setup</a>.</span></div>
+  <div class="banner warn"><span><strong>Updates are available</strong> for programs LibSync uses: get them in <a href="/settings?tab=setup#setup-programs">Settings → Setup</a>.</span></div>
 {% endif %}
+{% if ytdlp_failing %}{# ytdlp_update.py #}
+  <div class="banner warn row"><span><strong>yt-dlp couldn't be updated for several days</strong>, so downloads from YouTube may stop working.
+    To fix it, quit LibSync, run <code>setup.bat</code> in LibSync's folder and start LibSync again.</span>
+    <button type="button" hx-post="/app/open-folder" hx-vals='{"which": "app"}' hx-swap="none">{{ L.app_folder }}</button></div>
+{% endif %}
+
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}

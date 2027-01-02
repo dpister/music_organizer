@@ -22,7 +22,7 @@ if not exist .venv\Scripts\python.exe (
 )
 
 echo Installing the packages LibSync needs ^(a minute the first time^)...
-.venv\Scripts\python.exe -m pip install --disable-pip-version-check -q -r requirements.txt
+.venv\Scripts\python.exe -m pip install --disable-pip-version-check -q -U -r requirements.txt
 if errorlevel 1 goto failed
 
 echo Creating the shortcuts...

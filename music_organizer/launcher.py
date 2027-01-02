@@ -28,7 +28,7 @@ from multiprocessing.connection import Client, Listener
 from pathlib import Path
 from types import ModuleType
 
-from music_organizer import logs, procs
+from music_organizer import logs, procs, ytdlp_update
 from music_organizer.config import (
     APP_URL, EXIT_RESTART, LAUNCHER_ENV, load_config, local_dir,
 )
@@ -80,10 +80,15 @@ def update_ytdlp() -> None:
         if r.returncode == 0:
             stamp.parent.mkdir(parents=True, exist_ok=True)
             stamp.write_text(today, encoding="utf-8")
-        else:
-            log.warning("yt-dlp update failed: %s", (r.stderr or r.stdout).strip()[-500:])
+            ytdlp_update.worked()
+            return
+        log.warning("yt-dlp update failed: %s", (r.stderr or r.stdout).strip()[-500:])
     except Exception as e:  # noqa: BLE001 - offline, pip missing...: the installed version is used
         log.warning("yt-dlp update failed: %s", e)
+    try:
+        ytdlp_update.failed()
+    except OSError as e:
+        log.warning("The failed yt-dlp update couldn't be noted: %s", e)
 
 
 def registry_path() -> list[str]:

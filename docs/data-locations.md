@@ -5,7 +5,7 @@ Code: `config.py`, `services/library_dir.py`, `server._prepare_library`, `db/ses
 | Place | `config.` | What |
 |---|---|---|
 | `<library>\.libsync` | `get_data_dir()` | `library.db`, `covers\`, library `settings.json` (formats, templates, categories, noise words, anime names, keys: AcoustID, Google client ID and secret), `backups\`, `in-use.json`. Hidden, with `.nomedia`. Goes wherever the library goes. |
-| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, "Open LibSync in", country), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
+| `%LOCALAPPDATA%\LibSync` | `local_dir()` | `settings.json` (`library_root` and `COMPUTER_FIELDS`: ffmpeg, fpcalc, cookies, "Open LibSync in", country, `deno_banner_closed`), `api_usage.json`, `logs\`, `cache\answers.sqlite` (the databases' answers, [apis.md](apis.md#kept-answers)), `cache\thumbnails\` (of found sources), `staging\`, `tools\`, `webview\`, `window.json`, `launcher.lock/json`, `shortcuts.json`, `youtube-account.json`, `videos-checked.txt`, `yt-dlp-updated.txt`, `yt-dlp-failed.json`, `cleaned-up.txt`, `clear-window-cache.txt`, `history\` (covers and files kept for Undo, 30 days: [history.md](history.md)). |
 
 - `Config` is one object; `load_config` / `save_config` merge and split the two `settings.json`.
 - Each has a spare copy (`settings.json.bak`, `config.write_settings`), read when the file is damaged. This computer's
@@ -72,12 +72,12 @@ No size limits: what is kept goes [on time](#the-daily-clean-up). On 2027-01-01 
 
 ## Programs
 ffmpeg (downloads), fpcalc (fingerprints) and Deno (recommended for every yt-dlp call, needed for signed-in ones): the folder set in Settings (not Deno), else
-PATH, else a copy downloaded on request (Settings, ffmpeg banner) into `local_dir()\tools\<program>`
+PATH, else a copy downloaded on request (Settings, Library page banner) into `local_dir()\tools\<program>`
 (`services/tools.py`: GitHub release for this computer, SHA-256 required and checked, only the program files extracted,
 an older copy replaced only once the new one starts). `tools.ffmpeg_dir`, `fpcalc_path`, `deno_path`.
 
 **Newer versions** (`app.watch_updates`, `tools.look_for_updates`): once a week, 10 min after the app start at the earliest, GitHub is asked about the
-downloaded copies; `tools\latest.json` keeps the answer, Settings → Setup says "Update available", a banner on the Library page "Updates available". Nothing is downloaded by itself. ffmpeg's builds are
+downloaded copies; `tools\latest.json` keeps the answer, Settings → Setup says "Update available", so does a banner on the Library page. Nothing is downloaded by itself. ffmpeg's builds are
 made daily: an update only once the copy is 90 days older. Programs on PATH or in your own folder aren't checked.
 
 ## Deleting user files
