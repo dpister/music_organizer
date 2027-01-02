@@ -419,9 +419,8 @@
           const y = scrollY, tall = bar.offsetHeight;
           const sticks = y + mark.getBoundingClientRect().top - parseFloat(getComputedStyle(bar).top);
           unanchored(change);
-          hold = Math.max(sticks + 1, y - (tall - bar.offsetHeight));  // +1: it still sticks
-          scrollTo(scrollX, hold);
-          holdOn();
+          // Once, then the scrolling goes on: never hold the page here, that blocks whoever keeps scrolling.
+          scrollTo(scrollX, Math.max(sticks + 1, y - (tall - bar.offsetHeight)));  // +1: it still sticks
         }
       }
       toggle.dataset.tip = fold ? toggle.dataset.show : toggle.dataset.hide;
@@ -433,16 +432,8 @@
       if (byHand) localStorage.setItem('actionsHidden', '1'); else localStorage.removeItem('actionsHidden');
       apply();
     });
-    // After the bar folds, the rest of that scroll (a wheel turn, a smooth scroll) stops there: the header
-    // row is just above the first song. The next scroll goes on.
-    let hold = null, holdEnd = 0;
-    const holdOn = () => { clearTimeout(holdEnd); holdEnd = setTimeout(() => hold = null, 250); };
     let queued = false;
     const later = () => {
-      if (hold !== null) {
-        if (scrollY > hold + 1) { scrollTo(scrollX, hold); holdOn(); return; }  // scrollY is rounded
-        if (scrollY < hold - 1) hold = null;
-      }
       if (!queued) { queued = true; requestAnimationFrame(() => { queued = false; apply(true); }); }
     };
     addEventListener('scroll', later, {passive: true});
