@@ -3,6 +3,9 @@
 `services/collector.py`. A search job of several songs never waits for a database that fails now and then: the request goes on
 the service's **waiting list**, the job goes on, and the song is searched again when it is answered. Tests: `tests/test_collector.py`.
 
+- **Why:** in the night of 2027-01-01 MusicBrainz answered 8 of 30 requests (503, the whole site overloaded, not our rate), and VocaDB took 0.1 to 32 s for the same one. Longer
+  timeouts, more retries on the spot and a pause of 5 min didn't help: the next bad spell is longer, and a song that needs three answers in a row rarely gets them. An [outage
+  window](outages.md) would stop 180 songs for one that a few need.
 - **Which services:** those whose answers are kept (`answers.AGES`). Not YouTube, cover images, the Wayback Machine, your YouTube account:
   [outages.md](outages.md).
 - **Which jobs:** `outages.songs(collect=True)`, from `app._searched_songs`: searches, the lookup after choosing a source, follow-ups. A search of

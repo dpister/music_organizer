@@ -46,6 +46,20 @@ normalizing (`app.job_normalize`) and for the sound of files (`duplicates.check_
 - **`beside.Ahead`:** only the work is done beside the job, for the next 3 files before the job gets to them, which then waits for the one it is at. For imports
   (`file_types.conversions`): a file has no song yet, and its import goes online itself.
 
+### What gains from it
+Per song, 32 threads, 187 files (downloads 2026-12-25, the rest 2027-01-01):
+
+| | One at a time | Several at once |
+|---|---|---|
+| Conversion to mp3 | 2.7 s | 2: 1.6 s · 4: 0.64 s · 8: 0.43 s |
+| Loudness | 0.88 s | 6: 0.18 s |
+| Fingerprint (fpcalc) | 0.15 s | 4: 0.05 s · 8: 0.03 s |
+| Video details + transfer | 1.7-2.3 s | nothing: YouTube's limit allows one call per 2.4 s |
+| Rename + tags | 0.025 s | not worth it |
+| Playlist export (all) | 0.2 s in total | not worth it |
+
+So not threaded: several YouTube downloads, tags, renaming, database writes, the export. Searches: [plans/matching-rework.md](plans/matching-rework.md), section 7.
+
 ## Time left
 In the panel, after the count: "about 14 min left"; a queued job: "takes about 15 min" (`services/time_left.py`).
 - **At first** from the seconds per song of earlier jobs of the same function (`Job.task`, `Job.pace`; the slowest of the last

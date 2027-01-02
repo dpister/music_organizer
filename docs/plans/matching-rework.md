@@ -112,11 +112,13 @@ Moved here 2026-12-22: it changes which entries are found, so it belongs with th
 Decided 2026-12-28, if possible. Today an [Incomplete](../states.md#incomplete) song is searched again from the start; kept
 answers make it cheap (`job_check_db`, `fresh=False`). With stages: only the open steps (`Track.incomplete`), e.g. only
 the cover.
+Of less use since 2027-01-01: kept answers take away nearly all calls, and only unanswered requests are asked again ([collector.md](../collector.md)).
 
 ### 7. Several songs at once (performance plan, part 3 item 5)
 Moved here 2026-12-22. A job checks a few songs (3, say) at the same time, each in its own replay unit and thread.
 The services' limits stay shared ([apis.md](../apis.md#limits)): it gains the time a song waits for one service
 while the others are idle, not more calls.
+- Gains less since 2027-01-01: no search waits for a slow database any more ([collector.md](../collector.md)). Measure again first.
 - Worth it only if the calls spread over several services. If nearly every song waits for iTunes, the songs still go
   at iTunes' pace. The log's calls per song tell (after 6, which changes them).
 - The risk is the results, not the code: songs checked one after another learn from each other. A song's check

@@ -53,6 +53,9 @@ every page). One line per part with its size, and the total of `local_dir()`. *C
 | Logs | older files; the ones in use are emptied |
 | Programs, Everything else | no *Clear* |
 
+No size limits: what is kept goes [on time](#the-daily-clean-up). On 2027-01-01 it was 359 MB in all (185 songs): browser data 196 (156 of it cache), programs 106, previews 25
+(about 4 per video), Undo 19, kept answers 7, logs 5. What can grow: previews, and files kept for Undo (about 8 MB each; only those YouTube can't give back).
+
 ## Several computers
 - **In use** (`in-use.json`: computer, pid, since, last_seen; heartbeat every 60 s, stale after 180 s): another computer
   with a fresh marker → a warning page, "Open it here anyway" takes it over. The database isn't touched until settled.

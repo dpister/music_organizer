@@ -40,7 +40,8 @@ sounds). On in a library LibSync starts (`config.start_library`), off in an olde
 - **opus:** the header (`OpusHead`) has one gain value, in 1/256 dB, so a song ends exactly on the target. It depends on the player: RFC 7845 says it should always be
   applied. **With it goes the volume tag** `R128_TRACK_GAIN` / `R128_ALBUM_GAIN` = `tagger.R128` (-5 dB), in every opus file that was looked at, as long as it is normalized:
   MusicBee 3.7.1 ignores the header without a volume tag, and adds 5 dB to what the tag says; so does Poweramp. Together: 0. Tried by ear 2027-01-02 in both, equal to a
-  normalized mp3. MusicBee needs ReplayGain turned on for it. A player that reads the tag without adding 5 dB plays opus 5 dB too quiet.
+  normalized mp3. MusicBee needs ReplayGain turned on for it. A player that reads the tag without adding 5 dB plays opus 5 dB too quiet. [What was tried](#opus-in-the-players).
+- **Why not otherwise:** ffmpeg's `loudnorm` / `volume` would encode the sound again. An mp3 gets no volume tag: a player may ignore it, or add something of its own.
 - **Measured first** (`measure`: ffmpeg's `ebur128`). Within `CLOSE_ENOUGH` = 1 dB a song stays as it is, so a second run changes nothing. A quiet song is turned
   up only until its peak is at -1 dB, and by 12 dB at most; silence stays.
 - **Not understood** (an mp3 from the first frame to the last; an opus file with a wrong checksum or several parts): the file stays as it is, the job names it, `AudioFile.gain_state` says why; not tried again until the song has
@@ -53,6 +54,20 @@ sounds). On in a library LibSync starts (`config.start_library`), off in an olde
   turning the setting on, and `request_normalize` after an import, download, conversion or Undo. Not at app start. After ✕ Stop, Settings offers the rest.
 - **Turned off,** it asks whether to take it back too (`job_normalize_back`).
 - No label and no History entry: like a file's name it follows a setting.
+- Before (187 songs, 2027-01-01): 171 too loud, most near -7 LUFS, 8 fit, 8 too quiet; 157 peaked above 0 dB, where a player may cut the tops off.
+
+### Opus in the players
+Tried by ear 2027-01-02: the same minute of a song, compared with the normalized mp3 (the 5 dB are concluded from it).
+
+| File | MusicBee 3.7.1, ReplayGain on | Poweramp |
+|---|---|---|
+| header gain only | header ignored | equal |
+| header gain + `R128_TRACK_GAIN` 0 | louder (5 dB) | louder (5 dB) |
+| `REPLAYGAIN_TRACK_GAIN` only | louder (5 dB) | equal with ReplayGain on |
+| `R128_TRACK_GAIN` only | louder (5 dB) | louder (5 dB) |
+| **header gain + `R128_TRACK_GAIN` -5 dB** | **equal** | **equal** |
+
+MusicBee's decoder (BASSOPUS) applies the header by itself, MusicBee turns that off. Its volume analysis may write into the header: don't run it on the library.
 
 ## Power cuts
 Songs, covers and `settings.json` are changed through `safe_files.py`: a copy beside the file (`.libsync-tmp-…`) is written,

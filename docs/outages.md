@@ -36,6 +36,7 @@ small question, still work. No outage:
   not by *Search DB* of one song. No window. The songs say "AnisongDB's song search was off".
 - **When it is over** (`http._ranked_end`): AnisongDB says so itself (`/api/ranked_time_status`, asked once per refusal), else the
   schedule (20:30-21:23 in Copenhagen, Chicago and Tokyo; needs `tzdata`), else a new try after `http.DOWN_PAUSE`.
+- The block is there on purpose: AnisongDB's other endpoints (`song_name_autocomplete`, ...) aren't used to get around it.
 - Over before the job ends: its songs come again at the end of it. Else they follow:
 
 ### Follow-up

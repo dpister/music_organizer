@@ -1,8 +1,15 @@
 # Open ideas (not built)
 
 Work in progress: [matching-rework.md](matching-rework.md) (game music, `check_track` / `detect()` as stages that
-don't write, the open code review points; after the full library import).
-Planned: [audio-work.md](audio-work.md) (left: normalizing).
+don't write, the open code review points; after the full library import). Then one complete search of the library, and the [clean-up](#code).
+
+## To try by hand
+Built and tested, but not yet seen in real use:
+- **A download from YouTube** as opus and as mp3 with *Normalize* on, and *Re-download as* the other type.
+- **A bulk download beside a bulk search,** with the page open.
+- **A full search on a bad evening** (databases that fail now and then): how many songs stay *Incomplete*, and do they follow ([collector.md](../collector.md)).
+- **Waiting overnight** ([outages.md](../outages.md#sleep)): whether the computer really stays awake while a job waits for a service.
+- **In the window:** drag and drop, high-DPI scaling, the first start of a fresh WebView2 storage on another PC.
 
 ## Code
 - **Old code clean-up, with a wipe of the History** (after the [matching rework](matching-rework.md), which needs a complete search of the
@@ -15,10 +22,6 @@ Planned: [audio-work.md](audio-work.md) (left: normalizing).
      `cover_thumbnail`, `undone_by > 0`, `action_id is None`), the `.m3u8` clean-up, "hinted before that was kept" in `naming.py`, the fallbacks of
      `verified.py`, the entry-preview route, `is_thumbnail` with an empty source. `_add_missing_columns` stays.
   - The History is also read by `naming.category_is_guess` and `aliases._songs_named_through`: check what they lose.
-
-## Jobs
-- **Waiting overnight** ([outages.md](../outages.md#sleep)): not yet tried whether the computer really stays awake while a
-  job waits for a service.
 
 ## Searches
 - **A service that always fails** (it changed its API: no outage) looks like an outage that never ends: bulk jobs keep
@@ -35,7 +38,8 @@ Planned: [audio-work.md](audio-work.md) (left: normalizing).
 - **Sources from descriptions:** links in a video's description recognised and added to the song's Sources tab.
 
 ## Files
-All of these build on [audio-work.md](audio-work.md). Cutting can't be taken back like the volume: keep the old file for Undo.
+These run [beside the job](../jobs.md#work-beside-the-job). Cutting can't be taken back like [normalizing](../files.md#normalizing): keep the old file for Undo, and measure the
+loudness after the cut.
 - **Silence at the start and end**, cut off. Measured on 120 songs (below -50 dB): at the end more than 2 s in 65, more than 5 s in 12, up
   to 16 s; at the start more than 2 s in 9. Leave about 0.5 s before and 1-2 s after, so fade-outs survive. Pauses
   inside a song stay. To test: cutting an mp3 between frames without encoding it again.
@@ -57,4 +61,3 @@ All of these build on [audio-work.md](audio-work.md). Cutting can't be taken bac
 - A message when port 8765 is used by another program (today the crash box points to the log).
 - An `.exe` (PyInstaller: launcher, server as `LibSync.exe --server`) with an installer (Inno Setup) replacing
   setup.bat / uninstall.bat; open: updating yt-dlp inside it, code signing.
-- Not yet tried in the window: drag and drop, high-DPI scaling, first start of a fresh WebView2 storage on another PC.
