@@ -36,7 +36,7 @@ from music_organizer import install, procs, recycle, safe_files, server
 from music_organizer import countries
 from music_organizer.config import (
     AUDIO_FORMATS, EXIT_RESTART, LIBRARY_DATA, Config, get_data_dir, is_set_up, load_config, local_dir, save_config,
-    windows_country,
+    start_library, windows_country,
 )
 from music_organizer.db.models import utcnow  # noqa: I001
 from music_organizer.db.models import EDITABLE_FIELDS, Action, Alias, AudioFile, Job, Playlist, PlaylistEntry, Source, Track, Untracked
@@ -46,11 +46,12 @@ from music_organizer.export.playlists import export_all
 from music_organizer.importers.files import AlreadyThere, asks_youtube, import_file
 from music_organizer.importers.youtube_playlist import ImportReport, import_entry, import_playlist, snapshot_source
 from music_organizer.metadata.covers import load_origin, normalize_cover, save_cover, saved_thumbnail, source_thumbnails
+from music_organizer.metadata.mp3_gain import GainError
 from music_organizer.metadata import answers, http, musicdb, voices
 from music_organizer.metadata.artists import finalize, split_artists
 from music_organizer.metadata.tagger import AUDIO_EXTENSIONS, read_tags, remove_empty_dirs, render_relative_path
 from music_organizer.metadata.title_parser import BUILTIN_NOISE, OLD_VARIANTS, VARIANT_LABELS, VARIANTS
-from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, file_types, follow_up, history, jobs, library_dir, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
+from music_organizer.services import automatic, beside, cleanup, collector, connection, duplicates, file_types, follow_up, history, jobs, library_dir, normalize, outages, replay, search, search_log, sign_in, storage, time_left, tools, untracked, verified, videos, youtube_units
 from music_organizer.services.edits import EditError, set_field
 from music_organizer.services.library import (
     playlists_of, PlaylistError, add_to_playlist, audio_file_for, create_playlist, delete_playlist, delete_song, file_exists, free_playlist_name,
@@ -195,6 +196,7 @@ ACTIONS = {
     "convert": ("refresh-cw", "Convert to {type}"),
     "redownload": ("download", "Re-download as {type}"),
     "file_restore": ("undo-2", "Restore {type} file"),
+    "normalize": ("music", "Normalize"),  # Settings
     "video_check": ("refresh-cw", "Check Video"),
     "video_find": ("search", "Find another source"),
     "video_more": ("search", "Find more sources"),  # song page: beside video_show
@@ -866,6 +868,7 @@ def after_import(r: ImportReport) -> str:
         jobs.submit_tracks("check", f"Look up {len(r.new_video_ids)} songs with their new video", job_after_pick,
                            r.new_video_ids)
     request_export()
+    request_normalize()
     check_duplicates()
     return msg
 
@@ -1582,6 +1585,7 @@ def job_download(ctx: jobs.JobContext, track_ids: list[int], again: bool = False
                     song.give(fetched)
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
+    request_normalize()
     check_duplicates()
     msg = f"Downloaded {ok}/{len(track_ids)}."
     if skipped:
@@ -1601,7 +1605,7 @@ def job_convert(ctx: jobs.JobContext, track_ids: list[int]) -> str:
     label, batch = ACTION_NAMES["convert"].format(type=c.audio_format), history.new_batch() if len(track_ids) > 1 else ""
 
     def work(job: tuple[Path, str, tuple]) -> Path:
-        return file_types.convert(ffmpeg, job[0], job[0].with_name(f"converted.{c.audio_format}"))
+        return file_types.convert(ffmpeg, job[0], job[0].with_name(f"converted.{c.audio_format}"), c.normalize)
 
     def finish(tid: int, job: tuple[Path, str, tuple], converted: Callable[[], Path]) -> None:
         nonlocal ok
@@ -1641,8 +1645,139 @@ def job_convert(ctx: jobs.JobContext, track_ids: list[int]) -> str:
                 song.give((staging / f"old{path.suffix}", track.title, (f.source_id, f.format)))
     ctx.progress(len(track_ids), len(track_ids), "")
     request_export()
+    request_normalize()
     check_duplicates()
     return f"Converted {ok}/{len(track_ids)} to {c.audio_format}." + (f" Failed: {' | '.join(problems[:8])}" if problems else "")
+
+
+# ---------------- normalizing ----------------
+
+def request_normalize(asked: bool = False) -> None:
+    """After songs got files: those nobody has looked at (services/normalize.py), if the setting is on. Without ffmpeg only if
+    asked, so the job says why it can't."""
+    c = cfg()
+    if not c.normalize or not (asked or ffmpeg_available(c)):
+        return
+    with _session() as s:
+        if s.exec(select(Job.id).where(Job.kind == "normalize", Job.status == "queued")).first():
+            return
+        n = len(normalize.due(s, c))
+    if n:
+        jobs.submit("normalize", f"Normalize {_songs(n)}", job_normalize)
+
+
+def job_normalize(ctx: jobs.JobContext) -> str:
+    """Every song that wasn't looked at yet: its file is measured (a copy, beside the job), then changed."""
+    c, counts, problems = cfg(), Counter(), []
+    if not ffmpeg_available(c):
+        raise DownloadError(file_types.NO_FFMPEG)
+    with _session() as s:
+        track_ids = normalize.due(s, c)
+
+    def finish(tid: int, copy: Path, looked: Callable[[], tuple[int, int]]) -> None:
+        with _session() as s:
+            track, f = s.get(Track, tid), audio_file_for(s, tid)
+            if track is None or f is None or not cfg().normalize:  # (deleted, or turned off meanwhile)
+                return
+            title = track.title
+            try:
+                steps, sound = looked()
+                normalize.change(s, c, track, f, steps, normalize.DONE, sound)
+                s.commit()
+                counts[bool(steps)] += 1
+            except GainError as e:  # it will never work with this file
+                s.rollback()
+                f = audio_file_for(s, tid)
+                f.gain_state = str(e)
+                s.add(f)
+                s.commit()
+                problems.append(f"{title}: {e}")
+            except Exception as e:  # noqa: BLE001 - the others go on; this one is tried again with the next ones
+                s.rollback()
+                problems.append(f"{title}: {str(e)[:120]}")
+
+    def drop(copy: Path) -> None:
+        shutil.rmtree(copy.parent, ignore_errors=True)
+
+    with beside.Work(ctx, normalize.look(file_types.ffmpeg_path(c)), finish, drop, at_once=4, ahead=8) as at_work:
+        for done, tid in enumerate(track_ids):
+            if not cfg().normalize:
+                break
+            with at_work.opening("normalize", tid) as song, _session() as s:
+                track, f = s.get(Track, tid), audio_file_for(s, tid)
+                if track is None or f is None or f.gain_state or not file_exists(c, f):
+                    continue
+                at_work.at(done, len(track_ids), f"{track.artist} - {track.title}")
+                folder = local_dir() / "staging" / "normalize" / str(tid)
+                try:
+                    shutil.rmtree(folder, ignore_errors=True)
+                    folder.mkdir(parents=True)
+                    shutil.copyfile(c.library_path / f.path, folder / "song.mp3")  # (the song's own file stays free: tags, renames)
+                except OSError as e:
+                    problems.append(f"{track.title}: {str(e)[:120]}")
+                    continue
+                song.give(folder / "song.mp3")
+    ctx.progress(len(track_ids), len(track_ids), "")
+    said = [f"{n} {what}" for n, what in ((counts[True], "normalized"), (counts[False], "fit already")) if n]
+    return (f"{', '.join(said)}." if said else "Nothing changed.") + (f" Failed: {' | '.join(problems[:8])}" if problems else "")
+
+
+def job_normalize_back(ctx: jobs.JobContext) -> str:
+    """The setting was turned off: every song as loud as it came."""
+    c, ok, problems = cfg(), 0, []
+    with _session() as s:
+        track_ids = normalize.changed(s, c)
+    for done, tid in enumerate(track_ids):
+        if cfg().normalize:  # (on again)
+            break
+        with jobs.track_scope("normalize", tid, ctx), _session() as s:
+            track, f = s.get(Track, tid), audio_file_for(s, tid)
+            if track is None or f is None or not f.gain or not file_exists(c, f):
+                continue
+            ctx.progress(done, len(track_ids), f"{track.artist} - {track.title}")
+            title = track.title
+            try:
+                normalize.change(s, c, track, f, None, "")
+                s.commit()
+                ok += 1
+            except Exception as e:  # noqa: BLE001 - the others go on
+                s.rollback()
+                problems.append(f"{title}: {str(e)[:120]}")
+    ctx.progress(len(track_ids), len(track_ids), "")
+    return f"{_songs(ok)} as loud as before." + (f" Failed: {' | '.join(problems[:8])}" if problems else "")
+
+
+def normalize_view(session: Session) -> dict:
+    """The setting's box on the Settings page, and what its tick box asks."""
+    c = cfg()
+    todo, done = len(normalize.due(session, c)), len(normalize.changed(session, c))
+    busy = session.exec(select(Job.id).where(Job.kind == "normalize", Job.status.in_(("queued", "running")))).first() is not None
+    ask = Markup("")
+    if not c.normalize and todo:
+        ask = Markup(" data-confirm-tick=\"{}\" data-confirm=\"\"").format(json.dumps(
+            {"title": f"Normalize {_songs(todo)}?", "text": "They become equally loud. You can take it back at any time.", "note": "", "ok": "Normalize", "options": []}))
+    elif c.normalize and done:
+        ask = confirm_attrs("Turn off Normalize?", "New songs keep the loudness they come with.", "", "Turn off",
+                            [confirm_option("take_back", f"Also take it back for {_songs(done)}", ticked=True)]) + Markup(" data-confirm-adds")
+    return {"on": c.normalize, "todo": todo, "busy": busy, "ask": ask}
+
+
+@app.get("/settings/normalize", response_class=HTMLResponse)
+def settings_normalize(request: Request, session: SessionDep):
+    return render(request, "_normalize.html", **normalize_view(session))
+
+
+@app.post("/settings/normalize", response_class=HTMLResponse)
+def set_normalize(request: Request, session: SessionDep, on: Annotated[bool, Form()], take_back: Annotated[bool, Form()] = False):
+    """The setting; on: also starts with the songs nobody has looked at yet."""
+    c = cfg()
+    c.normalize = on
+    save_config(c)
+    if on:
+        request_normalize(asked=True)
+    elif take_back and (n := len(normalize.changed(session, c))):
+        jobs.submit("normalize", f"Take back Normalize for {_songs(n)}", job_normalize_back)
+    return settings_normalize(request, session)
 
 
 # ---------------- view helpers ----------------
@@ -2956,6 +3091,7 @@ def undo_now(session: Session, act: Action, batch: str = "", loaded: history.Loa
         session.rollback()
         logging.getLogger("libsync").warning("Undo of entry %s", act.id, exc_info=True)
         raise history.UndoError(IN_USE if isinstance(e, PermissionError) else f"It didn't work: {str(e)[:200]}") from e
+    request_normalize()  # (a file that comes back may be from before the setting)
     request_export()
     return new
 
@@ -3223,6 +3359,7 @@ def file_after_pick(s: Session, track: Track, c: Config, overwrite: bool = False
         try:
             download_track(s, track, c, force=overwrite, to_bin=True)
             request_export()
+            request_normalize()
             check_duplicates()
         except Exception as e:  # noqa: BLE001 - the file it had is still there
             s.rollback()
@@ -3971,6 +4108,8 @@ def welcome_choose(request: Request, folder: Annotated[str, Form()], new: Annota
         return RedirectResponse("/welcome?" + urlencode({"problem": choice, "folder": folder}), status_code=303)
     if choice == "new" and new != "yes":  # no .libsync\library.db there: ask before starting an empty library
         return welcome_page(request, folder=str(path), ask_new=True)
+    if choice == "new":
+        start_library(path)
     library_dir.set_library_root(path)
     if not server.under_launcher():  # nothing was opened yet: the new place is used from now on
         return RedirectResponse("/", status_code=303)
@@ -4004,6 +4143,8 @@ def library_open(request: Request, folder: Annotated[str, Form()], new: Annotate
         return RedirectResponse("/settings?" + urlencode({"problem": choice}), status_code=303)
     if choice == "new" and new != "yes":
         return RedirectResponse("/settings?" + urlencode({"ask_new": str(path)}), status_code=303)
+    if choice == "new":
+        start_library(path)
     library_dir.set_library_root(path)
     return _restart_into(request)
 

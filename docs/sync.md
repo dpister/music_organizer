@@ -80,6 +80,7 @@ A typed name (or the folder's) that a playlist has already asks too (`import.htm
 - **Types:** mp3 and opus stay what they are; flac, wav, aiff, m4a, aac, ogg and wma are converted to the library's [file type](files.md#file-types). Their tags
   (names, cover, link, `LIBSYNC`; a wav's `LIST INFO` too) are read from the file as it was given. A file ffmpeg can't read, or only in part, isn't imported.
   Converted from the library folder, the old file goes to the Recycle Bin once the song is saved (open in a player: it stays and is listed again).
+- With *Normalize* on, imported files are [normalized](files.md#normalizing).
 - **The warning** (`import.html`: `conversion`; only if something is converted, also inside the other questions): how many songs may lose quality and,
   for files in the library folder, the Recycle Bin.
 - **The file names its video** (`SOURCE_ID`, a YouTube address in a comment, or yt-dlp's `Title [id]` if YouTube

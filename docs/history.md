@@ -33,7 +33,7 @@ with history.action(session, track, "db_wrong"):
 | `local_only` | marked as local only | all |
 | `cover` | `cover_source`, path, hash of the image (both images are kept, also when only the source changed), where an automatic one came from (`covers.origin_of`) | source and image |
 | `video` | `preferred_source_id` | id |
-| `file` | the `AudioFile` row | exists, which source, type |
+| `file` | the `AudioFile` row | exists, which source, type (not its [loudness](files.md#normalizing)) |
 | `source:<id>` | one of the song's sources (the whole row) | its marks: wrong, suggestion, replacement, origin, song |
 | `playlist:<id>` | in the playlist, at which position | in it or not |
 | `state` | bookkeeping: `db_dirty`, `db_edited`, `db_stale`, `db_previews`, name source, `category_source`, `series_id` | (never compared) |

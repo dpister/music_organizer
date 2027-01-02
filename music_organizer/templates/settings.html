@@ -56,6 +56,7 @@
       <select name="audio_format">{% for f in AUDIO_FORMATS %}<option {% if f == c.audio_format %}selected{% endif %}>{{ f }}</option>{% endfor %}</select>
       <span class="muted small">What downloads are saved as, and what imported files of other types are converted to (imported mp3 and opus files stay as they are).
         mp3 = plays everywhere. opus = YouTube's own sound.</span></label>
+    <div hx-get="/settings/normalize" hx-trigger="load" hx-swap="outerHTML"></div>
     <label>File name <input name="filename_template" value="{{ c.filename_template }}">
       <span class="muted small">Fields: {artist} (everyone) {main_artist} (without the remixer) {title} {series} {theme} (OP1, ED2, OST…)
         {category} {year} {variant_suffix} ("(Nightcore)"). <code>{series|artist}</code> = series, or the artist if there is none.

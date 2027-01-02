@@ -899,6 +899,8 @@ def _put_back_file(session: Session, track: Track, old: dict, loaded: Path | Non
         if c in old:
             setattr(f, c, old[c])
     f.path, f.tagged_playlists = rel, ""  # tagged again by sync_track_file
+    from music_organizer.services.file_info import take_gain  # noqa: PLC0415
+    take_gain(f, target)
     session.add(f)
 
 

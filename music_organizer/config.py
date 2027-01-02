@@ -140,6 +140,8 @@ class Config:
     library_root: str = field(default_factory=lambda: str(DEFAULT_LIBRARY))
     # The type of the files LibSync makes: mp3 = V0 (plays everywhere), opus = YouTube's sound as it is.
     audio_format: str = "mp3"
+    # All songs equally loud (services/normalize.py). On in a library LibSync starts (start_library), off in an older one.
+    normalize: bool = False
     # Folder levels separated by "/" ({category} {group} {artist} {series} {variant} {year}). Empty = every file
     # directly in the library folder. Not on the Settings page: edit <library>/.libsync/settings.json.
     folder_template: str = "{category}/{group}"
@@ -236,6 +238,14 @@ def write_settings(path: Path, data: dict) -> None:
     """A settings.json and its spare copy, read when the file is damaged."""
     write_json(path, data)
     write_json(_spare(path), data)
+
+
+def start_library(folder: Path) -> None:
+    """The settings of a new library that differ from those of one without the setting."""
+    path = data_dir_of(folder) / "settings.json"
+    if not path.exists():
+        prepare_data_dir(path.parent)
+        write_settings(path, {"normalize": True})
 
 
 def save_config(cfg: Config) -> None:

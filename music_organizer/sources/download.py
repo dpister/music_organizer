@@ -15,7 +15,7 @@ from music_organizer.db.models import AudioFile, Source, Track
 from music_organizer.importers.youtube_playlist import snapshot_source
 from music_organizer.metadata.covers import cover_origin, fetch_image, normalize_cover, save_cover, youtube_thumbnail_urls
 from music_organizer.metadata.tagger import render_relative_path
-from music_organizer.services import history, jobs
+from music_organizer.services import file_info, history, jobs, normalize
 from music_organizer.services.library import audio_file_for, file_exists, preferred_source, sync_track_file
 from music_organizer.sources.ytdlp import (
     download,
@@ -66,6 +66,7 @@ class Fetched:
     info: dict | None   # None: the kept audio (the source's details came with the search)
     signed_in: bool
     image: bytes | None  # the thumbnail, for a song without a cover
+    normalize: bool = False  # the setting
     converted_from: str = ""  # the video has no opus: what the opus file was made of (convert; the song's History says so)
 
     def copies(self) -> bool:
@@ -179,7 +180,7 @@ def _fetch(session: Session, track: Track, cfg: Config, src: Source, staging: Pa
             raise DownloadError("Download finished but no audio file was produced")
     image = fetch_image([*youtube_thumbnail_urls(src.external_id), (info or {}).get("thumbnail") or ""]) \
         if with_image else None
-    return Fetched(track.id, src.id, audio, staging, cfg.audio_format, ffmpeg_path(cfg), info, signed_in, image)
+    return Fetched(track.id, src.id, audio, staging, cfg.audio_format, ffmpeg_path(cfg), info, signed_in, image, cfg.normalize)
 
 
 def convert(fetched: Fetched) -> Path:
@@ -191,6 +192,8 @@ def convert(fetched: Fetched) -> Path:
         raise DownloadError(str(e)) from e
     if fetched.format == "opus" and not copied:
         fetched.converted_from = f"{fetched.audio.suffix.lstrip('.')}, as the video has no opus"
+    if fetched.normalize:
+        normalize.staged(fetched.ffmpeg, target)
     return target
 
 
@@ -239,6 +242,7 @@ def put_file(session: Session, track: Track, cfg: Config, audio_path: Path, sour
             f.path, f.source_id, f.format, f.bitrate = tmp_rel, source_id, format, bitrate
             f.tagged_playlists = ""
             f.fingerprint = None  # a new file: its sound is taken again at the next search
+            file_info.take_gain(f, lib / tmp_rel)
             session.add(f)
             session.flush()
             sync_track_file(session, track, cfg)

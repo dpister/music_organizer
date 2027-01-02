@@ -3,7 +3,7 @@
 `services/jobs.py`: three daemon worker threads (lanes), each with its own queue, progress stored in SQLite (`Job`).
 Long work always runs here.
 - **Long lane:** the jobs one after another, as they come.
-- **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `convert`, `sound`, `duplicates`). They don't wait for a
+- **Audio lane:** the same for the jobs that work on audio files (`AUDIO_KINDS`: `download`, `convert`, `normalize`, `sound`, `duplicates`). They don't wait for a
   search, and only one of them uses the processor at a time. Together with the long lane: the bulk lanes (`BULK`).
 - **Quick lane:** a job of one song (`submit_tracks` with one id: a search, a download, a video check) and
   `QUICK_KINDS` (the playlist export, notices, the daily clean-up). They don't wait hours behind a bulk check.
@@ -29,16 +29,16 @@ Long work always runs here.
   run in the next test.
 
 ## Work beside the job
-`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`), conversions (`app.job_convert`) and
-for the sound of files (`duplicates.check_sound`).
+`services/beside.py`: while a program works on one song, the job goes on with the next one. Used by downloads (`app.job_download`), conversions (`app.job_convert`),
+normalizing (`app.job_normalize`) and for the sound of files (`duplicates.check_sound`).
 
 | Stage | Where | May |
 |---|---|---|
 | **prepare** | the job's thread | database, online calls; puts the input into `local_dir()\staging\<song id>` |
-| **work** | a pool, `AT_ONCE` = 2, fingerprints 4; never more than half the threads of the processor | one program (`procs.run_stoppable`) on files in staging (fpcalc reads the library's file, 0.15 s). No database, no online call, no library file, no `ctx` |
+| **work** | a pool, `AT_ONCE` = 2, fingerprints and normalizing 4; never more than half the threads of the processor | `procs.run_stoppable` on files in staging (fpcalc reads the library's file, 0.15 s). No database, no online call, no library file, no `ctx` |
 | **finish** | the job's thread | look at the song again, move the file, tags, History, commit |
 
-- At most `AHEAD` = 3 songs (fingerprints 8) are prepared and not finished. Progress and "Stopped after N of M" count finished songs.
+- At most `AHEAD` = 3 songs (fingerprints and normalizing 8) are prepared and not finished. Progress and "Stopped after N of M" count finished songs.
 - A song is the job's own (`track_scope`) from prepare to finish. Before the job waits for long, the open songs are finished (`jobs.will_wait`: outage
   window, hourly limit; `track_scope(before_wait=)`: a song another lane has, so two jobs never wait for each other).
 - ✕ Stop ends the programs (`jobs.help_with`: `check_stop` works in the pool too); the open songs stay as they were, their staging is deleted.

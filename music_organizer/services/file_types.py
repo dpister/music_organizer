@@ -16,7 +16,7 @@ from music_organizer import procs
 from music_organizer.config import AUDIO_FORMATS, Config, local_dir
 from music_organizer.db.models import Action, AudioFile, ChangeLog
 from music_organizer.metadata.tagger import read_tags
-from music_organizer.services import beside, history
+from music_organizer.services import beside, history, normalize
 from music_organizer.services.tools import ffmpeg_dir
 
 STAYS = tuple(f".{f}" for f in AUDIO_FORMATS)
@@ -58,13 +58,15 @@ def _other_sound(path: Path) -> bool:
     return start.startswith(b"OggS") and b"OpusHead" not in start
 
 
-def convert(ffmpeg: str, source: Path, target: Path) -> Path:
-    """encode, of a file that will be replaced by it. A damaged one, of which ffmpeg only got the start: ConversionError."""
+def convert(ffmpeg: str, source: Path, target: Path, normalized: bool = False) -> Path:
+    """encode, of a file that will be replaced by it. normalized: the setting. A damaged one, of which ffmpeg only got the start: ConversionError."""
     encode(ffmpeg, source, target)
     if source.suffix.lower() != ".aac":  # (its length is only a guess)
         before, after = read_tags(source).duration or 0, read_tags(target).duration or 0
         if after < before - SHORTER:
             raise ConversionError(f"only {after:.0f} of its {before:.0f} seconds could be read: it is damaged")
+    if normalized:
+        normalize.staged(ffmpeg, target)
     return target
 
 
@@ -92,7 +94,7 @@ def conversions(cfg: Config, paths: Iterable[Path]) -> Iterator[Callable[[Path],
     def work(path: Path) -> Path:
         if ffmpeg_dir(cfg) is None:
             raise ConversionError(NO_FFMPEG)
-        return convert(ffmpeg, path, names[path])
+        return convert(ffmpeg, path, names[path], cfg.normalize)
     try:
         with beside.Ahead(work, todo) as ahead:
             yield lambda path: functools.partial(ahead.result, path) if path in names else None

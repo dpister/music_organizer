@@ -115,7 +115,7 @@ def import_file(session: Session, cfg: Config, path: Path, report: ImportReport,
         file_info.restore_sources(session, track, info, new)
         if new:
             _restore(session, track, info, tags, path, report)
-    _attach(session, cfg, track, audio_path, "" if converted else rel, audio)
+    _attach(session, cfg, track, audio_path, "" if converted else rel, audio, bool(converted))
     if converted and rel:
         history.after_commit(session, lambda: recycle.recycle(path))  # (open in a player: it stays, and is listed as untracked)
     return track
@@ -200,8 +200,8 @@ def _from_tags(session: Session, cfg: Config, path: Path, tags: FileTags, defaul
     return track
 
 
-def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, audio: str = "") -> None:
-    """audio: the source its sound came from, if the file says that it isn't its video."""
+def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, audio: str = "", made: bool = False) -> None:
+    """audio: the source its sound came from, if the file says that it isn't its video. made: LibSync converted it just now."""
     ext = path.suffix.lower()
     lib = cfg.library_path
     if not rel:
@@ -214,6 +214,7 @@ def _attach(session: Session, cfg: Config, track: Track, path: Path, rel: str, a
         src = file_info.find_source(session, audio)
         f.source_id = src.id if src is not None and src.track_id == track.id else None
     f.bitrate = f.fingerprint = None
+    file_info.take_gain(f, lib / rel, sure=made)
     f.tagged_playlists = ""
     session.add_all([track, f])
     session.flush()

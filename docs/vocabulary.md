@@ -25,6 +25,7 @@ One word per thing. The UI (labels, tooltips, messages, job names) and the docs 
 | mp3 or opus: what a song's file is, and what the library makes | **file type**; the setting *Preferred file type* | `Config.audio_format`, `AudioFile.format`, `file_types` | codec, audio format (UI) |
 | A song whose file doesn't have the library's file type | **Format** (label, filter) | `other_type`, label `format` | wrong format |
 | Making a file of another type from the song's own file, without a download | **convert**, *Convert to mp3* | `job_convert`, `file_types.convert` | transcode, encode (UI, for the action) |
+| Making songs equally loud without encoding them again | **normalize**, the setting *Normalize* | `Config.normalize`, `normalize`, `mp3_gain`, `AudioFile.gain` | even volume, volume, ReplayGain (that is a tag) |
 | Who uploaded a source | **channel** | `Source.uploader` (yt-dlp's name) | uploader (UI) |
 | A database search of a song (`app.run_check`) | **search**, *Search DB* | check (`check_track`, `job_check_db`, `db_checked_at`) | check (UI, for a search) |
 | A video YouTube never answered about: it may be gone | **Couldn't verify** (label) | `videos.unchecked` | unchecked, unverified (UI; those are names) |

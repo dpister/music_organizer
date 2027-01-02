@@ -164,6 +164,8 @@ class AudioFile(SQLModel, table=True):
     size: int | None = None
     fingerprint: str | None = None
     tagged_playlists: str = ""  # last value written to the PLAYLISTS tag
+    gain: float = 0.0  # normalized: by how many dB it was made louder (services/normalize.py)
+    gain_state: str = ""  # "": not looked at; "ok"; else why it can't be normalized
     created_at: datetime = Field(default_factory=utcnow)
 
 

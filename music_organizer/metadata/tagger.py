@@ -9,6 +9,7 @@ from typing import Any, Callable
 from mutagen import MutagenError
 from mutagen.aac import AAC
 from mutagen.aiff import AIFF
+from mutagen.apev2 import APENoHeaderError, APEv2
 from mutagen.asf import ASF
 from mutagen.flac import FLAC, Picture
 from mutagen.id3 import APIC, COMM, ID3, TALB, TCON, TDRC, TIT1, TIT2, TPE1, TXXX, ID3NoHeaderError
@@ -292,6 +293,41 @@ class TagData:
     playlists: list[str]
     cover_jpeg: bytes | None = None
     info: str = ""  # services/file_info.py
+
+
+def write_mark(path: Path, info: str) -> None:
+    """Only the LIBSYNC tag, into an mp3 that isn't in the library yet."""
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = ID3()
+    tags.add(TXXX(encoding=3, desc="LIBSYNC", text=info))
+    tags.save(path, v2_version=3)
+
+
+_VOLUME = re.compile(r"(?i)(replaygain|mp3gain)_")
+
+
+def remove_volume_tags(path: Path) -> None:
+    """What other programs wrote about an mp3's loudness: wrong once it is normalized, and players add it to the sound.
+    (write_tags takes out those in TXXX.)"""
+    try:
+        tags = ID3(path)
+    except ID3NoHeaderError:
+        tags = None
+    if tags is not None and any(tags.getall(key) for key in ("RVA2", "RVAD", "RGAD")):
+        for key in ("RVA2", "RVAD", "RGAD"):
+            tags.delall(key)
+        tags.save(path, v2_version=3)
+    try:
+        ape = APEv2(path)
+    except APENoHeaderError:
+        return
+    wrong = [key for key in ape.keys() if _VOLUME.match(key)]
+    for key in wrong:
+        del ape[key]
+    if wrong:
+        ape.save(path) if len(ape) else ape.delete(path)
 
 
 Save = Callable[[Path], Any]  # writes the prepared tags into a file

@@ -4,6 +4,7 @@ deleted and is imported again from its file is the song it was.
 {"v": 1,
  "audio": "youtube:<id>",      the source the sound came from, if it isn't the song's video (SOURCE_ID)
  "sources": [{"id": ..., "title", "channel", "length", "origin", "replacement", "state", "reason", "url"}],
+ "gain": -7.5,                 normalized: by how many dB the file was made louder (services/normalize.py)
  "song": {...}}                the columns in KEPT that aren't empty: Info, hints, locks, approvals, database entry
 
 `pack` writes it (library.tag_data_for), `unpack` reads it, `restore_sources` / `restore_song` apply it (importers/files.py).
@@ -13,6 +14,7 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
 from typing import Any
 
 from sqlmodel import Session, select
@@ -53,6 +55,8 @@ def pack(session: Session, track: Track, video: Source | None, f: AudioFile | No
         sources.append({k: v for k, v in about.items() if v})
     if sources:
         info["sources"] = sources
+    if f is not None and (f.gain or f.gain_state == "ok"):
+        info["gain"] = f.gain
     info["song"] = {k: v for k in KEPT if (v := getattr(track, k))}
     return json.dumps(info, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
 
@@ -69,6 +73,26 @@ def unpack(text: str) -> dict[str, Any]:
     return {"audio": _text(info.get("audio")), "song": song if isinstance(song, dict) else {},
             "sources": [u for u in (sources if isinstance(sources, list) else [])
                         if isinstance(u, dict) and _ID.fullmatch(_text(u.get("id")))]}
+
+
+def said_gain(path: Path) -> tuple[float | None, bool]:
+    """(by how many dB the file says that it was made louder, None: it has no LIBSYNC tag; whether it was looked at)."""
+    from music_organizer.metadata.tagger import read_tags  # noqa: PLC0415
+    try:
+        text = read_tags(path).info
+        said = json.loads(text).get("gain") if text else None
+    except Exception:  # noqa: BLE001 - no mark that can be read
+        return None, False
+    if isinstance(said, (int, float)) and not isinstance(said, bool) and abs(said) <= 200:
+        return float(said), True
+    return (0.0 if text else None), False
+
+
+def take_gain(f: AudioFile, path: Path, sure: bool = True) -> None:
+    """A song gets another file: what was done to its loudness, as the file says it. sure: LibSync made it or had it; else another
+    program may have changed it since, so it is looked at again."""
+    said, known = said_gain(path)
+    f.gain, f.gain_state = said or 0.0, "ok" if known and sure else ""
 
 
 def youtube_ids(info: dict[str, Any]) -> list[str]:

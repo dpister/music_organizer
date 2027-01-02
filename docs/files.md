@@ -32,6 +32,24 @@ LibSync makes. A library set to m4a (a former third type) is read as opus.
   start and says that all is well. Refused, the old file stays. Not for `.aac`, whose length is a guess.
 - **Conversions in an import:** `file_types.conversions`, made ahead beside the job ([jobs.md](jobs.md#work-beside-the-job)), in `staging\import`.
 
+## Normalizing
+`services/normalize.py`, `metadata/mp3_gain.py`. With the setting *Normalize* (`Config.normalize`) songs are brought to `TARGET` = -14 LUFS (how loud a whole song
+sounds). On in a library LibSync starts (`config.start_library`), off in an older one. mp3 only so far; opus: [plans/audio-work.md](plans/audio-work.md#f-normalizing).
+- **How:** every frame of an mp3 has gain values the decoder multiplies by. The same number of steps (1.5 dB each) is added to all of them: nothing is encoded
+  again, and subtracted the sound is the same byte for byte. Fewer steps if a value would leave 0-255. Checksums are written anew.
+- **Measured first** (`measure`: ffmpeg's `ebur128`). Within `CLOSE_ENOUGH` = 1 dB a song stays as it is, so a second run changes nothing. A quiet song is turned
+  up only until its peak is at -1 dB, and by 12 dB at most; silence stays.
+- **Not understood from the first frame to the last:** the file stays as it is, the job names it, `AudioFile.gain_state` says why; not tried again until the song has
+  another file. ffmpeg couldn't measure it: tried again with the next songs.
+- **Remembered in the file** (`gain` in its `LIBSYNC` tag, in dB) and in `AudioFile.gain`. Every file that becomes a song's brings its own value (`file_info.take_gain`:
+  download, conversion, Undo, import), and the file is believed rather than the database. An imported file is measured even with the mark.
+- **Volume tags** of other programs (ReplayGain, mp3gain, `RVA2`, `RVAD`, `RGAD`) are taken out of a normalized file (`tagger.remove_volume_tags`): they are wrong then, and a
+  player would add them.
+- **When:** downloads and conversions in staging, before the file is in the library (`staged`). The others by `app.job_normalize`, for every song without `gain_state`:
+  turning the setting on, and `request_normalize` after an import, download, conversion or Undo. Not at app start. After ✕ Stop, Settings offers the rest.
+- **Turned off,** it asks whether to take it back too (`job_normalize_back`).
+- No label and no History entry: like a file's name it follows a setting.
+
 ## Power cuts
 Songs, covers and `settings.json` are changed through `safe_files.py`: a copy beside the file (`.libsync-tmp-…`) is written,
 forced to the disk (`fsync`) and swapped in, so a power cut leaves the old or the new file.
@@ -63,7 +81,7 @@ Templates in the library's `settings.json` (`Config`), rendered by `tagger.rende
 - Ordinary tags: title, artist, series (album), category (genre), year, version, playlists (`PLAYLISTS` / Grouping,
   joined by "; "), cover.
 - The link: `SOURCE_ID` (`youtube:<id>`) and the address in the comment: the song's video.
-- `LIBSYNC` (JSON, `services/file_info.py`): the source the sound came from (if not the song's video); the song's
+- `LIBSYNC` (JSON, `services/file_info.py`): the source the sound came from (if not the song's video); what [normalizing](#normalizing) changed; the song's
   sources with title, channel, length, state (original, replacements, merged; not suggestions or wrong ones); Info,
   hints, locks, automatic values, approvals, open fields, database entry, rejected entries, whose cover it is. A new `Track` column you set or the app
   concludes belongs in `file_info.KEPT`.
