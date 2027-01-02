@@ -77,7 +77,7 @@ PATH, else a copy downloaded on request (Settings, ffmpeg banner) into `local_di
 an older copy replaced only once the new one starts). `tools.ffmpeg_dir`, `fpcalc_path`, `deno_path`.
 
 **Newer versions** (`app.watch_updates`, `tools.look_for_updates`): once a week, 10 min after the app start at the earliest, GitHub is asked about the
-downloaded copies; `tools\latest.json` keeps the answer, Settings → Setup says "Update available". Nothing is downloaded by itself. ffmpeg's builds are
+downloaded copies; `tools\latest.json` keeps the answer, Settings → Setup says "Update available", a banner on the Library page "Updates available". Nothing is downloaded by itself. ffmpeg's builds are
 made daily: an update only once the copy is 90 days older. Programs on PATH or in your own folder aren't checked.
 
 ## Deleting user files

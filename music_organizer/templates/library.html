@@ -9,6 +9,9 @@
     {% if tool_job == 'ffmpeg' %}<span hx-get="/app/tool-wait?name=ffmpeg" hx-trigger="every 2s" hx-swap="none">Downloading… (progress in the jobs panel)</span>
     {% else %}<form method="post" action="/app/download-tool" class="inline"><button name="name" value="ffmpeg">{{ L.tool_download }}</button></form>{% endif %}</div>
 {% endif %}
+{% if programs|selectattr('newer')|list %}{# of the programs LibSync downloaded (tools.look_for_updates) #}
+  <div class="banner warn"><strong>Updates available.</strong> <span class="muted small">See <a href="/settings?tab=setup#setup-programs">Settings → Setup</a>.</span></div>
+{% endif %}
 {% macro link(status_=status, playlist_=playlist, sort_=sort, dir_=dir) -%}
 /?{% if q %}q={{ q|urlencode }}&{% endif %}{% if status_ %}status={{ status_ }}&{% endif %}{% if playlist_ %}playlist={{ playlist_ }}&{% endif %}{% if sort_ %}sort={{ sort_ }}&dir={{ dir_ }}{% endif %}
 {%- endmacro %}

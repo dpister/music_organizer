@@ -315,6 +315,9 @@ def test_a_newer_version_of_a_downloaded_program_is_offered(env, monkeypatch):
         page = client.get("/settings").text
         assert "New: v3.1" in page and page.count(">Update available<") == 1
         assert ">Update available<" in client.get("/settings/setup-state").text
+        assert "Updates available" in client.get("/").text
+        _have("deno", "v3.1", day(0))  # updated
+        assert "Updates available" not in client.get("/").text
     _have("ffmpeg", "Auto-Build old", day(100))
     assert tools.update_of("ffmpeg") == "Auto-Build new"
     _have("deno", "v3.1", day(0))  # downloaded
